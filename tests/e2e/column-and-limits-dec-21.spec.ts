@@ -130,6 +130,56 @@ test.describe('builder 674: what a column holds stays in it', () => {
     expect(kept.settings.blocks[0].columns[0].block.type).toBe('stats');
   });
 
+  // ── A save goes out 0.7 s after the last word, and can land while a question is being read. It puts fresh copies of the
+  //    sections in the list, and the answer went to the copies from before: the question closed, and nothing happened ──
+  const three = (): Block[] => [{ type: 'columns', id: 'columns', title: 'Side by side', columns: [{ body: 'Call us any day.' }, { body: '', block: table }, { body: 'Or write.' }] }, { type: 'richtext', title: 'Hours', body: 'Open every day.' }];
+  const holds = (kept: { settings: Block }) => kept.settings.blocks.map((b: Block) => (b.columns ? b.columns.map((c: Block) => (c.block ? c.block.type : c.body)) : b.type));
+  const ways: Array<[string, (page: Page) => Promise<unknown>, string, string, unknown[]]> = [
+    ['Remove column', (page) => column(page, 2).getByRole('button', { name: 'Remove column' }).click(), 'Remove column 2?', 'Remove column', [['Weekdays only.', 'Or write.'], 'richtext']],
+    ['another component', (page) => column(page, 2).getByRole('combobox', { name: 'Or drop a component here:' }).selectOption('video'), 'Change column 2?', 'Change it', [['Weekdays only.', 'video', 'Or write.'], 'richtext']],
+    ['fewer columns', (page) => page.evaluate(() => { void (window as any).dcSetColumns(0, 1); }), 'Show 1 column?', 'Remove the extra content', [['Weekdays only.'], 'richtext']],
+    ['Delete a section', (page) => page.evaluate(() => { void (window as any).dcDelete(0); }), 'Delete “Side by side”?', 'Delete', ['richtext']],
+  ];
+  for (const [what, press, title, yes, left] of ways) {
+    test(`the answer counts when a save lands while the question is up: ${what}`, async ({ page }) => {
+      const kept = await open(page, three());
+      await edit(page, 0);
+      await column(page, 1).getByPlaceholder('This column’s text…').fill('Weekdays only.');
+      await column(page, 1).getByPlaceholder('This column’s text…').blur();
+      await press(page);
+      await expect(question(page, title)).toBeVisible();
+      await settled(page);
+      expect(holds(kept), 'the save has landed, and nothing went before the answer').toEqual([['Weekdays only.', 'table', 'Or write.'], 'richtext']);
+      await question(page, title).getByRole('button', { name: yes }).click();
+      await expect.poll(() => holds(kept)).toEqual(left);
+    });
+  }
+  test('the answer counts when a save lands while the question is up: Remove form', async ({ page }) => {
+    const kept = await open(page, [{ type: 'richtext', title: 'Hours', body: 'Open every day.' }, { type: 'form', id: 'contact', title: 'Contact us', kind: 'contact', fields: [{ key: 'name', label: 'Your name', type: 'text' }], rules: [] }]);
+    await page.evaluate(() => (window as any).openSettingsPanel('forms'));
+    await expect(page.locator('#btnSettingsClose')).toBeFocused();   // the panel takes the focus 40ms after it opens
+    await page.locator('#formsCard input[placeholder="Form title"]').first().fill('Say hello');
+    await page.locator('#formsCard').getByRole('button', { name: 'Remove form' }).click();
+    const ask = question(page, 'Remove this form?');
+    await expect(ask).toBeVisible();
+    await settled(page);
+    expect(kept.settings.blocks[1].title, 'the save has landed').toBe('Say hello');
+    await ask.getByRole('button', { name: 'Remove form' }).click();
+    await expect.poll(() => holds(kept)).toEqual(['richtext']);
+  });
+  test('a save refused while the question is up puts the page back, and no other section goes in its place', async ({ page }) => {
+    await open(page, [{ type: 'richtext', title: 'One', body: 'The first.' }, { type: 'richtext', title: 'Two', body: 'The second.' }]);
+    await page.route('**/functions/v1/presence/settings**', (route: Route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'locked', message: 'Your studio locked that section.' }) }) : route.fallback()));
+    await page.evaluate(() => { const w = window as any; w.dcMove(1, 0); void w.dcDelete(0); });   // Two stands first, and Delete asks about it
+    const ask = question(page, 'Delete “Two”?'), titles = () => page.evaluate(() => (0, eval)('BLOCKS_WORK.map((b) => b.title)'));
+    await expect(ask).toBeVisible();
+    await expect.poll(titles, { message: 'the page is back as it was saved' }).toEqual(['One', 'Two']);
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(ask).toHaveCount(0);
+    await settled(page);
+    expect(await titles()).toEqual(['One', 'Two']);
+  });
+
   test('each column is a group with its number, and its Width chooser has a name', async ({ page }) => {
     await open(page, [{ type: 'columns', id: 'columns', columns: [{ body: 'One' }, { body: 'Two', span: 8 }] }]);
     await edit(page, 0);

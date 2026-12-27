@@ -3966,10 +3966,10 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     [["", "— none (use the text above) —"], ["video", "Video"], ["features", "Feature list"], ["stats", "Stats / numbers"], ["pricing", "Pricing"], ["table", "Table"], ["title", "Heading"], ["richtext", "Rich text"], ["link_list", "Link list"], ["accordion", "Accordion"]].forEach(([v, lab]) => { const o = el("option", null, lab); o.value = v; if (((c.block && c.block.type) || "") === v) o.selected = true; cSel.appendChild(o); });
     const fresh = (t) => { const d = BLOCK_DEFS.find((x) => x.type === t); return d ? emptyBlock(d) : { type: t }; };
     cSel.addEventListener("change", async () => {
-      commit(); const b = cur(), t = cSel.value, had = b.columns[k].block;
+      commit(); let b = cur(); const t = cSel.value, had = b.columns[k].block;
       // one nobody has touched has nothing to lose
       if (had && had.type && JSON.stringify(had) !== JSON.stringify(fresh(had.type)) && !(await askYes(`Change column ${k + 1}? The component in it now will be removed.`, { ok: "Change it", danger: true }))) { cSel.value = had.type; return; }
-      if (cur() !== b) return;   // gone while the question was up
+      b = BLOCKS_WORK[blockAt(b)]; if (!b) return;   // gone while the question was up
       if (t) b.columns[k].block = fresh(t); else delete b.columns[k].block;
       renderBlocksCard();
     });
@@ -3979,9 +3979,9 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     if (cols.length > 1) {
       const rm = el("button", null, "Remove column"); rm.type = "button"; rm.style.cssText = miniBtn;
       rm.addEventListener("click", async () => {
-        commitTitle(); const b = cur();
+        commitTitle(); let b = cur();
         if (dcColHolds(b.columns[k]) && !(await askYes(`Remove column ${k + 1}? What is in it will be removed.`, { ok: "Remove column", danger: true }))) return;
-        if (cur() !== b) return;
+        b = BLOCKS_WORK[blockAt(b)]; if (!b) return;
         b.columns.splice(k, 1); dcRebalanceSpans(b); renderBlocksCard();
       });
       row.appendChild(rm);
@@ -4201,8 +4201,8 @@ async function putForms() {
   // Keep the content-block editor in sync. A section edit made while this was out is newer
   // than what came back: it stays, with the form change under it, and saves next.
   if (typeof BLOCKS_WORK !== "undefined") {
-    if (!blocksDirty()) { BLOCKS_WORK = currentBlocks(); if (FORMS_PAGE === DC_PAGE) dcHistoryRecord(); dcHistoryCommit(); }
-    else if (FORMS_PAGE === DC_PAGE) { BLOCKS_WORK = JSON.parse(JSON.stringify(withForms(BLOCKS_WORK))); dcHistoryRecord(); DC_HIST_LAST = sentList; updateUndoButtons(); blocksSaveSoon(); }
+    if (!blocksDirty()) { freshBlocks(currentBlocks()); if (FORMS_PAGE === DC_PAGE) dcHistoryRecord(); dcHistoryCommit(); }
+    else if (FORMS_PAGE === DC_PAGE) { freshBlocks(JSON.parse(JSON.stringify(withForms(BLOCKS_WORK)))); dcHistoryRecord(); DC_HIST_LAST = sentList; updateUndoButtons(); blocksSaveSoon(); }
   }
   const ae = document.activeElement;
   if (JSON.stringify(FORMS_WORK) !== sentForms) { FORMS_BASE = sentForms; formsSaveSoon(); }   // newer edits than what came back: keep them, save them next
@@ -4282,7 +4282,7 @@ function renderFormsCard() {
     const head = el("div"); head.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px";
     const nm = el("div", null, form.title || "Form"); nm.style.cssText = "flex:1;font-weight:600;font-size:13px";
     const rm = el("button", null, "Remove form"); rm.type = "button"; rm.style.cssText = FF_BTN;
-    rm.addEventListener("click", async () => { const f = FORMS_WORK[fi]; if (await askYes("Remove this form?", { ok: "Remove form", danger: true })) { const at = FORMS_WORK.indexOf(f); if (at >= 0) FORMS_WORK.splice(at, 1); renderFormsCard(); } });
+    rm.addEventListener("click", async () => { const f = FORMS_WORK[fi]; if (await askYes("Remove this form?", { ok: "Remove form", danger: true })) { const at = FORMS_WORK.findIndex((x) => x.id === f.id); if (at >= 0) FORMS_WORK.splice(at, 1); renderFormsCard(); } });
     // Builder list item 147: this form's own table of answers (form-answers.js, loaded on first use)
     const ans = el("button", "ff-btn", "Answers"); ans.type = "button";
     ans.addEventListener("click", () => openFormAnswers(form, ans));
@@ -7161,7 +7161,7 @@ async function dcDelete(bi) {
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
   if (!(await askYes("Delete " + dcDeleteWhat(b, def) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
-  bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
+  bi = blockAt(b); if (bi < 0) return;   // read again: the list can move while the question is up
   dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
   // G13 fix (review finding 1): compose the removal shift BEFORE the splice
@@ -7415,10 +7415,10 @@ function dcLiveSpans(b, n) {
 // builder item 674: what a column holds, a table or a video too. It never goes without a question
 function dcColHolds(c) { return !!(c && (c.body || c.image_id || c.button || c.block)); }
 async function dcSetColumns(bi, n) {
-  const b = BLOCKS_WORK[bi]; if (!b || b.type !== "columns") return;
+  let b = BLOCKS_WORK[bi]; if (!b || b.type !== "columns") return;
   n = dcClampColumns(n); const cur = Array.isArray(b.columns) ? b.columns : [], go = cur.slice(n).filter(dcColHolds).length;
   if (go && !(await askYes("Show " + n + " column" + (n === 1 ? "" : "s") + "? The extra column" + (go > 1 ? "s’" : "’s") + " content will be removed.", { ok: "Remove the extra content", danger: true }))) return;
-  if (BLOCKS_WORK.indexOf(b) < 0) return;   // gone while the question was up
+  b = BLOCKS_WORK[blockAt(b)]; if (!b) return;   // gone while the question was up
   b.columns = dcResizeColumns(Array.isArray(b.columns) ? b.columns : [], n);
   dcRebalanceSpans(b);   // reset to even widths for the new count
   dcCaptureScroll(); renderBlocksCard(); saveBlocks();

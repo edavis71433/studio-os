@@ -7,8 +7,8 @@
 //   presence-import.js: the box that brings in an old website, the first time it's opened (item 878).
 //   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
 //     it as that card opens and reaches it only through window.ddsPageBoxes.
-//   presence-tools.js: an Outside tool section's options (items 554 and 290), for presence-edit.js, which loads it as the
-//     first of those sections is opened.
+//   presence-tools.js: an Outside tool section's options (items 554 and 290), for presence-edit.js, which loads it as it
+//     draws the sections of a page that has one.
 // The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
@@ -11585,6 +11585,16 @@ function currentBlocks() {
   if (DC_PAGE) { const p = dcPageObj(DC_PAGE); return Array.isArray(p && p.blocks) ? p.blocks.map((b) => ({ ...b })) : []; }
   return Array.isArray(S.settings && S.settings.blocks) ? S.settings.blocks.map((b) => ({ ...b })) : [];
 }
+// A save that lands puts fresh copies of the sections in the list, and somebody may be reading a question about one of them by
+// then ("Delete this section?"). The answer went to the copy from before: the question closed, and nothing happened (Dec 26
+// 2026). So each copy leads to the one that took its place, unless that is another kind of section, or has other columns.
+const BLOCK_NOW = new WeakMap();
+function freshBlocks(list) {
+  const was = BLOCKS_WORK || [], n = (b) => (b.columns || []).length; BLOCKS_WORK = list;
+  if (was.length === list.length) was.forEach((b, i) => { const c = list[i]; if (b && c && b !== c && b.type === c.type && n(b) === n(c)) BLOCK_NOW.set(b, c); });
+}
+// Where a section picked before a question stands now; -1 when it is gone (deleted, or a refused save put the page back)
+function blockAt(b) { while (BLOCK_NOW.has(b)) b = BLOCK_NOW.get(b); return BLOCKS_WORK.indexOf(b); }
 // ── Multi-page: the Pages bar (Home + custom pages) — click a page to author it ──
 const DC_PAGE_RESERVED = new Set(["", "index", "home", "404", "about", "contact", "faq", "faqs", "services", "service", "menu", "products", "classes", "updates", "blog", "news", "post", "posts", "thanks", "thank-you", "privacy", "accessibility", "search", "sitemap", "robots", "assets", "img"]);
 // Builder item 320: a section step remembers its page (undoSectionsRec), so opening another
@@ -11927,7 +11937,7 @@ async function undoSync(rec, vals, r) {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
     const moved = rec.kind === "pages" && DC_PAGE && vals.pages.find((p) => p.prev_slug === DC_PAGE);
     if (moved) DC_PAGE = moved.slug;   // the next write finds this page under its address
-    if (!blocksDirty()) { BLOCKS_WORK = currentBlocks(); DC_HIST_LAST = histSnap(); }   // words typed during that write stay, and save next
+    if (!blocksDirty()) { freshBlocks(currentBlocks()); DC_HIST_LAST = histSnap(); }   // words typed during that write stay, and save next
     if ($("blocksCard")) renderBlocksCard();
     renderPagesBar();
     if ($("formsCard")) formsLoad();
@@ -12060,7 +12070,7 @@ async function putBlocks() {
     DC_SAVES_LANDED++;   // item 443: the steps cut before this save are on the server now
     if (DC_PAGE !== sentPage) { /* the list on screen belongs to another page now */ }
     else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; if (DC_STEP_BASE === sentSnap) DC_STEP_BASE = null; updateUndoButtons(); blocksSaveSoon(); }
-    else { BLOCKS_WORK = currentBlocks(); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
+    else { freshBlocks(currentBlocks()); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
     // G13 §3: never rebuild the panel under a focused input — its uncommitted
     // text (panel inputs commit on change = blur) would be destroyed mid-typing.
     // The input's own blur/change re-renders; every other save re-renders here.
