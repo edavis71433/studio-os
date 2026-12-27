@@ -329,6 +329,13 @@ test.describe('sign.html — one page from proposal to deposit', () => {
     await expect(page.locator('.steps')).toHaveCount(0);
   });
 
+  test('a link that was cut short says so, and how long links last as it is now (sales item 422)', async ({ page }) => {
+    await serve(page, {});
+    await page.goto('/sign.html');
+    await expect(page.locator('h1')).toHaveText('This link isn’t working');
+    await expect(page.locator('#main .sub')).toHaveText('It may have been cut short, or it expired: links last about a month. Ask your studio to send a fresh one. Nothing is lost.');
+  });
+
   test('an old per-document link (a proposal token) still renders the single proposal and accepts it', async ({ page }) => {
     const served = await serve(page, { view: () => ({ data: { kind: 'proposal', brand: { name: 'Test Studio', accent: '#5b3fa0' }, expired: false, ...PROPOSAL } }) });
     await open(page);

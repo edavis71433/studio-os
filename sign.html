@@ -295,7 +295,7 @@ function closedWords(p){const em=p&&p.studio_email?String(p.studio_email):'';ret
 function paint(html){$('main').innerHTML=html;document.body.classList.toggle('has-bar',!!document.querySelector('#main .acts.bar'));}
 // the first read had no answer: the link may be fine, so say so and offer a retry
 function offline(){paint(`<div class="wrap center"><h1>We couldn’t load this just now</h1><p class="sub">${esc(OFFLINE_MSG)} Nothing is lost.</p><div class="row" style="justify-content:center"><button id="retryLoad">Try again</button></div></div>`);const b=$('retryLoad');if(b)b.onclick=()=>{paint('<div class="spin" role="status" aria-label="Loading"></div>');load();};}
-function fail(msg){paint(`<div class="wrap center"><h1>This link isn’t working</h1><p class="sub">${esc(msg||'It may have expired (links last 30 days). Ask your studio to send a fresh one — nothing is lost.')}</p><p class="muted">Stuck? Just reply to the email this link came from.</p></div>`);}
+function fail(msg){paint(`<div class="wrap center"><h1>This link isn’t working</h1><p class="sub">${esc(msg||'It may have been cut short, or it expired: links last about a month. Ask your studio to send a fresh one. Nothing is lost.')}</p><p class="muted">Stuck? Just reply to the email this link came from.</p></div>`);}
 // A RECOVERABLE problem (version changed, too many tries) keeps the page — the
 // person shouldn't lose the document they just read over a retryable hiccup.
 function softFail(msg,near){
