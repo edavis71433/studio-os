@@ -7,13 +7,15 @@
 //   A  the question itself: which boxes it stops at, what it says, and where the keyboard goes
 //   B  the date rule every page has (shell-kit.js): a year left half typed is remembered on its box, a whole one isn't
 //   C  every date box of those places has a browser test that types half a date into its form and sees nothing saved
+//   D  a card that saves itself (the editor's announcement bar and pop-up, builder item 1033): half a date is said as its box
+//      is left, and the day stays as it was
 // What a person sees, typed with real keys on every one of these forms: tests/e2e/typed-dates-433.spec.ts.
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + String(note).slice(0, 700) : ''}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT = new URL('../../', import.meta.url);
 const read = (f) => Deno.readTextFile(new URL(f, ROOT));
-const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js'].map(async (f) => [f, await read(f)])));
+const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js', 'presence-core.js', 'popup-card.js'].map(async (f) => [f, await read(f)])));
 
 // ═══ A. the question ═══
 // The real amount.js on a page of stand-in boxes, each on a line of its own.
@@ -97,6 +99,8 @@ const BOXES = {
   'invoices.html': {
     backOn: 'Invoices: the day money was given back', editDue: 'Invoices: a sent invoice’s Due', expFrom: 'Invoices: the bookkeeper’s own days', expTo: 'Invoices: the bookkeeper’s own days', payOn: 'Invoices: the day a payment came',
   },
+  'presence-core.js': { 'ann-until': 'the announcement bar: its last day' },
+  'popup-card.js': { 'pop-from': 'the pop-up: its first day', 'pop-until': 'the pop-up: its last day' },
 };
 const typedInto = (await Promise.all(['typed-dates-433', 'customer-ending-262'].map((f) => read(`tests/e2e/${f}.spec.ts`)))).join('\n');
 const boxesOf = (s) => {
@@ -111,6 +115,29 @@ const boxesOf = (s) => {
 for (const [f, listed] of Object.entries(BOXES)) {
   const there = boxesOf(PAGES[f]), names = Object.keys(listed), added = there.filter((x) => !names.includes(x)), gone = names.filter((x) => !there.includes(x)), untyped = names.filter((x) => !typedInto.includes(`'${listed[x]}'`));
   ok(`C: ${f}: a browser test types into each of its ${names.length} date boxes`, !added.length && !gone.length && !untyped.length, [added.length && `new here: ${added.join(', ')}`, gone.length && `not on the page any more: ${gone.join(', ')}`, untyped.length && `no browser test by that name: ${untyped.join(', ')}`].filter(Boolean).join('; '));
+}
+
+// ═══ D. a card that saves itself ═══
+// The editor's own cardDay, on a stand-in box: `kept` is what each save took.
+{
+  const code = PAGES['presence-core.js'], at = code.indexOf('function cardDay('), cardDay = at < 0 ? null : new Function('ddsAmount', code.slice(at, code.indexOf('\n}\n', at) + 3) + 'return cardDay;')(M);
+  const rest = () => new Promise((r) => setTimeout(r, 5));
+  const card = (value) => {
+    const kept = [], on = {}, b = box('until', { value, addEventListener(type, fn) { (on[type] ||= []).push(fn); } });
+    const day = cardDay(b, () => kept.push(day()));
+    return { b, kept, day, leave: async () => { (on.blur || []).forEach((fn) => fn()); await rest(); } };
+  };
+  ok('D: the card’s own reading of a day could be run', !!cardDay);
+  if (cardDay) {
+    const half = async (value, o) => { const c = card(value); Object.assign(c.b, o); await c.leave(); return [c.day(), beside(c.b), c.kept.length]; };
+    ok('D: left with no year, a new day is said and nothing is saved', same(await half('', HALF), ['', WORDS, 0]), JSON.stringify(await half('', HALF)));
+    ok('D: …over a day it had: said, and that day stays', same(await half('2026-12-24', { value: '', ...HALF }), ['2026-12-24', WORDS, 0]), JSON.stringify(await half('2026-12-24', { value: '', ...HALF })));
+    ok('D: a year of three digits, taken back by its box: said, and the day stays', same(await half('2026-12-24', { ddsHalf: '2026-12-24' }), ['2026-12-24', WORDS, 0]));
+    ok('D: a card put out of sight with half a date in it still keeps the day', same(await half('2026-12-24', { value: '', offsetWidth: 0, ...HALF }), ['2026-12-24', '', 0]));
+    ok('D: emptied on purpose, with no word of it from the browser: saved as no day as it is left', same(await half('2026-12-24', { value: '' }), ['', '', 1]), JSON.stringify(await half('2026-12-24', { value: '' })));
+    const c = card(''); c.b.value = '2026-12-24'; const read = c.day(); await c.leave();   // the card's own change read it first
+    ok('D: a whole day the card has read is not saved a second time as its box is left', read === '2026-12-24' && !c.kept.length && !beside(c.b));
+  }
 }
 
 const failed = results.filter((r) => !r).length;

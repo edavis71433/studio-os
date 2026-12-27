@@ -66,6 +66,16 @@ async function saidBeside(box: Locator) {
   expect(n.y - (b.y + b.height), 'close to it').toBeLessThan(24);
 }
 
+/** The words said make no page wider than its screen. */
+async function nothingWider(page: Page) {
+  const wider = await page.evaluate(() => {
+    const whys = [...document.querySelectorAll<HTMLElement>('.dds-why')], over = () => document.documentElement.scrollWidth - document.documentElement.clientWidth, withThem = over();
+    whys.forEach((w) => { w.style.display = 'none'; });
+    return withThem - over();
+  });
+  expect(wider, 'the words push nothing off the side').toBe(0);
+}
+
 const BILLING = `/pipeline.html?deal=${DEAL}&dtab=billing`, RECORD = `/crm.html?client=${CLIENT}`;
 type Form = { box: Locator; go: Locator };
 type Case = {
@@ -261,11 +271,122 @@ test.describe('the words fit', () => {
     await press(page, go);
     await saidBeside(box);
     expect(sent).toEqual([]);
-    const wider = await page.evaluate(() => {
-      const whys = [...document.querySelectorAll<HTMLElement>('.dds-why')], over = () => document.documentElement.scrollWidth - document.documentElement.clientWidth, withThem = over();
-      whys.forEach((w) => { w.style.display = 'none'; });
-      return withThem - over();
-    });
-    expect(wider, 'the words push nothing off the side').toBe(0);
+    await nothingWider(page);
+  });
+});
+
+// ── the editor's two cards that save themselves (builder item 1033) ──
+// The announcement bar's Until and the pop-up's From and Until have no button beside them: a day is saved as its box is
+// left. Half a date was saved as no day at all, so a bar meant to come down on Dec 24 would have stayed up for good. Now it
+// is said beside its box, the keyboard goes on to where the person went, and the day stays as it was.
+const BAR = { announcement_text: 'Closed for the holidays', announcement_url: '', announcement_expires_at: null };
+const POP = { on: true, heading: '10% off your first visit', text: '', action: 'signup', buttons: [], after: 'seconds', seconds: 8, scroll: 50, pages: 'all', picked: [], again: 'week', phones: true, from: '', until: '' };
+const EDITOR = {
+  '/site': { data: { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 }, identity: { business_name: 'Marlow’s Kitchen', description: 'Hello' }, location: { city: 'Burbank' } } },
+  '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
+  '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } }, '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] },
+  '/dev/customization': { data: { theme_tokens: { accent: '#111111' }, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
+  '/portal/context': { data: { ...STUDIO['/portal/context'].data, is_agency: false, landing: '/presence.html', nav: undefined } },
+};
+/** The Updates page of the editor: `puts` is what it saves, `kept` the settings as they then stand. */
+async function cards(page: Page, over: Body = {}) {
+  let now: Body = { blocks: [], section_meta: { blocks: [], pages: {} }, pages: [], ...BAR, popup: { ...POP }, ...over };
+  const puts: Body[] = [];
+  await installApp(page, { api: { ...EDITOR, '/settings': { data: now } } as never });
+  await page.route('**/functions/v1/presence/settings', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const body = route.request().postDataJSON() as Body;
+    puts.push(body); now = { ...now, ...body };
+    return route.fulfill(json({ data: now }));
+  });
+  await page.goto('/presence.html#updates');
+  return { puts, kept: () => now };
+}
+const CARDS: Array<{ name: string; box: string; words: string; day: (kept: Body) => string; with: (day: string) => Body }> = [
+  { name: 'the announcement bar: its last day', box: '#ann-until', words: '#ann-text', day: (s) => (s.announcement_expires_at || '').slice(0, 10), with: (day) => ({ announcement_expires_at: `${day}T23:59:59Z` }) },
+  { name: 'the pop-up: its first day', box: '#pop-from', words: '#pop-heading', day: (s) => s.popup.from, with: (day) => ({ popup: { ...POP, from: day } }) },
+  { name: 'the pop-up: its last day', box: '#pop-until', words: '#pop-heading', day: (s) => s.popup.until, with: (day) => ({ popup: { ...POP, until: day } }) },
+];
+test.describe('a card that saves itself says half a date too, and keeps the day it had (builder item 1033)', () => {
+  test.beforeEach(async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
+    await pinClock(page);
+  });
+  for (const c of CARDS) test(c.name, async ({ page }) => {
+    const { puts, kept } = await cards(page), box = page.locator(c.box), words = page.locator(c.words);
+    await expect(box).toBeVisible();
+    for (const [digits, what] of [['1224', 'without its year'], ['1224202', 'with 202 for its year']]) {
+      await box.focus();
+      await typed(page, digits);
+      await words.click();
+      await saidBeside(box);
+      await expect(words, 'the keyboard goes on').toBeFocused();
+      await settled(page);
+      expect(puts, what).toEqual([]);
+    }
+    // the whole date is saved, once, and the words go
+    await box.focus();
+    await typed(page, '12242026');
+    await words.click();
+    await expect.poll(() => c.day(kept())).toBe('2026-12-24');
+    await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+    await settled(page);
+    expect(puts).toHaveLength(1);
+    // its year taken out again: said, and the day stays; other words of the card are still saved, with that day
+    await box.focus();
+    for (const key of ['ArrowRight', 'ArrowRight', 'Backspace']) await page.keyboard.press(key);
+    await words.click();
+    await saidBeside(box);
+    await settled(page);
+    expect(puts, 'with its year taken out').toHaveLength(1);
+    await words.fill('Back on Monday');
+    await words.blur();
+    await expect.poll(() => puts.length).toBe(2);
+    expect(JSON.stringify(puts[1])).toContain('Back on Monday');
+    expect(c.day(kept())).toBe('2026-12-24');
+    await saidBeside(box);
+  });
+  for (const c of CARDS) test(`${c.name}, taken out on purpose, a part at a time`, async ({ page }) => {
+    const { puts, kept } = await cards(page, c.with('2026-12-24')), box = page.locator(c.box);
+    await expect(box).toHaveValue('2026-12-24');
+    await box.focus();
+    for (const key of ['Backspace', 'ArrowRight', 'Backspace', 'ArrowRight', 'Backspace']) { await page.keyboard.press(key); await settled(page); }
+    await page.locator(c.words).click();
+    await expect.poll(() => c.day(kept())).toBe('');
+    await settled(page);
+    expect(puts).toHaveLength(1);
+    await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+  });
+});
+test('Undo puts both cards back as they are saved, and the same words typed again are saved again', async ({ page }) => {
+  await pinClock(page);
+  const { puts, kept } = await cards(page, { announcement_expires_at: '2026-12-24T23:59:59Z' }), undo = page.locator('#btnUndoTop');
+  const says = async (box: Locator, words: string, saves: number) => { await box.fill(words); await box.blur(); await expect.poll(() => puts.length).toBe(saves); await settled(page); };
+  const bar = page.locator('#ann-text'), until = page.locator('#ann-until'), heading = page.locator('#pop-heading');
+  await says(bar, 'Open again on Monday', 1);
+  await until.evaluate((e: HTMLInputElement & { ddsHalf?: string }) => { e.focus(); e.ddsHalf = e.value; e.blur(); });
+  await saidBeside(until);
+  await undo.click();
+  await expect(bar).toHaveValue(BAR.announcement_text);
+  await expect(until).toHaveValue('2026-12-24');
+  await expect(page.getByText(WHOLE), 'the box is whole again').toHaveCount(0);
+  await settled(page);
+  await says(bar, 'Open again on Monday', 3);
+  expect(kept().announcement_text).toBe('Open again on Monday');
+  await says(heading, '20% off your first visit', 4);
+  await undo.click();
+  await expect(heading).toHaveValue(POP.heading);
+  await expect.poll(() => kept().popup.heading).toBe(POP.heading);
+});
+test.describe('the words fit in those cards', () => {
+  for (const c of CARDS) test(c.name, async ({ page }) => {
+    await pinClock(page);
+    const { puts } = await cards(page), box = page.locator(c.box);
+    await expect(box).toBeVisible();
+    await box.evaluate((e: HTMLInputElement & { ddsHalf?: string }) => { e.focus(); e.ddsHalf = e.value; e.blur(); });
+    await saidBeside(box);
+    await settled(page);
+    expect(puts).toEqual([]);
+    await nothingWider(page);
   });
 });

@@ -11974,7 +11974,7 @@ async function undoSync(rec, vals, r) {
     remountSectionsCard();
     if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true);
     fillSingles();
-    if ($("ann-text")) { $("ann-text").value = S.settings.announcement_text || ""; $("ann-url").value = S.settings.announcement_url || ""; $("ann-until").value = (S.settings.announcement_expires_at || "").slice(0, 10); }
+    remountInPlace("annCard", mountAnnouncementCard, true);   // and the pop-up's and "Message us" under it, all from what is saved now
   }
 }
 // Item 320: a section step taken on another page opens that page first, then runs again.
@@ -12522,6 +12522,19 @@ function savePopup(popup) {
     throw err;
   });
 }
+// Builder item 1033: a date box in a card that saves itself as its boxes are left. Half a date is no date to the browser,
+// and was saved as one: the bar meant to come down on Dec 24 would have stayed up. Now it is said beside its box, and the
+// day it had stays. Answers with a function that reads the day; `save` is for a day taken out a part at a time, which the
+// browser doesn't tell.
+function cardDay(box, save) {
+  let day = box.value;
+  const read = () => (box.validity.badInput ? day : (day = box.value));
+  box.addEventListener("blur", () => setTimeout(() => {   // by then shell-kit.js has taken a short year back
+    const was = day;
+    if (ddsAmount.read(box, { date: true, still: true, within: "div" }) !== undefined && read() !== was) save();
+  }));
+  return read;
+}
 function mountAnnouncementCard() {
   // Only for plans that HAVE a website to announce on (and that can publish).
   if (!hasFeature("website") || (S.site && S.site.edition === "monitor")) return;
@@ -12541,8 +12554,9 @@ function mountAnnouncementCard() {
   $("ann-text").value = S.settings.announcement_text || "";
   $("ann-url").value = S.settings.announcement_url || "";
   $("ann-until").value = (S.settings.announcement_expires_at || "").slice(0, 10);
+  const annDay = cardDay($("ann-until"), () => annSave());
   const annBody = () => {
-    const until = $("ann-until").value;
+    const until = annDay();
     return { announcement_text: $("ann-text").value.trim(), announcement_url: $("ann-url").value.trim(), announcement_expires_at: until ? until + "T23:59:59Z" : null };
   };
   let annSaved = JSON.stringify(annBody());
@@ -12562,7 +12576,7 @@ function mountAnnouncementCard() {
   if (oldPop) oldPop.remove();
   if (oldMu) oldMu.remove();
   loadPopupCard().then((m) => {
-    m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
+    m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
       save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
     // builder item 514: the "Message us" button's card, under the pop-up's
     if (m.mountBubble) m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
@@ -12582,7 +12596,7 @@ let POPUP_CARD = null;
 function loadPopupCard() {
   if (window.DDSPopupCard) return Promise.resolve(window.DDSPopupCard);
   if (!POPUP_CARD) POPUP_CARD = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/popup-card.js?v=2";
+    const s = document.createElement("script"); s.src = "/popup-card.js?v=3";
     s.onload = () => window.DDSPopupCard ? res(window.DDSPopupCard) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);

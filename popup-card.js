@@ -14,7 +14,8 @@
   const BUILT_IN = [['home', 'Home'], ['offerings', 'Your offerings page'], ['about', 'About'], ['faq', 'Questions'], ['contact', 'Contact'], ['updates', 'Updates']];
 
   /** Draw the card into `host` and keep the saved setting in step with it.
-   *  o: { popup, pages: [{slug,title}], offeringLabel, save(popup) → Promise, whisper(state), toast(msg,bad), changed() } */
+   *  o: { popup, pages: [{slug,title}], offeringLabel, save(popup) → Promise, whisper(state), toast(msg,bad), changed(),
+   *       day(box, save) → () => its day (presence-core.js cardDay: half a date is said, and the day it had stays) } */
   function mount(host, o) {
     if (!host || document.getElementById('popCard')) return null;
     const st = { ...DEFAULT, ...(o.popup && typeof o.popup === 'object' ? o.popup : {}) };
@@ -76,6 +77,7 @@
     $('pop-again').value = st.again;
     $('pop-phones').checked = st.phones !== false;
     $('pop-from').value = st.from || ''; $('pop-until').value = st.until || '';
+    const [from, until] = ['pop-from', 'pop-until'].map((id) => (o.day ? o.day($(id), () => save()) : () => $(id).value));
     const read = () => ({
       on: $('pop-on').checked,
       heading: $('pop-heading').value.trim(),
@@ -89,8 +91,8 @@
       picked: [...card.querySelectorAll('#pop-picked input:checked')].map((c) => c.value),
       again: $('pop-again').value,
       phones: $('pop-phones').checked,
-      from: $('pop-from').value || '',
-      until: $('pop-until').value || '',
+      from: from(),
+      until: until(),
     });
     const show = () => {
       const v = read();
