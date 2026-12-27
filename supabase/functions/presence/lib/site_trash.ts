@@ -7,23 +7,11 @@
 // (routes/deleted_pages.ts). Pure: the routes and the job do the reads and writes.
 
 import { dayWords, LONG_DAY } from './day_in.ts';
+import { daysLeft, goesAt } from './kept_days.ts';
+export { daysLeft, goesAt };
 
 export const TRASH_DAYS = 90;
 export const PAGE_KEEP_DAYS = 30;
-const DAY = 86_400_000;
-
-/** When something put away at `at` goes for good, `days` later. Null for no date. Pure. */
-export function goesAt(at: string | null | undefined, days: number): string | null {
-  const t = Date.parse(String(at || ''));
-  return Number.isFinite(t) ? new Date(t + days * DAY).toISOString() : null;
-}
-
-/** Whole days left before `at + days`, never below 0. Null for no date. Pure. */
-export function daysLeft(nowIso: string, at: string | null | undefined, days: number): number | null {
-  const end = goesAt(at, days);
-  if (!end) return null;
-  return Math.max(0, Math.ceil((Date.parse(end) - Date.parse(nowIso)) / DAY));
-}
 
 /** Is this trashed site due to be deleted for good? Pure. */
 export function trashDue(nowIso: string, trashedAt: string | null | undefined): boolean {
