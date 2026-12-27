@@ -879,7 +879,7 @@ export async function handleBookingSettingsPut(req: Request, site: SiteRow, prin
   if (!up.ok) return unavailable(cors, up);
   // builder item 978: what these hours do now, and what waits for a publish; the save is in whatever these two reads find
   const [place, live] = await Promise.all([typedPlace(site.id), liveNow(site.id)]);
-  return json({ data: { ok: true, enabled, intro, ...config, hours_note: noteOf(enabled, config, b?.weekly, place, live) } }, 200, cors);
+  return json({ data: { ok: true, enabled, intro, ...config, hours_note: noteOf(enabled, normalizeBookingConfig(b), b?.weekly, place, live) } }, 200, cors);
 }
 
 /** Item 149: let customers change or cancel (on or off), and the owner's own calendar:

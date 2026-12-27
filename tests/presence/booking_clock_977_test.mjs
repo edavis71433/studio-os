@@ -228,6 +228,30 @@ const WED = '2027-01-13T09:00', SAID = 'Wednesday, Jan 13 at 9:00 AM Pacific tim
   eq('D1: the portal says the server’s words, the ones in the email that follows; an older answer without them, its own as before', [words({ tz: PHX, zone: 'Arizona time' }), words({ tz: PHX, zone: '' }), words({ tz: LA, zone: '' }), words({ tz: '', zone: '' })], ['Arizona time', 'Mountain Standard time', 'Pacific time', 'Pacific time']);
 }
 
+// ═══ E. the next message somebody writes ═══
+// B21 reads what this suite sends, so a sentence added later isn't in it. This one reads the code: a time printed without
+// its clock is one that only the business reads, and the function that prints it is named here. If yours is new and a
+// visitor or a customer reads it, give humanSlot the booking's own zone as well.
+{
+  const BUSINESS = ['routes/booking.ts notifyOwnerOfBooking', 'routes/booking.ts notifyOwnerOfChange', 'routes/booking.ts ownerAppt', 'routes/booking.ts handleOwnerBookingMove', 'routes/booking.ts noSuchTime',
+    'lib/hours_note.ts clock', 'lib/hours_note.ts daysSaid', 'lib/owner_alerts.ts bookingWaitingCopy', 'commerce/lifecycle.ts runBookingFollowups'];
+  const home = new URL('../../supabase/functions/presence/', import.meta.url), alone = new Set();
+  const read = (dir) => { for (const e of Deno.readDirSync(new URL(dir, home))) {
+    const at = `${dir}${e.name}`; let fn = '';
+    if (e.isDirectory) read(`${at}/`);
+    else if (at.endsWith('.ts')) for (const line of Deno.readTextFileSync(new URL(at, home)).split('\n')) {
+      const m = /^(?:export )?(?:(?:async )?function (\w+)|const (\w+) = (?:async )?\()/.exec(line); if (m) fn = m[1] || m[2];
+      for (const call of line.matchAll(/\bhumanSlot\(/g)) {   // up to its own closing bracket: is there a second thing in it?
+        let deep = 0, zone = false;
+        for (let i = call.index + 9; i < line.length; i++) { if ('([{'.includes(line[i])) deep++; else if (')]}'.includes(line[i])) { if (!--deep) break; } else if (line[i] === ',' && deep === 1) zone = true; }
+        if (!zone) alone.add(`${at} ${fn}`);
+      }
+    }
+  } };
+  read('');
+  eq('E1: a time without its clock is printed only where the business itself reads it', [...alone].sort(), [...BUSINESS].sort());
+}
+
 const bad = results.filter((x) => !x).length;
 console.log(`\n${results.length - bad}/${results.length} passed`);
 if (bad) Deno.exit(1);

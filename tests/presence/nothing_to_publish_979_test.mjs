@@ -85,9 +85,10 @@ const open = (waits = {}) => {
   const up = [], page = { waits: { count: 0, as_live: true, draft_hash: 'v2', ...waits }, gate: null };
   const S = { draftHash: 'v2', changes: null };
   const ctx = {
+    HB_BOOK: null, readHoursBooking: () => {},   // builder item 978: with booking on, the hours note is read again as well
     S, window: { ddsToast: (words, kind) => { const t = { words, kind, isConnected: true, remove() { t.isConnected = false; up.splice(up.indexOf(t), 1); } }; up.push(t); return t; } }, tabHeard: () => {},
     api: async () => { const answer = structuredClone(page.waits); await page.gate; if (page.refuse) throw new Error('No.'); return { data: answer }; }, $: () => ({ classList: { contains: () => false } }),
-    ...Object.fromEntries(['renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch', 'readHoursBooking'].map((n) => [n, () => {}])), HB_BOOK: null,
+    ...Object.fromEntries(['renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch'].map((n) => [n, () => {}])),
   };
   const run = new Function(...Object.keys(ctx), `let STALE_TOAST = null, LEFT_FAILED = false, DRAFT_SEED = false, WRITES_ANSWERED = 0, DRAFT_WRITES_OUT = 0, READ = Promise.resolve();
     const debounce = (_k, f) => { READ = f(); };

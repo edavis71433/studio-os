@@ -225,6 +225,11 @@ export function withBookingData(html: string, data: unknown): string {
   return html.replace(/(<div class="booking-widget" data-book="[^"]*">)/, (open) => `${open}<script type="application/json" class="bk-data">${json}</script>`);
 }
 
+// Builder item 977: a visitor in New York was offered 9:00 AM and never told that it is Burbank's. Where the visitor's own
+// clock reads differently from the business's at the days or the time in front of them (`far`), the form says whose clock it
+// is in the server's words (routes/booking.ts, `zone`): above the days, above the times, and after the time beside Confirm
+// booking. It goes by what the two clocks show then, not by the zones' names: Arizona and California agree from March to
+// November and not in winter. A browser that can't tell says it too, as it is true either way.
 // Builder items 872 and 992: a date typed by hand in its date box counts once, when the typing stops, Enter is
 // pressed or the box is left. Two digits mean this century, and a date that isn't whole is said (booking.html
 // dayTyped has the same rule, written out).
@@ -237,11 +242,6 @@ export function withBookingData(html: string, data: unknown): string {
 // no check (the server reads the same JSON), and a send that got no answer at all is tried once more
 // by itself, SEND_RETRY_MS later. A retry can't book twice: the same person on the same time in the
 // last ten minutes hears it went through (routes/booking.ts sameBookingAgain).
-// Builder item 977: a visitor in New York was offered 9:00 AM and never told that it is Burbank's. Where the visitor's own
-// clock reads differently from the business's at the days or the time in front of them (`far`), the form says whose clock it
-// is in the server's words (routes/booking.ts, `zone`): above the days, above the times, and after the time beside Confirm
-// booking. It goes by what the two clocks show then, not by the zones' names: Arizona and California agree from March to
-// November and not in winter. A browser that can't tell says it too, as it is true either way.
 export const BOOKING_JS = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
 var EP=W.getAttribute('data-book');var stage=W.querySelector('.bk-stage');
