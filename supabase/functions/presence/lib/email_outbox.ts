@@ -124,10 +124,15 @@ export async function sendKept(kind: OutboxKind, payload: Record<string, unknown
   // sales item 237: what it says about its invoice goes with it (APPLY-0451); before that pack, as before
   const kept = () => !!ins && (ins.ok || ins.status === 409);   // 409: the row is there already (the first try was written, and only its answer lost)
   let ins = await write(meta.about ? { ...row(kind), about: meta.about } : row(kind));
+  const unheard = !ins || ins.status >= 500;   // written or not: nobody can say
   if (meta.about && !kept()) ins = await write(row(kind));
   // sales item 297: before 0420 the table refuses 'proposal' (a check, 23514); kept as 'agreement', as it always was
   if (kind === 'proposal' && !kept()) ins = await write(row('agreement'));
-  if (meta.once && ins?.status === 409) return await wentBefore(id, meta.result);
+  if (meta.once && ins?.status === 409) {
+    const was = await rowOf(id);
+    // the row is this call's own, and only the answer to writing it was lost: nobody else sends it, so it goes from here, under its key
+    if (!(unheard && was?.status === 'queued' && Date.parse(was.created_at) === now)) return wentBefore(was, meta.result);
+  }
   const r = await outboxDeps.post(payload, outboxKey(id));
   if (!kept() && !tookIt(r)) {
     // no outbox (before 0268, or the database didn't answer): tried once, the way it always went
@@ -150,12 +155,15 @@ export async function sendKept(kind: OutboxKind, payload: Record<string, unknown
 
 /** Sales item 423: an email that goes one time only, whose row is there already. Another run is sending it this moment, or an
  *  earlier one did. Nothing goes from here: the row says what came of it, and `before` when it was written. */
-async function wentBefore(id: string, result?: SendResult): Promise<boolean> {
-  const q = await svc(`email_outbox?id=eq.${id}&select=status,created_at&limit=1`).catch(() => null);
-  const was = q?.ok && Array.isArray(q.json) ? q.json[0] : null, went = was?.status === 'sent' || was?.status === 'queued';
-  if (result) Object.assign(result, went ? { state: was.status, before: was.created_at } : was ? { state: 'refused', why: 'service', before: was.created_at } : { state: 'refused', why: 'no_answer' });
+function wentBefore(was: { status: string; created_at: string } | null, result?: SendResult): boolean {
+  const went = was?.status === 'sent' || was?.status === 'queued';
+  if (result) Object.assign(result, went ? { state: was!.status, before: was!.created_at } : was ? { state: 'refused', why: 'service', before: was.created_at } : { state: 'refused', why: 'no_answer' });
   return went;
 }
+const rowOf = async (id: string): Promise<{ status: string; created_at: string } | null> => {
+  const q = await svc(`email_outbox?id=eq.${id}&select=status,created_at&limit=1`).catch(() => null);
+  return q?.ok && Array.isArray(q.json) ? q.json[0] || null : null;
+};
 
 /** Tick a row done: the message itself goes, who/what/when stay. */
 async function finish(id: string, status: 'sent' | 'failed', why: string | null): Promise<void> {

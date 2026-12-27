@@ -57,6 +57,12 @@ export const sameLink = (inv: { stripe_payment_link_id?: unknown }): string => `
  *  118): reminders count from it. A resend never moves it. Best-effort; before
  *  APPLY-0188 the column is missing and this is a no-op. */
 export async function stampFirstSent(invoiceId: string, siteId: string, nowIso: string): Promise<boolean> {
-  const r = await svc(`presence_invoices?id=eq.${invoiceId}&site_id=eq.${siteId}&first_sent_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ first_sent_at: nowIso }) }).catch(() => null);
+  const it = `presence_invoices?id=eq.${invoiceId}&site_id=eq.${siteId}`;
+  const save = () => svc(`${it}&first_sent_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ first_sent_at: nowIso }) }).catch(() => null);
+  let r = await save();
+  if (!r?.ok) {   // once more: without the day its reminders count from the day it was made. Saved and only not heard, it carries this very moment
+    r = await save();
+    if (r?.ok && Array.isArray(r.json) && !r.json.length) r = await svc(`${it}&first_sent_at=eq.${encodeURIComponent(nowIso)}&select=id&limit=1`).catch(() => null);
+  }
   return !!r?.ok && Array.isArray(r.json) && r.json.length > 0;   // did this call write it? (sales item 423: of two that find one that went, one writes the history)
 }
