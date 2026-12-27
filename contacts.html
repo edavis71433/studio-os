@@ -852,7 +852,7 @@ function wire(){
   // custom-field definitions editor — reachable from the toolbar (the old path
   // lived only inside a never-shown detail dialog; a fetch failure just keeps
   // the current defs and the dialog still opens for editing from scratch)
-  const mfb=$('manageFields');if(mfb)mfb.addEventListener('click',()=>{openFields().catch(()=>toast('We couldn’t load your fields just now.','err'));});
+  const mfb=$('manageFields');if(mfb)mfb.addEventListener('click',()=>{openFields().catch(()=>toast('We couldn’t load your fields just now. Try again in a moment.','err'));});
 }
 // handlers whose targets live INSIDE #listZone — re-wired on every list re-render
 function wireList(){
@@ -1134,7 +1134,8 @@ let FIELD_DEFS=[],FIELDS_READ=false;       // owner-defined custom fields (loade
 // calendar days on the local clock (the shell's ddsDate.ago): 24-hour blocks called last night's edit "today".
 // An edit stamped a little ahead of this device's clock is still "today" here, never "soon".
 function relWhen(iso){const n=ddsDate.days(iso);return n===null?'':n>0?'today':ddsDate.ago(iso);}
-async function loadFieldDefs(force){if(FIELD_DEFS.length&&!force)return FIELD_DEFS;try{const r=await api('/sales/contacts/fields');if(r.ok){FIELD_DEFS=(r.body&&r.body.data)||[];FIELDS_READ=true;}}catch(_){}return FIELD_DEFS;}
+// says whether they are read: a read that failed isn't "none yet"
+async function loadFieldDefs(force){if(FIELD_DEFS.length&&!force)return true;try{const r=await api('/sales/contacts/fields');if(!r.ok)return false;FIELD_DEFS=(r.body&&r.body.data)||[];FIELDS_READ=true;return true;}catch(_){return false;}}
 // Opening a contact goes to their unified CLIENT RECORD (Details tab) — the whole
 // relationship in one place — rather than a here-only modal with no shareable URL.
 // JS navigation, so it carries any agency drill-in scope itself (shell.js only
@@ -1405,7 +1406,11 @@ function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type=
 function wireFieldRows(){document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const type=row.querySelector('.fr-type'),ch=row.querySelector('.fr-choices'),del=row.querySelector('.fr-del');type.onchange=()=>{ch.style.display=type.value==='select'?'':'none';};del.onclick=()=>{row.remove();syncFieldsAdd();};});syncFieldsAdd();}
 // sales item 366: each row says which field it is, and the count follows a row that goes
 function syncFieldsAdd(){const rows=document.querySelectorAll('#fieldsRows .field-row'),n=rows.length;rows.forEach((r,i)=>r.setAttribute('aria-label','Field '+(i+1)));const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
-async function openFields(){await loadFieldDefs(true);const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();}
+async function openFields(){
+  if(!await loadFieldDefs(true))throw new Error('unread');   // opened empty, a save there took every field away, and what each person had in them
+  if($('fieldsDlg').open)return;                              // pressed twice on a slow line: what is typed by now stays
+  const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();
+}
 $('fieldsAdd').onclick=()=>{if(document.querySelectorAll('#fieldsRows .field-row').length>=5)return;$('fieldsRows').insertAdjacentHTML('beforeend',fieldRow());wireFieldRows();};
 $('fields-cancel').onclick=()=>$('fieldsDlg').close();
 $('fieldsForm').onsubmit=async(e)=>{

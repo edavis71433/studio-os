@@ -7,7 +7,7 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages, readAll } from '../lib/db.ts';
+import { mustRows, svc, svcCount, svcPages, readAll } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount } from '../commerce/account.ts';
 import { mintSignInLink } from '../lib/workspace.ts';
@@ -839,7 +839,7 @@ export async function handleSalesContactFields(req: Request, site: SiteRow, prin
     const body = JSON.stringify(defs);
     // upsert the ONE reserved row (find-or-create) — a solo operator edits their
     // own field set, no concurrent-writer race to design around.
-    const existing = rows(await svc(`presence_sales_templates?site_id=eq.${site.id}&kind=eq.proposal&name=eq.${encodeURIComponent(CONTACT_FIELDS_NAME)}&deleted_at=is.null&select=id&limit=1`))[0];
+    const existing = mustRows(await svc(`presence_sales_templates?site_id=eq.${site.id}&kind=eq.proposal&name=eq.${encodeURIComponent(CONTACT_FIELDS_NAME)}&deleted_at=is.null&select=id&limit=1`), 'the studio’s own contact fields')[0];   // not read is not "none": a second list went in beside it
     const wrote = existing
       ? rows(await svc(`presence_sales_templates?id=eq.${existing.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ body, updated_at: nowIso() }) }))[0]
       : rows(await svc('presence_sales_templates', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, kind: 'proposal', name: CONTACT_FIELDS_NAME, title: '', body, created_by: principal.email || principal.userId || 'system' }) }))[0];
