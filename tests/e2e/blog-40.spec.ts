@@ -104,6 +104,16 @@ test.afterEach(async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __errToasts?: string[] }).__errToasts ?? [])).toEqual([]);   // [] on a test skipped before the page opened
 });
 
+// One small file that doesn't load (a weak connection), or a page from before it came, never costs a draft its settings.
+test('a draft opens with its settings when letters.js didn’t load', async ({ page }) => {
+  await page.route(/\/letters\.js/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+  await open(page);
+  await page.locator('.bl-card', { hasText: 'Our autumn squash soup' }).click();
+  const card = await settingsCard(page);
+  await expect(card.locator('#bsSlug')).toHaveValue('squash-soup');
+  await expect(card.locator('#bsSlugWhy')).toHaveText('Set from the title when it first goes live. You can change it here.');
+});
+
 test.describe('Blog: your posts', () => {
   test('every post is a card that says where it stands, its category and who wrote it', async ({ page }) => {
     await open(page);

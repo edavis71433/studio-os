@@ -212,7 +212,9 @@
   function utcToZoned(iso, tz) { const p = PART(new Date(iso), tz); return { day: `${p.year}-${p.month}-${p.day}`, time: `${String(+p.hour % 24).padStart(2, "0")}:${p.minute}` }; }
   const whenWords = (iso, tz) => new Date(iso).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(",", "").replace(/ (\d{1,2}:\d{2}) (AM|PM)$/, (_m, t, ap) => ` at ${t} ${ap.toLowerCase()}`);
   const clockName = (tz) => { try { const n = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "long" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName"); return n ? n.value.replace(/ (Standard|Daylight) Time$/, " time") : tz; } catch (_) { return tz; } };
-  const slugify = (s) => window.ddsAddress(s, 80);   // letters.js; "" for a title with no letters from a to z
+  // letters.js; "" for a title with no letters from a to z. Where it didn't load (or the page is older than it), the rule this had
+  // before: without it the settings beside a draft were an empty box
+  const slugify = (s) => window.ddsAddress ? window.ddsAddress(s, 80) : String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
   const initials = (name) => String(name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 
   /* ── the screen ── */
