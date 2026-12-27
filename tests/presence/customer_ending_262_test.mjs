@@ -319,6 +319,8 @@ let r0;
   const facts = { invoices: [], bill_deal: null, retainers: [], recurring: [], workspace: { id: 'w', hosted: false }, on_list: { status: 'active', leaving_until: null }, report_on: false, reminders_on: false, pack: { sent_at: null, can_email: false } };
   const v = E.endingSteps(row, facts);
   ok('pure: a website on another host has nothing to keep up; with no email the pack is handed over another way', v.find((s) => s.key === 'site').none && v.find((s) => s.key === 'pack').buttons.map((b) => b.how).join() === 'by_hand' && /no email on their record/.test(v.find((s) => s.key === 'pack').words));
+  const byEmail = (hosted) => E.endingSteps(row, { ...facts, workspace: { id: 'w', hosted }, pack: { sent_at: null, can_email: true } }).find((s) => s.key === 'pack').words;
+  ok('pure: the pack is drawn from their live website only when it is one of ours', byEmail(true) === 'Not sent yet. It’s drawn from their live website, with their files, domain, customers and invoices.' && byEmail(false) === 'Not sent yet. It has their files, domain, customers and invoices.', byEmail(false));
   ok('pure: report and reminders already off is done', v.find((s) => s.key === 'report').done);
   const trashed = E.endingSteps(row, { ...facts, workspace: { id: 'w', hosted: true }, on_list: { status: 'trashed', leaving_until: null } });
   ok('pure: a website already in the Trash has nothing to keep up', trashed.find((s) => s.key === 'site').none && /already in the Trash/.test(trashed.find((s) => s.key === 'site').words));

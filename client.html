@@ -4045,13 +4045,13 @@ function renderAccount(){
   wirePackCard();   // sales item 93
 }
 // ── Sales item 93: the hand-over pack. The business's owner can take everything with
-// them whenever they like: the website as plain files, photos and files, the domain and
+// them whenever they like: the website as plain files (when it is hosted here), photos and files, the domain and
 // its records, their customers' enquiries, bookings and reviews, and their invoices. The
 // studio's email when a client leaves points here. Owner only (the server checks too).
 function packCardHtml(){
   const role=PORTAL.ctx&&PORTAL.ctx.site_role;
   if(PORTAL.persona!=='client'||(role&&role!=='business_owner'))return'';
-  return `<div class="card" id="packCard"><h3>Take everything with you</h3><p class="muted">One download with your website as plain files, your photos and files, your domain and its records, your customers’ enquiries, bookings and reviews, and your invoices. Yours to keep, whenever you like.</p><p class="muted" id="packErr" role="alert" hidden></p><div class="row"><button class="approve" id="packGet">Download your hand-over pack</button></div></div>`;
+  return `<div class="card" id="packCard"><h3>Take everything with you</h3><p class="muted">One download with ${PORTAL.ctx&&PORTAL.ctx.edition==='monitor'?'':'your website as plain files, '}your photos and files, your domain and its records, your customers’ enquiries, bookings and reviews, and your invoices. Yours to keep, whenever you like.</p><p class="muted" id="packErr" role="alert" hidden></p><div class="row"><button class="approve" id="packGet">Download your hand-over pack</button></div></div>`;
 }
 function wirePackCard(){
   const b=$('packGet');if(!b)return;

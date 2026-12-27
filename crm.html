@@ -3517,10 +3517,10 @@ const HO_ITEMS=[['site','Their website, ready to host anywhere','Every page as p
   ['key','Who owns what','The accounts to hand over: the domain, the Google listing and Search Console, with a step for each.']];
 function openHandover(){
   let d=$('handoverDlg');
-  const name=((REC&&REC.header&&REC.header.name)||'this customer');
+  const name=((REC&&REC.header&&REC.header.name)||'this customer'),at=CUST&&CUST.website?CUST.website.state:'ours';   // one with its own host, or none at all: no website is in the pack
   if(!d){d=document.createElement('dialog');d.id='handoverDlg';d.setAttribute('aria-labelledby','hoH');document.body.appendChild(d);}
-  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing: their site stays live until you pause it.</p>
-    <ul>${HO_ITEMS.map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
+  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing${at==='ours'?': their site stays live until you pause it.':at==='elsewhere'?'. Their website is with its own host, so its pages aren’t in it.':'.'}</p>
+    <ul>${HO_ITEMS.filter(([i])=>i!=='site'||at==='ours').map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
     <p class="hoerr" id="hoErr" role="alert" hidden></p>
     <div class="hofoot"><span class="note">The email asks them to sign in and download it from Account in their portal.</span><button type="button" class="abtn" id="hoMail">Email them a link</button><button type="button" class="abtn primary" id="hoGet">Download the pack</button></div></form>`;
   const err=(m)=>{const e=$('hoErr');e.textContent=m;e.hidden=false;};

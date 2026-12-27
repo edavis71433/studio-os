@@ -193,7 +193,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
       const buttons: StepButton[] = [];
       if (f.pack.can_email) buttons.push({ how: 'email', label: 'Email them the pack' });
       buttons.push({ how: 'by_hand', label: 'I handed it over myself' });
-      out.push(view('pack', false, false, f.pack.can_email ? 'Not sent yet. It’s drawn from their live website, with their files, domain, customers and invoices.' : 'There’s no email on their record, so download it with Hand-over pack and give it to them.', buttons));
+      out.push(view('pack', false, false, f.pack.can_email ? `Not sent yet. ${f.workspace.hosted ? 'It’s drawn from their live website, with their' : 'It has their'} files, domain, customers and invoices.` : 'There’s no email on their record, so download it with Hand-over pack and give it to them.', buttons));
     }
   }
 

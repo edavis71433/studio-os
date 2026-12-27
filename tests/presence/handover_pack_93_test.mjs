@@ -129,7 +129,53 @@ db.reset({ ...world(), clients: [{ id: CLIENT, name: 'Ivy', email: '', contact_e
 r = await post(studio);
 ok('email: nobody on file is a sentence, not a send', r.status === 422 && mail().length === 0);
 
-// ═══ 4. the pages ═══
+// ═══ 4. a website on its own host ═══
+// The pack drew an empty made-up website for a customer whose real one is with another host, called it "your whole
+// site", and told them to give it to a web host and point their domain there. Whoever did lost their real one.
+{
+  const at = { ...site, edition: 'monitor', status: 'ready', template_slug: 'atelier', custom_domain: 'pineandpour.example' };
+  const elsewhere = (row = {}, kept = null) => ({ ...world(), presence_sites: [{ ...at, ...row }], presence_monitor_connections: kept ? [{ site_id: SITE, domain: kept, url: `https://${kept}/`, status: 'pending' }] : [] });
+  const take = async (row = {}) => {
+    const res = await R.handleHandoverPack(new Request('https://fn.test/functions/v1/presence/handover/pack'), { ...at, ...row }, owner, cors);
+    if (res.status !== 200) return { status: res.status, message: (await res.json()).message };
+    const files = unzip(await res.arrayBuffer()), read = (n) => new TextDecoder().decode(files[n] || new Uint8Array());
+    return { status: 200, names: Object.keys(files), start: read('START-HERE.html'), owns: read('who-owns-what.txt'), domain: read('their-domain.txt') };
+  };
+  const nothingMadeUp = (z) => z.status === 200 && !z.names.some((n) => n.startsWith('website/')) && !/website\/|plain files|web host can put|being written/.test(z.start + z.owns);
+  for (const [name, row, kept] of [['the address on its Sites card', {}, null], ['the address on their record alone', { custom_domain: null }, 'pineandpour.example']]) {
+    db.reset(elsewhere(row, kept));
+    const z = await take(row);
+    ok(`own host, ${name}: no website is made up, and nothing says to put one online`, nothingMadeUp(z), JSON.stringify(z.names || z));
+    ok(`own host, ${name}: both sheets say where it is, and that it stays there`, /<a href="https:\/\/pineandpour\.example">Your website<\/a><span>It is at pineandpour\.example, with its own host, and it stays there\. That host has its pages, so they aren’t in this pack\.<\/span>/.test(z.start || '') && /Your website\r\n {3}It is at pineandpour\.example, with its own host, and it stays there\. Make sure the account there, and the card it renews with, are yours\./.test(z.owns || ''), z.owns);
+    ok(`own host, ${name}: the domain's records are to be left as they are`, /^Your domain: pineandpour\.example/.test(z.domain || '') && /Leave them as they are while it stays with its host:/.test(z.domain || '') && !/new host/.test(z.domain || '') && /1\. Your domain, pineandpour\.example/.test(z.owns || ''), z.domain);
+    ok(`own host, ${name}: the rest of the pack is there, under the business's name`, /Juniper Floral: everything to take with you/.test(z.start || '') && ['photos-and-files/Spring-bouquet.jpg', 'customers/reviews.csv', 'invoices-from-us.csv'].every((n) => (z.names || []).includes(n)));
+  }
+  db.reset(elsewhere({ custom_domain: 'pineandpour.wixsite.com' }));
+  const free = await take({ custom_domain: 'pineandpour.wixsite.com' });
+  ok('own host, a builder\'s free address: the website is named, and no domain is said to be theirs', nothingMadeUp(free) && /It is at pineandpour\.wixsite\.com/.test(free.start) && /There is no domain of your own on file here/.test(free.domain) && /There is no domain of your own on file here/.test(free.start) && !/Your domain,/.test(free.owns), free.domain);
+  db.reset(elsewhere({ custom_domain: null }));
+  const none = await take({ custom_domain: null });
+  ok('no website at all: nothing speaks of one', nothingMadeUp(none) && !/website/i.test(none.start.replace(/<title>.*?<\/title>/, '') + none.owns + none.domain), none.owns);
+  for (const [name, table] of [['their address', 'presence_monitor_connections'], ['their name', 'presence_identity']]) {
+    db.reset(elsewhere({}, 'pineandpour.example')); db.failMethod.set(table, 'GET');
+    ok(`own host: ${name} unreadable builds nothing and says so`, (await take()).status === 502);
+    db.failMethod.delete(table);
+  }
+  // the email: asked from the record, and from the leaving list, which hands over an id and a client alone
+  const say = async (as, tables) => { db.reset(tables); const res = await R.handleHandoverPack(new Request('https://fn.test/functions/v1/presence/handover/notify', { method: 'POST', body: '{}' }), as, studio, cors); await res.text(); return String(mail()[0]?.body?.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); };
+  for (const [name, as] of [['from the record', at], ['from the leaving list', { id: SITE, client_id: CLIENT }]]) {
+    const m = await say(as, elsewhere());
+    ok(`own host, the email ${name}: no website is promised, and theirs stays where it is`, /your photos and files, your domain and the records that keep your email working/.test(m) && !/plain files|run your website/.test(m) && /Your website stays where it is, at pineandpour\.example\s*, with its own host, so its pages aren’t in the download\./.test(m), m);
+  }
+  const m = await say(at, elsewhere({ custom_domain: null }));
+  ok('no website at all, the email: nothing speaks of one', /your photos and files/.test(m) && !/website|domain/i.test(m), m);
+  db.reset(elsewhere()); db.failMethod.set('presence_sites', 'GET');
+  const lost = await R.handleHandoverPack(new Request('https://fn.test/functions/v1/presence/handover/notify', { method: 'POST', body: '{}' }), { id: SITE, client_id: CLIENT }, studio, cors);
+  db.failMethod.delete('presence_sites');
+  ok('the email: when we can’t read which it is, nothing goes and it can be pressed again at once', lost.status === 502 && mail().length === 0 && !(db.tables.presence_sales_templates || []).some((t) => t.name === '__handover_pack__' && JSON.parse(t.body).sent_at), String(lost.status));
+}
+
+// ═══ 5. the pages ═══
 const crm = Deno.readTextFileSync(new URL('../../crm.html', import.meta.url));
 const portal = Deno.readTextFileSync(new URL('../../client.html', import.meta.url));
 ok('crm.html: Hand-over pack sits under More for a customer with a website', /if\(ids\.client&&REC&&REC\.header&&REC\.header\.status==='customer'\)btns\.push\(\{id:'act-handover',label:'Hand-over pack'/.test(crm));
