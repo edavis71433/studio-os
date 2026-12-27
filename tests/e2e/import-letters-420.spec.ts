@@ -87,10 +87,10 @@ test.describe('a list keeps its letters (sales item 420)', () => {
 
   test('Contacts: what stays as it was for its letters is said when the import lands, and above the list for as long as Undo is there @touch', async ({ page }) => {
     const SAYS = '1 name and 2 addresses had letters we couldn’t read for sure, so they stay as they were: Ana Bell, Marcus Hill and Zoë <b>Noël</b>.';
-    let id = 'imp-1', unread: string | undefined = SAYS;
+    let id = 'imp-1', unread: string | undefined = SAYS, refused = false;
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/contacts': { data: [], total: 0 }, '/sales/contacts/fields': { data: [] } } });
     await page.route('**/functions/v1/presence/sales/contacts/imports', (route) => route.request().method() === 'POST'
-      ? route.fulfill(json({ data: { id, undo: true, counts: { added: 0, updated: 1, existed: 2, failed: 0 }, unread } }, 201))
+      ? route.fulfill(refused ? json({ error: 'write_failed', message: 'The import couldn’t start — please try again.' }, 502) : json({ data: { id, undo: true, counts: { added: 0, updated: 1, existed: 2, failed: 0 }, unread } }, 201))
       : route.fulfill(json({ data: { id, created_at: PINNED_NOW, undone_at: null, added: 0, updated: 1 } })));
     await page.goto('/contacts.html');
     const strip = page.locator('.impstrip');
@@ -100,6 +100,12 @@ test.describe('a list keeps its letters (sales item 420)', () => {
     await expect(strip.locator('.why')).toHaveText(SAYS);
     const room = await strip.evaluate((el) => { const why = el.querySelector('.why')!.getBoundingClientRect(), all = el.getBoundingClientRect(), undo = el.querySelector('button')!.getBoundingClientRect(); return { inside: why.left >= all.left && why.right <= all.right && why.bottom <= all.bottom, under: why.top >= undo.bottom - 1, page: document.documentElement.scrollWidth - innerWidth }; });
     expect(room).toEqual({ inside: true, under: true, page: 0 });
+    // one that is refused says nothing of the import before it, whose line stays above the list
+    refused = true;
+    await openSheet(page); await pick(page, 'list.csv', Buffer.from('Name,Email\nAna Bell,ana@example.com\n')); await importAll(page, 1);
+    await expect(page.locator('.dds-toast').last()).toContainText('1 couldn’t be imported.'); await expect(page.locator('.dds-toast').last()).not.toContainText('letters');
+    await expect(strip.locator('.why')).toHaveText(SAYS);
+    refused = false;
     // the next import has nothing to say, and says nothing
     id = 'imp-2'; unread = undefined;
     await openSheet(page); await pick(page, 'list.csv', Buffer.from('Name,Email\nAna Bell,ana@example.com\n')); await importAll(page, 1);

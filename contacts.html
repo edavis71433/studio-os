@@ -1034,7 +1034,7 @@ async function openImport(){
   await loadFieldDefs().catch(()=>{});   // your own fields are columns an import can fill
   // builder item 165: on a phone Import sits in the header's ⋯ sheet, which closes once it is picked,
   // so closing the panel gives focus back to the ⋯ that opened it
-  let cutNotes=0;   // people whose note from the file didn't all fit
+  let cutNotes=0,unread='';   // people whose note from the file didn't all fit; what this import left as it was, for its letters
   const inSheet=(()=>{try{return matchMedia('(max-width:760.98px)').matches&&CSS.supports('selector(:popover-open)');}catch(_){return false;}})();
   k.importPanel(z,{back:inSheet?'header.dds-ph .dds-ph-dots':'#importCsv',
     title:'Import contacts from a spreadsheet',
@@ -1059,17 +1059,17 @@ async function openImport(){
     // row. An older server answers without counts, having only made the import: then the rows go one by
     // one against it, as they used to. start and send stay for a shell.js from before sendAll.
     sendAll:async(items,ctx)=>{
-      let r;try{r=await api('/sales/contacts/imports','POST',{file_name:ctx.fileName||'',on_existing:ctx.onExisting,rows:items});}catch(_){r={ok:false,status:0,body:{}};}
+      cutNotes=0;unread='';let r;try{r=await api('/sales/contacts/imports','POST',{file_name:ctx.fileName||'',on_existing:ctx.onExisting,rows:items});}catch(_){r={ok:false,status:0,body:{}};}
       const d=r.ok&&r.body&&r.body.data;
       if(!d){if(r.body&&r.body.message)toast(r.body.message,'err');return{failed:items.length};}
       ctx.importId=d.id||null;
-      UNREAD=d.unread?{id:d.id,say:String(d.unread)}:null;if(d.counts){cutNotes=Number(d.counts.notes_cut)||0;return d.counts;}
+      unread=String(d.unread||'');UNREAD=unread?{id:d.id,say:unread}:null;if(d.counts){cutNotes=Number(d.counts.notes_cut)||0;return d.counts;}
       const c={added:0,updated:0,existed:0,failed:0};
       for(let i=0;i<items.length;i+=5)await Promise.all(items.slice(i,i+5).map(async it=>{let k='failed';try{k=await sendOne(it,ctx);}catch(_){}c[k]=(c[k]||0)+1;}));
       return c;},
     start:async(o)=>{let r;try{r=await api('/sales/contacts/imports','POST',{file_name:o.fileName||'',on_existing:o.onExisting});}catch(_){return null;}return r.ok&&r.body&&r.body.data?r.body.data.id:null;},
     send:(it,ctx)=>sendOne(it,ctx),
-    summary:(c)=>`${c.added} added${c.updated?`, ${c.updated} updated`:''}${c.existed?`, ${c.existed} already here and left as they were`:''}${c.failed?`, ${c.failed} couldn’t be imported`:''}.${cutNotes?` ${cutNotes===1?'1 note':cutNotes+' notes'} didn’t all fit: a contact holds 2,000 characters.`:''}${UNREAD?' '+UNREAD.say:''}`,
+    summary:(c)=>`${c.added} added${c.updated?`, ${c.updated} updated`:''}${c.existed?`, ${c.existed} already here and left as they were`:''}${c.failed?`, ${c.failed} couldn’t be imported`:''}.${cutNotes?` ${cutNotes===1?'1 note':cutNotes+' notes'} didn’t all fit: a contact holds 2,000 characters.`:''}${unread?' '+unread:''}`,
     done:()=>{load().catch(()=>{});loadImportStrip();},
   });
 }
