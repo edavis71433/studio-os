@@ -13,7 +13,7 @@
 // last saw this site's own page there (domain_serving 'latest', which covers a domain behind a
 // proxy). A lookup that fails can't say no, so it holds: never delete on a guess.
 import { getSite } from './netlify.ts';
-import { netlifyAddresses, twinName } from './domain_health.ts';
+import { dnsAnswer, netlifyAddresses, twinName } from './domain_health.ts';
 import { hostingNameReady, hostingZone, namesThisSite } from './hosting_name.ts';   // builder item 550
 
 export interface HostingHold {
@@ -23,19 +23,6 @@ export interface HostingHold {
   domain: string | null;
   /** the names that point here */
   names: string[];
-}
-
-const DOH = 'https://dns.google/resolve';
-/** A DNS answer that tells a failed lookup from an empty one: null when it couldn't be read. */
-export async function dnsAnswer(name: string, type: 'A' | 'CNAME', fetchImpl: typeof fetch = fetch): Promise<string[] | null> {
-  try {
-    const r = await fetchImpl(`${DOH}?name=${encodeURIComponent(name)}&type=${type}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
-    const j = await r.json();
-    // 0 = an answer (or none of this type), 3 = the name doesn't exist; anything else is a failure
-    if (j.Status !== 0 && j.Status !== 3) return null;
-    return Array.isArray(j.Answer) ? j.Answer.map((a: { data?: unknown }) => String(a.data || '').replace(/\.$/, '').toLowerCase()) : [];
-  } catch { return null; }
 }
 
 /** Pure: does one name point at this hosting? `target` is the site's own host address
@@ -77,9 +64,9 @@ export async function domainStillPointsHere(site: { id?: string; custom_domain?:
     const aliases = hostRead && !gone ? ((nf!.site as { domain_aliases?: unknown }).domain_aliases as unknown[] || []).map(clean).filter((a) => a && !ours(a)) : [];
     const names = [...new Set([domain, domain ? twinName(domain, site.domain_registered_name || null) : null, ...aliases].filter((x): x is string => !!x))];
     if (!names.length) return site.netlify_site_id && !hostRead ? { held: true, why: 'unknown', domain: null, names: [] } : { held: false, why: null, domain: null, names: [] };
-    const ips = await netlifyAddresses(target).catch(() => new Set<string>());
+    const ips = await netlifyAddresses(target);
     const here: string[] = [];
-    let unknown = site.netlify_site_id ? !hostRead : false;
+    let unknown = !!ips.short || (site.netlify_site_id ? !hostRead : false);   // builder item 677 (F260): a short list of the host's addresses can't say no
     for (const name of names) {
       const [cn, a] = await Promise.all([dnsAnswer(name, 'CNAME', fetchImpl), dnsAnswer(name, 'A', fetchImpl)]);
       if (cn === null || a === null) { unknown = true; continue; }

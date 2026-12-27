@@ -11,17 +11,20 @@
 // PURE: no network, no clock, no randomness. Tested in isolation
 // (tests/presence/contacts_detail_test.mjs).
 
+import { bareLetters } from '../../_shared/letters.ts';
+
 const HONORIFICS = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'sir', 'mx']);
 const SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv']);
 
-/** Normalize a person/company name for comparison: strip accents-ish punctuation,
+/** Normalize a person/company name for comparison: take accents off (José is Jose, sales
+ *  item 426), keep the letters of every alphabet, strip punctuation,
  *  drop honorifics/suffixes, sort the remaining tokens so word order and
  *  "Last, First" formatting don't matter. Returns a canonical space-joined key. */
 export function normalizeName(input: unknown): string {
-  const base = String(input ?? '')
-    .toLowerCase()
-    .replace(/['’`]/g, '')            // drop apostrophes so O'Brien → obrien (not two tokens)
-    .replace(/[^a-z0-9\s]/g, ' ')     // other punctuation → space (handles "Doe, Jane")
+  const typed = String(input ?? '');
+  const base = (/[^\x00-\x7f]/.test(typed) ? bareLetters(typed) : typed.toLowerCase().replace(/`/g, "'"))   // a list asks this thousands of times, and most names have no accent
+    .replace(/'/g, '')                // drop apostrophes so O'Brien → obrien (not two tokens)
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ') // other punctuation → space (handles "Doe, Jane")
     .replace(/\s+/g, ' ')
     .trim();
   if (!base) return '';
@@ -74,12 +77,20 @@ export function nameSimilarity(a: unknown, b: unknown): number {
   return max ? 1 - dist / max : 0;
 }
 
-/** Two names that are safely one person's: the same, a typo apart, or one short for the other ("Ray" and "Ray Plumb").
- *  Stricter than isPossibleDuplicate, which only asks. Used where nobody is asked (sales item 383). */
+/** Two names that are safely one person's: the same, or one short for the other ("Ray" and "Ray Plumb"). Never a letter
+ *  apart: Mario and Maria López are two people (sales item 426). Used where nobody is asked (sales item 383): the page has
+ *  asked about near names already, and "Add as new anyway" means it. */
 export function sameName(a: unknown, b: unknown): boolean {
-  if (nameSimilarity(a, b) >= NAME_STRONG) return true;
+  if (nameSimilarity(a, b) === 1) return true;
   const [short, long] = [normalizeName(a), normalizeName(b)].map((n) => n.split(' ').filter(Boolean)).sort((x, y) => x.length - y.length);
   return short.length > 0 && short.every((w) => long.includes(w));
+}
+
+/** Can these two names be told apart? Not when one is missing, or when one is in letters from a to z and the other in
+ *  another alphabet: "Anna Petrosyan" may well be the same person as "Աննա Պետրոսյան" (sales item 426). */
+function comparable(a: unknown, b: unknown): boolean {
+  const na = normalizeName(a), nb = normalizeName(b);
+  return !!na && !!nb && /[a-z]/.test(na) === /[a-z]/.test(nb);
 }
 
 export interface DupCandidate { id?: string; name?: string; phone?: string; email?: string }
@@ -109,7 +120,7 @@ export function isPossibleDuplicate(a: DupCandidate, b: DupCandidate): DupResult
   let score = 0;
   // Same phone number + at least a loosely similar name → very likely the same.
   if (phoneMatch) {
-    if (sim >= NAME_LOOSE || !normalizeName(a.name) || !normalizeName(b.name)) {
+    if (sim >= NAME_LOOSE || !comparable(a.name, b.name)) {
       reasons.push('same phone number');
       if (sim >= NAME_LOOSE) reasons.push(sim >= 0.999 ? 'same name' : 'similar name');   // sales item 298: Keeper and Keepr aren't the same name
       score = 0.7 + Math.min(0.3, sim * 0.3);

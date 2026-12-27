@@ -205,7 +205,9 @@ async function handleNoticeDismiss(req: Request, jwt: string, cors: Record<strin
   try { body = await req.json(); } catch { body = null; }
   const id = body && typeof body.id === 'string' ? body.id.trim() : '';
   if (id) {
-    const row = (await svc(`presence_plan_notices?id=eq.${encodeURIComponent(id)}&client_id=eq.${encodeURIComponent(site.client_id)}&status=eq.active&select=id,kind,period&limit=1`)).json?.[0];
+    const q = await svc(`presence_plan_notices?id=eq.${encodeURIComponent(id)}&client_id=eq.${encodeURIComponent(site.client_id)}&status=eq.active&select=id,kind,period&limit=1`);
+    if (!q.ok || !Array.isArray(q.json)) return json({ error: 'read_failed', message: 'We couldn’t check that one just now. Nothing changed. Try again in a moment.' }, 502, cors);
+    const row = q.json[0];
     // not the caller's own active notice → nothing to dismiss (never leak whose it is)
     if (!row) return json({ error: 'not_found', message: 'That item isn’t on your list.' }, 404, cors);
     if (!noticeDismissible(row.kind, row.period)) {
@@ -220,17 +222,20 @@ async function handleNoticeDismiss(req: Request, jwt: string, cors: Record<strin
     // no id (legacy caller): fall back to dismissing this client's capacity card
     // only — never the lifecycle notices, which must run their course.
     : `client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.capacity&status=eq.active`;
-  await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) });
+  // builder item 677 (F369): "dismissed" only once it is, in the scoped route's words
+  const up = await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) });
+  if (!up.ok) return json({ error: 'unavailable', message: 'We couldn’t clear that just now. Nothing changed.' }, 502, cors);
   return json({ data: { dismissed: true } }, 200, cors);
 }
 
 async function handleFirstRunDismiss(jwt: string, cors: Record<string, string>) {
   const site = await resolveSite(jwt);
   if (!site) return json({ error: 'no_site', message: 'No workspace is set up for this account yet.' }, 404, cors);
-  await svc('presence_first_run?on_conflict=site_id', {
+  const up = await svc('presence_first_run?on_conflict=site_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ site_id: site.id, dismissed: true }),
   });
+  if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save, so the list is still here. Try again in a moment.' }, 502, cors);   // builder item 677 (F388)
   return json({ data: { dismissed: true } }, 200, cors);
 }
 

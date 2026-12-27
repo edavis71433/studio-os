@@ -212,7 +212,7 @@
   <!-- CODE ENTRY (after a code is sent) -->
   <div id="codePanel" class="panel">
     <h1>Check your email</h1>
-    <p class="sub" id="codeSub">If that email has an account here, we’ve sent it a sign-in code. Type it below, or tap the link in the same email. The code works for a short while.</p>
+    <p class="sub" id="codeSub">If that address can sign in here, a code is on its way. Type it below, or tap the link in the same email. The code works for a short while.</p>
     <div class="mailbtns"><a class="qbtn" href="https://mail.google.com/mail/u/0/#inbox" target="_blank" rel="noopener">Open Gmail</a><a class="qbtn" href="https://outlook.live.com/mail/0/" target="_blank" rel="noopener">Open Outlook</a></div>
     <form id="fCode" novalidate>
       <label for="code">Code from your email</label>
@@ -285,7 +285,7 @@
   <div id="resetSent" class="panel">
     <div class="eyebrow">Check your email</div>
     <h1>On its way</h1>
-    <p class="sub">If that address has an account, a code is on its way. Enter it on the next page to choose a new password.</p>
+    <p class="sub">If that address has an account, a code is on its way. Enter it on the next page to choose a new password. Nothing after a minute? Go back and ask again.</p>
     <div class="mailbtns"><a class="qbtn" href="https://mail.google.com/mail/u/0/#inbox" target="_blank" rel="noopener">Open Gmail</a><a class="qbtn" href="https://outlook.live.com/mail/0/" target="_blank" rel="noopener">Open Outlook</a></div>
     <p class="muted"><a id="haveCode" href="/set-password.html?next=/portal.html">I have my code</a></p>
     <p class="muted"><button class="linky" id="backToLogin" type="button">Back to sign in</button></p>
@@ -296,8 +296,9 @@
   </main>
 </div>
 
-<script src="/fresh-code.js?v=791"></script>
-<script src="/backup-codes.js?v=694"></script>
+<script src="/fresh-code.js?v=792"></script>
+<script src="/sign-in-said.js?v=1"></script>
+<script src="/backup-codes.js?v=694b"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // ── The CLIENT door. One job: sign in and land in the right place. ──────────
@@ -508,34 +509,44 @@ function startResendCooldown(secs){
   cooldownTimer = setInterval(tick, 1000);
 }
 
-// ── PRIMARY: send the sign-in code (non-enumerating, never creates an account) ──
-async function sendCode(email){
-  if (!sb) { errIn('errEmail', "Connection problem — check your internet and refresh this page."); return false; }
-  try {
-    // shouldCreateUser:false → signing in never silently makes a new account.
-    // emailRedirectTo → the magic LINK in the same email lands back here and
-    // role-routes via the bootstrap below. We ignore the result shape on purpose
-    // so we never reveal whether an account exists.
-    await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + '/portal.html' } });
-  } catch (e) { /* stay non-enumerating — same calm outcome either way */ }
-  return true;
+// ── PRIMARY: send the sign-in code (never says whether the address has an account, never makes one) ──
+// Builder item 677 (F252): the page says a code is on its way only when the service took the request. sign-in-said.js
+// reads its answer: { went, wait } or { went: false, message }, the same for an address with an account and one without.
+// If that file didn't load, nothing back from the service is still not a code on its way, nor a verdict on one.
+function unheard(e){ return e && !(e.status >= 400 && e.status < 500) ? 'That didn’t go through. Check your connection and try again.' : ''; }
+function askCode(send){
+  if (window.ddsSaid) return window.ddsSaid.codeAsked(send);
+  var read = function(e){ return unheard(e) ? { went: false, message: unheard(e) } : { went: true, wait: 60 }; };
+  return Promise.resolve().then(send).then(function(r){ return read(r && r.error); }, read);
 }
+function sendCode(email){
+  // shouldCreateUser:false → signing in never silently makes a new account.
+  // emailRedirectTo → the magic LINK in the same email lands back here and
+  // role-routes via the bootstrap below.
+  return askCode(function(){ return sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + '/portal.html' } }); });
+}
+// why the service never checked a code or a password ('' when it did)
+function notJudged(e){ return window.ddsSaid ? window.ddsSaid.unjudged(e) : unheard(e); }
+// a button greyed out while something was asked comes back in reach of the keyboard
+function buttonBack(b, words){ b.disabled = false; b.textContent = words; if (document.activeElement === document.body) b.focus(); }
 
 $('fEmail').addEventListener('submit', async function(ev){
   ev.preventDefault();
   clearErr('errEmail');
   var em = $('em').value.trim();
   if (!em || em.indexOf('@') < 1) { errIn('errEmail', 'Please enter your email address.'); $('em').focus(); return; }
+  if (!sb) { errIn('errEmail', "Connection problem — check your internet and refresh this page."); return; }
   var b = $('sendGo'); b.disabled = true; b.textContent = 'Sending…';
-  await sendCode(em);
+  var asked = await sendCode(em);
+  if (!asked.went) { errIn('errEmail', asked.message); buttonBack(b, 'Email me a code'); return; }
   pendingEmail = em;
-  $('codeSub').innerHTML = "If <span class=\"em\"></span> has an account here, we’ve sent it a sign-in code. Type it below, or tap the link in the same email. The code works for a short while.";
+  $('codeSub').innerHTML = "If <span class=\"em\"></span> can sign in here, a code is on its way. Type it below, or tap the link in the same email. The code works for a short while.";
   $('codeSub').querySelector('.em').textContent = em;
   b.disabled = false; b.textContent = 'Email me a code';
   clearErr('errCode');
   WRONG = 0; codeClear(); $('codeGo').disabled = false;
   show('codePanel');
-  startResendCooldown(60);
+  startResendCooldown(asked.wait);
   codeFocus();
 });
 
@@ -549,6 +560,8 @@ $('fCode').addEventListener('submit', async function(ev){
   var b = $('codeGo'); b.disabled = true; b.textContent = 'Signing in…';
   try {
     var r = await sb.auth.verifyOtp({ email: pendingEmail, token: token, type: 'email' });
+    var why = notJudged(r.error);   // builder item 677: a code nobody checked isn't a wrong one: it stays in the boxes and no try is counted
+    if (why) { errIn('errCode', why); buttonBack(b, 'Sign in'); return; }
     if (r.error || !r.data || !r.data.session) {
       codeClear();                       // clear the boxes on failure
       WRONG++;
@@ -569,9 +582,11 @@ $('fCode').addEventListener('submit', async function(ev){
 $('resend').addEventListener('click', async function(){
   if (this.disabled || !pendingEmail) return;
   clearErr('errCode');
-  await sendCode(pendingEmail);
+  this.disabled = true; this.textContent = 'Sending…';
+  var asked = await sendCode(pendingEmail);
+  if (!asked.went) { errIn('errCode', asked.message); buttonBack(this, 'Send a new code'); return; }   // no minute's wait for one that never went
   WRONG = 0; codeClear(); $('codeGo').disabled = false; $('codeGo').textContent = 'Sign in';
-  startResendCooldown(60);
+  startResendCooldown(asked.wait);
   codeFocus();
 });
 
@@ -584,16 +599,24 @@ $('f').addEventListener('submit', async function(ev){
   var b = $('go'); b.disabled = true; b.textContent = 'Signing in…'; clearErr('err');
   try {
     var r = await sb.auth.signInWithPassword({ email: em, password: pw });
+    var why = notJudged(r.error);   // builder item 677: a password nobody checked isn't a wrong one
+    if (why) { errIn('err', why); buttonBack(b, 'Sign in →'); return; }
     if (r.error || !r.data || !r.data.session) { errIn('err', 'That email or password isn’t right. Check your welcome email, or use “Forgot your password?” below.'); b.disabled=false; b.textContent='Sign in →'; return; }
     signedIn(r.data.session);
   } catch (e) { errIn('err', 'Something went wrong signing in. Give it another try.'); b.disabled=false; b.textContent='Sign in →'; }
 });
 
 $('forgot').addEventListener('click', async function(){
-  if (!sb) return;
+  if (this.disabled) return;
+  if (!sb) { errIn('err', "Connection problem — check your internet and refresh this page."); return; }
   var em = $('empw').value.trim();
   if (!em) { errIn('err', 'Type your email above first, then tap “Forgot your password?” again.'); $('empw').focus(); return; }
-  try { await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + '/set-password.html?next=/portal.html' }); } catch(e){}
+  clearErr('err');
+  this.disabled = true; this.textContent = 'Sending…';
+  var asked = await askCode(function(){ return sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + '/set-password.html?next=/portal.html' }); });
+  if (!asked.went) errIn('err', asked.message);   // builder item 677: on to the next page only when a code is on its way
+  buttonBack(this, 'Forgot your password?');
+  if (!asked.went) return;
   try { sessionStorage.setItem('dds-reset-email', em); } catch(e){}   // the next page fills it in
   show('resetSent');
 });

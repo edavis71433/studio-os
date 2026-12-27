@@ -25,7 +25,7 @@ test.describe('builder 854: the Download section’s picker is for files', () =>
       html: PAGE_HTML(section('download', 0, '<h2 data-dds-field="title">Our prices</h2>')),
       settings: { blocks: [{ type: 'download', title: 'Our prices', file_id: 'pdf1' }], section_meta: metaOf(['download']) },
       beforeGoto: async (p) => {
-        await p.route('**/functions/v1/presence/media', (r) => fulfil(r, media));
+        await p.route('**/functions/v1/presence/media*', (r) => fulfil(r, media));
         await p.route('**/functions/v1/presence/media/upload-url', (r) => { sent.push(r.request().postDataJSON()); media.unshift({ id: 'pdf2', alt_text: 'Summer menu', mime: 'application/pdf', thumb: null, used_by: [] }); return fulfil(r, { media_id: 'pdf2', upload_url: 'https://files.example/put' }); });
         await p.route('**/functions/v1/presence/assets/pdf2', (r) => { names.push(r.request().postDataJSON()); return fulfil(r, { ok: true }); });
         await p.route('https://files.example/**', (r) => r.fulfill({ status: r.request().method() === 'PUT' ? 200 : 400, body: '' }));
@@ -382,7 +382,7 @@ test.describe('builder 858: Look, Colours after a restore', () => {
     const settings: Block = { blocks: BLOCKS, section_meta: META, logo_media_id: 'logo1' };
     await mountCanvas(page, { settings, beforeGoto: async (p) => {
       await p.route('**/functions/v1/presence/settings', (r) => (r.request().method() === 'GET' ? fulfil(r, settings) : r.fallback()));
-      await p.route('**/functions/v1/presence/media', (r) => fulfil(r, [{ id: 'logo1', alt_text: 'The new logo', mime: 'image/png', thumb: DOT + '#1' }, { id: 'logo2', alt_text: 'The first logo', mime: 'image/png', thumb: DOT + '#2' }]));
+      await p.route('**/functions/v1/presence/media*', (r) => fulfil(r, [{ id: 'logo1', alt_text: 'The new logo', mime: 'image/png', thumb: DOT + '#1' }, { id: 'logo2', alt_text: 'The first logo', mime: 'image/png', thumb: DOT + '#2' }]));
       await p.route('**/functions/v1/presence/dev/brand-kit', (r) => fulfil(r, { brand_kit: { logo_media_id: null, primary: '#2f5d8a' } }));
     } });
     await page.evaluate(() => { (0, eval)('openSettingsPanel("styles"); stylesTab("colours")'); });

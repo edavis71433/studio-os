@@ -225,13 +225,76 @@ const events = () => db.tables.presence_change_events || [];
   ok('B15: another person\'s GET sees none of them', r.body.data.remaining === 0);
 }
 
-// ── POST /auth/backup-codes/use ──
+// ── builder item 694: the new set is saved before the old one goes, so somebody who asks for new codes always has some that work ──
 const seedSet = async (uid, siteId) => {
   const set = L.newSet(); const hashes = await L.hashSet(set.codes, set.salt);
   const created_at = '2026-11-20T10:00:00Z';
   db.tables.presence_backup_codes.push(...hashes.map((code_hash, i) => ({ id: `${uid.slice(0, 8)}-${i}`, user_id: uid, site_id: siteId, code_hash, salt: set.salt, used_at: null, created_at })));
   return set;
 };
+const CODES = '/rest/v1/presence_backup_codes';
+const between = globalThis.fetch;   // what a trip to the codes table meets, in order: 'refuse', 'drop' (never arrives) or 'lost' (done, but its answer never comes back)
+const trips = (plan) => { const left = Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, [...v]])); globalThis.fetch = async (url, init = {}) => {
+  const method = (init.method || 'GET').toUpperCase(), what = new URL(String(url)).pathname === CODES ? (left[method] || []).shift() : '';
+  if (what === 'refuse') return new Response(JSON.stringify({ message: 'canceling statement due to statement timeout' }), { status: 500 });
+  if (what === 'drop') throw new TypeError('error sending request');
+  const r = await between(url, init);
+  if (what === 'lost') { await r.body?.cancel(); throw new TypeError('connection reset'); }
+  return r;
+}; };
+const calm = () => { globalThis.fetch = between; };
+const newSet = async () => { const set = L.newSet(); return { codes: set.codes, body: { hashes: await L.hashSet(set.codes, set.salt), salt: set.salt } }; };
+const saveSet = async (set) => out(await R.handleBackupCodesSave(post(set.body), P_ALEX, cors));
+const works = async (code) => { const kept = codesTable().map((x) => ({ ...x })); const r = await out(await R.handleBackupCodeUse(post({ email: 'alex@bloom.example', code }), cors)); db.tables.presence_backup_codes = kept; seedAdmin(); return r.status === 200; };
+{
+  reset();
+  const old = await seedSet(ALEX, ALEX_SITE); db.log = [];
+  const next = await newSet();
+  let r = await saveSet(next);
+  const writes = db.log.filter((c) => c.url.startsWith(CODES) && c.method !== 'GET').map((c) => c.method);
+  ok('N1: the new codes are saved first, then the old ones go', r.status === 200 && writes.join() === 'POST,DELETE' && codesTable().length === 10, `${r.status} ${writes}`);
+  ok('N2: …and then a new code works, an old one doesn\'t, and nothing is said about the old ones', await works(next.codes[0]) && !(await works(old.codes[0])) && r.body.data.old_still_work === undefined, JSON.stringify(r.body));
+
+  for (const [how, plan] of [['refused', { POST: ['refuse'] }], ['that never arrives', { POST: ['drop'] }], ['whose answer is lost', { POST: ['lost'] }]]) {
+    reset(); const had = await seedSet(ALEX, ALEX_SITE); trips(plan);
+    r = await saveSet(await newSet()); calm();
+    ok(`N3: a save ${how} says so, and that the codes they have still work`, r.status === 502 && r.body.error === 'unavailable' && /any you already have still work/.test(r.body.message), `${r.status} ${JSON.stringify(r.body)}`);
+    ok('…and they do: the ten they had, and no others', codesTable().length === 10 && await works(had.codes[3]), String(codesTable().length));
+  }
+  reset(); await seedSet(ALEX, ALEX_SITE); trips({ GET: ['refuse'] });
+  r = await saveSet(await newSet()); calm();
+  ok('N4: when the ones they have can\'t be read, nothing is saved and nothing goes', r.status === 502 && /Nothing changed/.test(r.body.message) && codesTable().length === 10 && codesTable().every((x) => x.id.startsWith(ALEX.slice(0, 8))), `${r.status} ${JSON.stringify(r.body)}`);
+
+  reset(); const before = await seedSet(ALEX, ALEX_SITE); const a = await newSet(); trips({ DELETE: ['refuse', 'drop'] });
+  r = await saveSet(a); calm();
+  ok('N5: the new ones are saved but the old ones wouldn\'t go: the answer says the old ones still work', r.status === 200 && r.body.data.count === 10 && r.body.data.old_still_work === true && await works(a.codes[9]) && await works(before.codes[9]), `${r.status} ${JSON.stringify(r.body)}`);
+  const b = await newSet(); r = await saveSet(b);
+  ok('…and the next new set takes both away', r.status === 200 && r.body.data.old_still_work === undefined && codesTable().length === 10 && await works(b.codes[0]) && !(await works(a.codes[0])) && !(await works(before.codes[0])), String(codesTable().length));
+  reset(); await seedSet(ALEX, ALEX_SITE); trips({ DELETE: ['refuse'] });
+  r = await saveSet(await newSet()); calm();
+  ok('N6: a second try at taking them away is enough to say nothing', r.status === 200 && r.body.data.old_still_work === undefined && codesTable().length === 10, JSON.stringify(r.body));
+  reset(); trips({ DELETE: ['refuse', 'refuse'] });
+  r = await saveSet(await newSet()); calm();
+  ok('N7: a first set has no old ones to speak of', r.status === 200 && r.body.data.old_still_work === undefined && codesTable().length === 10, JSON.stringify(r.body));
+
+  reset(); await seedSet(ALEX, ALEX_SITE);
+  const [one, two] = [await newSet(), await newSet()];
+  const both = await Promise.all([saveSet(one), saveSet(two)]);
+  ok('N8: two tabs that make new codes in the same moment: the codes each one shows work', both.every((x) => x.status === 200) && await works(one.codes[0]) && await works(two.codes[0]), `${both.map((x) => x.status)} ${codesTable().length}`);
+  reset(); await seedSet(ALEX, ALEX_SITE); const same = await newSet();
+  await saveSet(same); r = await saveSet(same);
+  ok('N9: the same set sent again, after an answer that was lost on the way, is kept once and works', r.status === 200 && codesTable().length === 10 && await works(same.codes[5]), String(codesTable().length));
+
+  // nothing said on the way holds a code, its hash or its salt
+  const heard = []; const say = { log: console.log, error: console.error, warn: console.warn, info: console.info };
+  for (const k of Object.keys(say)) console[k] = (...x) => heard.push(x.map(String).join(' '));
+  reset(); await seedSet(ALEX, ALEX_SITE); const quiet = await newSet();
+  for (const plan of [{ POST: ['refuse'] }, { POST: ['lost'], DELETE: ['refuse'] }, { DELETE: ['refuse', 'drop'] }, {}]) { trips(plan); await saveSet(quiet); calm(); }
+  Object.assign(console, say);
+  ok('N10: no code, hash or salt is ever logged', ![...quiet.codes, ...quiet.body.hashes, quiet.body.salt].some((x) => heard.join('\n').includes(x)), heard.join(' | ').slice(0, 300));
+}
+
+// ── POST /auth/backup-codes/use ──
 {
   reset();
   const set = await seedSet(ALEX, ALEX_SITE);

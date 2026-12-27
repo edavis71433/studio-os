@@ -31,6 +31,7 @@ import { linksForCustomer } from '../lib/service_bridge.ts';
 import { portalOffFor } from '../lib/portal_settings.ts';
 import { logUsage, spendCapReached } from '../../_shared/tools/guard.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import * as A from '../lib/portal_ask.ts';
 
 const claudeKey = () => Deno.env.get('ANTHROPIC_KEY') || Deno.env.get('ANTHROPIC_API_KEY') || '';
@@ -189,7 +190,7 @@ export async function gatherFacts(site: SiteRow, principal: Principal, studio: s
   }
   // money and papers that read as none: believed only when the database answers about them at all
   if (billing && !(billing.invoices || []).length && !(await answers(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null`))) return null;
-  if (documents && !documents.length && !(await answers(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null`))) return null;
+  if (documents && !documents.length && !(await dealsOfCustomer(me))) return null;   // sales item 395: asked as the shelf asks
   const studioName = brand && !(brand as { is_default?: boolean }).is_default ? String((brand as { name?: string }).name || '') : '';
   return A.factsFrom({ todayYmd, tzo, studio: studioName, off, projects, bundles, billing, documents, reports });
 }

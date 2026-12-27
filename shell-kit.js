@@ -487,7 +487,21 @@
     if (n < 7) return n + ' days ago';
     return short(d);
   }
-  var DATE = { parse: toDate, ymd: ymd, days: days, short: short, day: day, time: time, ago: ago, since: since };
+  // "Updated just now", "Updated 5 min ago": when a page read what it shows, in ms. The page writes the words as
+  //   <span data-updated="${at}">${ddsDate.updated(at)}</span>
+  // and while it stays open they are said again, so they stay true (builder item 774: F485 and F491)
+  var telling = 0;
+  function updated(at) {
+    if (!telling && typeof document !== 'undefined') { telling = setInterval(tellAgain, 30000); document.addEventListener('visibilitychange', tellAgain); }
+    return 'Updated ' + since(Number(at));
+  }
+  function tellAgain() {
+    document.querySelectorAll('[data-updated]').forEach(function (e) {
+      var says = 'Updated ' + since(Number(e.getAttribute('data-updated')));
+      if (e.textContent !== says) e.textContent = says;
+    });
+  }
+  var DATE = { parse: toDate, ymd: ymd, days: days, short: short, day: day, time: time, ago: ago, since: since, updated: updated };
 
   // ── "Remind them if it isn't paid?" asked once (sales item 166) ─────────────
   // The first send of an invoice with reminders off answers ask_reminders: true. The page
@@ -672,7 +686,7 @@
       var t = e.target;
       if (t.type !== 'date' || (t !== typedIn && wholeYear(t.value))) return;
       typing(t); e.stopImmediatePropagation();
-      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; }
+      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; clearTimeout(typedStop); typedStop = setTimeout(dayTyped, 700); }   // …and a day picked in the calendar over a half typed year (item 992)
     }, true);
     page.addEventListener('keydown', function (e) { if (e.key === 'Enter') dayLeft(e); });   // after the page's own keys, before its form is sent
     page.addEventListener('focusout', dayLeft);

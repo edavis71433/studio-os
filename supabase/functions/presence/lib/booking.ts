@@ -252,6 +252,7 @@ export const DEPOSIT_REFUND_HOURS_MAX = 720;     // 30 days
 export const HOLD_MINUTES = 30;
 export const DEPOSIT_SAY = {
   amount: 'A deposit is between $1 and $10,000.',
+  over: 'The deposit can’t be more than the price.',   // builder item 996
   hours: 'Say how many hours before the appointment a customer can cancel and get the deposit back, from 0 to 720.',
 };
 /** The owner's deposit choice from a save, checked: none, or an amount and its rule. `refund`

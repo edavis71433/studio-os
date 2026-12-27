@@ -226,9 +226,9 @@ if (SB && SR && ANON) {
     const ran = await call(ownerU.jwt, 'POST', '/agency/jobs/run-due');
     ok('integration: due jobs run with recorded per-site results', ran.status === 200 && ran.json?.data?.ran >= 1);
 
-    // usage: billing preparation
-    const usage = await call(ownerU.jwt, 'GET', '/agency/usage');
-    ok('integration: usage summarizes seats, clients, editions, publishing', usage.status === 200 && usage.json?.data?.seats?.used === 2 && usage.json?.data?.clients?.used === 1 && usage.json?.data?.seats?.limit === 2);
+    // the seats and sites in use, for Settings (builder item 764)
+    const limits = await call(ownerU.jwt, 'GET', '/agency/limits');
+    ok('integration: the limits say the seats and sites in use, and what the plan allows', limits.status === 200 && limits.json?.data?.seats?.used === 2 && limits.json?.data?.sites?.used === 1 && limits.json?.data?.seats?.limit === 2);
 
     // client ownership intact: the client's own room is untouched by all of the above
     const room = await call(client.jwt, 'GET', '/site');

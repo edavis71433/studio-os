@@ -11,8 +11,9 @@ process.env.TZ = 'UTC';
 // refuses the live servers, and live-guard.reporter.ts fails the run naming the test that asked.
 // Each parallel slot has its own port (the base, chosen once in the main process and read by the
 // workers, plus TEST_PARALLEL_INDEX), so a refusal names the slot and so the test; clear of other
-// runs on this Mac.
-if (!process.env.LIVE_GUARD_PORT) process.env.LIVE_GUARD_PORT = String(41000 + ((process.pid * 17) % 20000));
+// runs on this Mac. Always under 32768 (builder item 979): Linux gives the ports from there to 60999
+// to connections of its own, and when it had given this one, a whole test machine ran nothing.
+if (!process.env.LIVE_GUARD_PORT) process.env.LIVE_GUARD_PORT = String(20000 + ((process.pid * 17) % 12000));
 
 // Builder item 843: roughly four in ten phones in the US are Android, and no test ran as one. Chrome at an Android
 // phone's size runs these files alone: what a visitor opens, so published pages, booking and forms. The studio's own

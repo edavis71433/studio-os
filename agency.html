@@ -1165,7 +1165,7 @@ function paintOwed(){
   const line=n?`${n} invoice${n===1?'':'s'}, ${late?late+' late':'nothing late'}`:'Nothing is owed right now';
   const unsent=needAll().filter(r=>r.kind==='unsent');
   const nsy=unsent.length?`<p class="os nsy">${unsent.length===1?'1 more is':unsent.length+' more are'} written but not sent yet. <a href="${esc(unsent[0].href)}" data-noscope="1">${unsent.length===1?'Send it':'See them'}</a></p>`:'';
-  host.innerHTML=`<a class="oall" href="/invoices.html" data-noscope="1"><p class="ok" id="owedHead">Owed to you</p><p class="ov">${esc(money(total))}</p><p class="os${late?' late':''}">${esc(line)}</p></a>${nsy}`;
+  host.innerHTML=`<a class="oall" href="/invoices.html" data-noscope="1"><p class="ok" id="owedHead">Owed to you</p><p class="ov">${esc(money(total))}</p><p class="os${late?' late':''}">${esc(line)}</p></a>${AR_DATA.unsure?'<p class="os">Some couldn’t be matched to a customer just now.</p>':''}${nsy}`;
   const go=host.querySelector('.nsy a');if(go&&unsent.length>1)go.setAttribute('href','#needs'),go.addEventListener('click',(e)=>{e.preventDefault();QTAB='needs';QKIND='unsent';NEEDS_EXPANDED=true;paintNeeds();const nh=$('needs');if(nh&&nh.scrollIntoView)nh.scrollIntoView({block:'start',behavior:'smooth'});});
   host.hidden=false;
 }
@@ -1187,34 +1187,12 @@ function weekTodos(list){
   out.sort((a,b)=>(a.days==null?1:0)-(b.days==null?1:0)||(a.days||0)-(b.days||0)||String(a.deal).localeCompare(String(b.deal)));
   return out.slice(0,6);
 }
-// Recent wins (moved here from today.html, sales review item 23): won or
-// converted deals in the last 90 days, newest first — the same rule as the
-// server's recentWins (lib/analytics_dashboard.ts), drawn from the deals
-// already in hand, and each one opens its deal.
-function recentWins(list){
-  const start=Date.now()-90*86400000;
-  return(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&(d.stage==='won'||d.converted_client_id||d.converted_at))
-    .map(d=>({d,ms:Date.parse(String(d.converted_at||d.updated_at||''))})).filter(x=>Number.isFinite(x.ms)&&x.ms>=start)
-    .sort((a,b)=>b.ms-a.ms).slice(0,4).map(x=>x.d);
-}
 function keyDeals(list){return(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&OPEN_STAGES.indexOf(d.stage)>=0).sort((a,b)=>(Number(b.expected_value_cents)||0)-(Number(a.expected_value_cents)||0)).slice(0,5);}
 // Look refresh E: won · open · outstanding, each its own card. The won card
-// carries a six-month line and "vs last month" — drawn from the deal list with
-// the server's own rule (lib/sales_lifecycle.ts summarizePipeline: a deal is won
-// when it was converted or marked won, and it closed in the month of
-// converted_at, else updated_at), and ONLY when that list is complete (under
-// the 100 it asks for); this month's point is the summary's own figure.
+// carries a six-month line and "vs last month", both the server's own figures, each win in the month it was won.
 const DEAL_PAGE=100;
 const isWonDeal=(d)=>!!(d&&(d.converted_client_id||d.converted_at||d.stage==='won'||d.stage==='converted'));
-function monthKeys(n){const d=new Date(),out=[];for(let i=n-1;i>=0;i--){const m=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-i,1));out.push(m.toISOString().slice(0,7));}return out;}
 const monthShort=(key)=>{const m=/^(\d{4})-(\d{2})/.exec(key);return m?new Date(Date.UTC(+m[1],+m[2]-1,15)).toLocaleDateString('en-US',{month:'short',timeZone:'UTC'}):'';};
-function wonSeries(deals,thisMonthCents){
-  if(!Array.isArray(deals)||deals.length>=DEAL_PAGE)return null;   // a cut-off list would draw a false line
-  const keys=monthKeys(6),vals=keys.map(()=>0);
-  for(const d of deals){if(!isWonDeal(d))continue;const i=keys.indexOf(String(d.converted_at||d.updated_at||'').slice(0,7));if(i>=0)vals[i]+=Math.max(0,Math.trunc(Number(d.expected_value_cents)||0));}
-  vals[vals.length-1]=Math.max(0,Number(thisMonthCents)||0);
-  return{keys,vals};
-}
 function sparkSvg(vals){
   const w=96,h=32,pad=3,n=vals.length,max=Math.max.apply(null,vals.concat([1]));
   const pts=vals.map((v,i)=>[pad+(w-2*pad)*i/(n-1),h-pad-(h-2*pad)*v/max]);
@@ -1227,16 +1205,16 @@ function statTiles(s,deals){
   if(!s||typeof s!=='object')return t;
   const complete=Array.isArray(deals)&&deals.length<DEAL_PAGE;
   if(s.won_month&&typeof s.won_month.value_cents==='number'){
-    const n=Number(s.won_month.count)||0,ser=wonSeries(deals,s.won_month.value_cents);
+    const n=Number(s.won_month.count)||0,ser=Array.isArray(s.won_months)&&s.won_months.length===6?s.won_months:null;
     let chip=null,spark=null;
     if(ser){
-      const cur=ser.vals[5],prev=ser.vals[4],diff=cur-prev,mon=monthShort(ser.keys[4]);
+      const cur=ser[5].value_cents,prev=ser[4].value_cents,diff=cur-prev,mon=monthShort(ser[4].month);
       // sales item 333: in words, not a sign: cut short beside its label, "−$1 vs Nov" read as "Won this month −$1"
       if(cur||prev)chip=diff>0?{txt:money(diff)+' more than '+mon,cls:'up'}:diff<0?{txt:money(-diff)+' less than '+mon,cls:''}:{txt:'Same as '+mon,cls:''};
-      if(ser.vals.some(v=>v>0))spark=ser.vals;
+      if(ser.some(m=>m.value_cents>0))spark=ser.map(m=>m.value_cents);
     }
-    t.push({id:'stat-won',k:'Won this month',v:money(s.won_month.value_cents),s:n?plur(n,'deal'):'Nothing closed yet',tone:'good',href:'/pipeline.html',chip,spark});
-  }
+    t.push({id:'stat-won',k:'Won this month',v:money(s.won_month.value_cents),s:n?plur(n,'deal')+' · plans count a full year':'Nothing closed yet',tone:'good',href:'/pipeline.html',chip,spark});
+  }else if(s.won_month===null)t.push({id:'stat-won',k:'Won this month',v:'—',s:'We couldn’t count it just now',tone:'',href:'/pipeline.html'});
   // sales item 215: Money in beside Won this month, Analytics' own figure (money paid this month,
   // by the studio's day), so the two pages show the same number; an older server sends none
   const mi=s.money_in;
@@ -1366,7 +1344,7 @@ async function mountStudio(){
   MYTASKS=(mine&&Array.isArray(mine.items))?{items:mine.items,total:Number(mine.total)||mine.items.length,now:typeof mine.now==='number'?mine.now:undefined,partial:!!mine.partial}:null;   // item 158: now
   DEALS=Array.isArray(deals)?deals:null;DEALS_CUT=Array.isArray(deals)&&deals.length>=100;STUDIO_DONE=true;
   paintNeeds();   // item 70: My to-dos and Waiting on them are tabs of the list now
-  const tiles=statTiles(summary,deals);const strip=pipelineStripHtml(summary,deals);const todos=MYTASKS?[]:weekTodos(deals);const top=strip?[]:keyDeals(deals);const wins=recentWins(deals);
+  const tiles=statTiles(summary,deals);const strip=pipelineStripHtml(summary,deals);const todos=MYTASKS?[]:weekTodos(deals);const top=strip?[]:keyDeals(deals);const wins=(summary&&Array.isArray(summary.recent_wins)?summary.recent_wins:[]).slice(0,4);
   const goal=goalCardHtml(summary);
   if(!goal&&!tiles.length&&!todos.length&&!top.length&&!wins.length){host.hidden=true;host.innerHTML='';return;}
   let h=goal;
@@ -1379,7 +1357,7 @@ async function mountStudio(){
     if(todos.length){const late=todos.some(r=>r.days!=null&&r.days<0);
       h+=`<div class="rcard" id="this-week"><p class="rh">This week · ${todos.length}</p><div class="rrows">${todos.map(r=>`<a href="/crm.html?deal=${encodeURIComponent(r.id)}" data-noscope="1"><span${r.days!=null&&r.days<0?' class="late"':''}>${esc(r.title)}${r.deal?' <span style="color:var(--soft);font-weight:400">· '+esc(r.deal)+'</span>':''}</span><span class="rn${r.days!=null&&r.days<=0?' due':''}">${esc(dueLabel(r.at))}</span></a>`).join('')}</div>${late?'':'<p class="quiet">Nothing overdue.</p>'}<div class="rfoot"><a href="/pipeline.html">Pipeline →</a></div></div>`;}
     if(top.length)h+=`<div class="rcard" id="key-deals"><p class="rh">Key deals</p><div class="rrows">${top.map(d=>`<a href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1">${esc(d.title||'A deal')}<span class="rn">${esc(money(d.expected_value_cents))}</span></a>`).join('')}</div><div class="rfoot"><a href="/pipeline.html">Pipeline →</a></div></div>`;
-    if(wins.length)h+=`<div class="rcard" id="recent-wins"><p class="rh">Recent wins</p><div class="rrows">${wins.map(d=>`<a href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1">${esc(d.title||'A deal')}<span class="rn">${esc(money(d.expected_value_cents))}</span></a>`).join('')}</div></div>`;
+    if(wins.length)h+=`<div class="rcard" id="recent-wins"><p class="rh">Recent wins</p><div class="rrows">${wins.map(d=>`<a href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1">${esc(d.title||'A deal')}<span class="rn">${esc(money(d.value_cents))}</span></a>`).join('')}</div></div>`;
     h+='</div>';
   }
   host.hidden=false;host.innerHTML=h;

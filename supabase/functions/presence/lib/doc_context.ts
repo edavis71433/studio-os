@@ -40,7 +40,7 @@ export function addressText(a: unknown): string {
 export async function studioParty(siteId: string): Promise<{ party: DocParty; tz: string | null; payOther: string }> {
   const [id, loc, set] = await Promise.all([
     first(`presence_identity?site_id=eq.${siteId}&select=business_name,email,phone&limit=1`),
-    first(`presence_locations?site_id=eq.${siteId}&select=address_line1,address_line2,city,region,postal_code,timezone,phone&limit=1`),
+    first(`presence_locations?site_id=eq.${siteId}&select=address_line1,address_line2,city,region,postal_code,timezone,phone&order=created_at.asc,id.asc&limit=1`),   // the main one, as studio_clock.ts studioZone reads it: a document and its page never tell two zones
     first(`presence_settings?site_id=eq.${siteId}&select=invoice_pay_other,invoice_tax_id&limit=1`),   // sales item 168 (APPLY-0250; null before it)
   ]);
   return {

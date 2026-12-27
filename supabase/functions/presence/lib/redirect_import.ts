@@ -10,7 +10,9 @@
 // points at itself, and no chains (a forward never lands on another forward's old
 // address; an import that would make one goes straight to the final page instead).
 
-export const REDIRECT_CAP = 500;
+import { forwardsInForce, REDIRECT_CAP } from './forwards.ts';
+
+export { REDIRECT_CAP };
 export const IMPORT_MAX_LINES = 1000;
 // Builder item 524: the host matches an address exactly as it is written (its paths are
 // case-sensitive), so an old address keeps its capital letters: /About-Us is not /about-us.
@@ -206,6 +208,8 @@ export function planImport(input: {
   pairs: ImportPair[]; problems?: ParseProblem[];
   existing: Array<{ id: string; from_path: string; to_path: string }>;
   ownPages: Iterable<string>; ownHosts?: string[]; cap?: number;
+  /** builder item 963: where the site's own pages are now (lib/forwards.ts pageAddresses). A forward from one of them waits, so nothing is sent on by it */
+  pagesNow?: Iterable<string>;
 }): ImportPlan {
   const cap = input.cap ?? REDIRECT_CAP;
   const own = new Set([...input.ownPages].map((p) => String(p).toLowerCase()));
@@ -234,7 +238,7 @@ export function planImport(input: {
   }
   // the whole set as it would stand: what's there, with this list on top
   const map = new Map<string, string>();
-  for (const e of input.existing) map.set(String(e.from_path), String(e.to_path));
+  for (const e of forwardsInForce(input.existing, input.pagesNow || [])) map.set(String(e.from_path), String(e.to_path));
   for (const r of fresh) map.set(r.from, r.to);
   const finalOf = (to: string): string | null => {
     let cur = to; const seen = new Set<string>();

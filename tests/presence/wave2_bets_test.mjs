@@ -154,6 +154,7 @@ const feedWorld = () => ({
   ],
   // A is a customer of studio S: the studio's update on A's project lands on A's feed as one row
   presence_service_links: [{ id: uuid('8', 1), customer_client_id: CLIENT_A, agency_site_id: SITE_S, project_id: STUDIO_PROJECT, status: 'active' }],
+  presence_projects: [{ id: STUDIO_PROJECT, site_id: SITE_S, name: 'A’s website', client_visible: true, deleted_at: null }],   // builder 954: a link is always to a real project, shown to its client
   presence_project_events: [{ id: uuid('8', 2), site_id: SITE_S, project_id: STUDIO_PROJECT, kind: 'message', client_visible: true, detail: { from: 'studio' }, created_at: minutesAgo(3) }],
 });
 const feedAs = async (jwt, site) => {

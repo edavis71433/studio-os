@@ -20,7 +20,7 @@ ok('helper: clearNotice can drop a resolved attention item', /export async funct
 // publish failure → notice, idempotent per publish, cleared on success
 ok('publish: a failure raises a website-attention notice on the one model', /raiseNotice\(\{[\s\S]*?kind: 'publish_failed', period: `pub:\$\{pubId\}`/.test(publish));
 ok('publish: idempotent per publish id (no storm on retry)', /period: `pub:\$\{pubId\}`/.test(publish));
-ok('publish: a successful publish clears the lingering publish-failed notice', /if \(live && site\.client_id\) await clearNotice\(site\.client_id, 'publish_failed'\)/.test(publish));
+ok('publish: a successful publish clears the lingering publish-failed notice', /if \(live && site\.client_id\) await clearPublishFailed\(site\.client_id\)/.test(publish) && /export async function clearPublishFailed[\s\S]{0,200}kind=eq\.publish_failed&status=eq\.active/.test(notice));
 
 // frontend: no dead-ends — every kind has a deep-link action
 ok('UI: publish_failed / connection_expired / website_enquiry render with deep links', /publish_failed:\s*\{ label:[^}]*href:/.test(presence) && /connection_expired:\s*\{ label:[^}]*href: "connections\.html"/.test(presence) && /website_enquiry:\s*\{ label:[^}]*href: "inbox\.html#enquiries"/.test(presence));

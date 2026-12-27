@@ -95,8 +95,8 @@ test.beforeEach(async ({ page }) => {
   });
 });
 // a test that makes saves fail on purpose clears the toasts it expected before the check below
-const clearErrToasts = async (page: Page) => {
-  expect(await page.evaluate(() => (window as unknown as { __errToasts?: string[] }).__errToasts ?? [])).toEqual(['The database blinked.', 'The database blinked.']);
+const clearErrToasts = async (page: Page, expected = ['The database blinked.', 'The database blinked.']) => {
+  expect(await page.evaluate(() => (window as unknown as { __errToasts?: string[] }).__errToasts ?? [])).toEqual(expected);
   await page.evaluate(() => { (window as unknown as { __errToasts: string[] }).__errToasts = []; });
 };
 test.afterEach(async ({ page }) => {
@@ -257,6 +257,52 @@ test.describe('Blog: writing a post', () => {
     await expect(done).toContainText('Your post is live');
     await expect(done.getByRole('link', { name: 'Email it to your list' })).toHaveAttribute('href', `/broadcasts.html?post=${id(13)}`);
     await expect(page.locator('.bs-state')).toContainText('Live');
+  });
+
+  // Builder item 701: the page called a post live, or a draft again, before the site had changed. After a try that failed
+  // the post was still on the site, and the button to take it off was gone.
+  test('Take it off your site: after a try that fails, or while it is still coming off, the post is live and the button is there', async ({ page }) => {
+    await open(page);
+    const snag = 'We hit a snag updating your site. Nothing changed on your live site.', coming = 'It’s coming off your site. That can take a minute. Once it’s off, it’s back in your drafts.', gone = 'It’s off your site and back in your drafts.';
+    const answers: Array<[number, unknown]> = [[502, { error: 'publish_failed', message: snag }], [200, { data: { status: 'publishing', live: true, message: coming } }], [200, { data: { status: 'draft', live: false, message: gone } }]];
+    let presses = 0, answer = () => {};
+    await page.route('**/functions/v1/presence/posts/*/unpublish', async (route) => {
+      const [status, body] = answers[presses++];
+      await new Promise<void>((go) => { answer = go; });
+      await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.locator('.bl-card').first().locator('.bl-title button').click();
+    const state = page.locator('.bs-state'), pub = page.locator('.bs-pub');
+    const takeOff = async (n: number) => {
+      await pub.click();
+      await page.locator('.bs-menu').getByRole('menuitem', { name: /Take it off your site/ }).click();
+      await expect(pub).toBeDisabled();
+      await expect(pub).toContainText('Taking it off…');
+      await expect.poll(() => presses).toBe(n);
+      answer();
+      await expect(pub).toBeEnabled();
+    };
+    await takeOff(1);
+    await expect(page.locator('.dds-toast').filter({ hasText: snag })).toBeVisible();
+    await expect(state).toContainText('Live');
+    await takeOff(2);
+    await expect(page.locator('.dds-toast').filter({ hasText: coming })).toBeVisible();
+    await expect(state).toContainText('Live');
+    await takeOff(3);
+    await expect(page.locator('.dds-toast').filter({ hasText: gone })).toBeVisible();
+    await expect(state).toContainText('Draft');
+    await clearErrToasts(page, [snag]);
+  });
+
+  test('Publish now, while the host is still working: it says the post is going live, and offers no link to it yet', async ({ page }) => {
+    await open(page);
+    await page.route('**/functions/v1/presence/posts/*/publish', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { status: 'publishing', live: true, url: 'https://marlows.example/updates/squash-soup/', message: 'Your post is going live. This usually takes under a minute.' } }) }));
+    await page.locator('.bl-card').nth(2).locator('.bl-title button').click();
+    await page.locator('.bs-pub').click();
+    await page.locator('.bs-menu').getByRole('menuitem', { name: /Publish now/ }).click();
+    const done = page.locator('.bs-done');
+    await expect(done).toContainText('Your post is going live');
+    await expect(done.getByRole('link')).toHaveCount(0);
   });
 
   test('picking a day and time schedules it on the site’s clock', async ({ page }) => {

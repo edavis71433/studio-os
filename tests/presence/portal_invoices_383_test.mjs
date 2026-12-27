@@ -112,6 +112,18 @@ for (const t of ['presence_contacts', 'presence_deals']) {
   ok('12: …and so is a short form of it', short.status === 201 && short.data.contact_id === id('d', 1), JSON.stringify(short));
 }
 
+// ═══ sales item 426, the reader's 2: "Add as new anyway" for two people with one phone and nearly the same name ═══
+for (const [first, second] of [['Աննա Պետրոսյան', 'Անի Պետրոսյան'], ['Mario López', 'María López'], ['Trần Thị Hồng', 'Trần Thị Hoa'], ['Mario Lopez', 'Maria Lopez']]) for (const customer of [true, false]) {
+  db.reset({ presence_contacts: [contact(1, { name: first, email: '', phone: '555-0100', client_id: customer ? THEM : null })], clients: [{ id: THEM, name: first, status: 'active' }], presence_projects: [], presence_customer_agency: [],
+    presence_service_links: customer ? [{ id: id('6', 1), agency_site_id: STUDIO, customer_client_id: THEM, customer_site_id: null, project_id: null, status: 'active' }] : [] });
+  const r = await (await K.saveNewCustomer({ id: STUDIO, client_id: id('c', 9) }, { email: '', phone: '555-0100', name: second, businessName: '', label: second }, cors)).json();
+  const was = db.tables.presence_contacts.find((c) => c.id === id('d', 1));
+  ok(`426: ${second} is saved as somebody new beside ${first}, ${customer ? 'a customer' : 'a contact'} with the same phone`, !r.data?.already && r.data?.created === true && r.data?.contact_id !== id('d', 1) && was.client_id === (customer ? THEM : null) && was.name === first, JSON.stringify([r, was.client_id]));
+}
+db.reset({ presence_contacts: [contact(1, { name: 'José Núñez', email: '', phone: '555-0100' })], clients: [], presence_projects: [], presence_customer_agency: [], presence_service_links: [] });
+{ const r = await (await K.saveNewCustomer({ id: STUDIO, client_id: id('c', 9) }, { email: '', phone: '555-0100', name: 'Jose Nunez', businessName: '', label: 'Jose Nunez' }, cors)).json();
+  ok('426: …while Jose Nunez is José Núñez, with no second record', r.data?.contact_id === id('d', 1) && db.tables.presence_contacts.length === 1, JSON.stringify(r)); }
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ PORTAL INVOICES (sales 383): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

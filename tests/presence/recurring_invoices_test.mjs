@@ -101,7 +101,7 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
   ok('7: a good Start form', v.ok && v.value.title === 'Website care' && v.value.amount_cents === 50000 && v.value.anchor_day === 1 && v.value.times === null && v.value.due_days === 14, JSON.stringify(v));
   const err = (over) => { const r = R.validateRecurringStart({ ...good, ...over }, today); return r.ok ? '' : r.error; };
   ok('7: it needs what it\'s for', /what it’s for/.test(err({ title: '' })));
-  ok('7: at least $0.50, at most $1,000,000', /at least \$0\.50/.test(err({ amount_cents: 49 })) && /over \$1,000,000/.test(err({ amount_cents: 100000001 })) && /at least/.test(err({ amount_cents: 'lots' })));
+  ok('7: at least $0.50, at most $1,000,000', /at least \$0\.50/.test(err({ amount_cents: 49 })) && err({ amount_cents: 100000001 }) === 'Write one amount up to $1,000,000, like 60 or 1,200.' && err({ amount_cents: 'lots' }) === err({ amount_cents: 100000001 }) && /at least/.test(err({ amount_cents: '' })));
   ok('7: every month, 3 months or year', /every month, every 3 months or every year/.test(err({ every: 'week' })));
   ok('7: a real first date, from today on, within a year', /Pick the date the first one goes out/.test(err({ first_on: '2026-02-30' })) && /from today on/.test(err({ first_on: '2026-11-19' })) && /within the next year/.test(err({ first_on: '2027-12-01' })) && err({ first_on: today }) === '');
   ok('7: how many times: blank, or 1 to 120', err({ times: 12 }) === '' && /1 to 120/.test(err({ times: 0 })) && /1 to 120/.test(err({ times: 1.5 })) && /1 to 120/.test(err({ times: 121 })));

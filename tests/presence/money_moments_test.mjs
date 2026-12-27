@@ -285,6 +285,7 @@ try {
         const method = (init.method || 'GET').toUpperCase();
         calls.push({ url, method });
         if (url.includes('presence_service_links')) return jr([{ project_id: PROJECT, agency_site_id: AGENCY, customer_client_id: CUSTOMER }]);
+        if (url.includes('presence_projects?')) return jr([{ id: PROJECT }]);   // builder 954: a link is always to a real project, shown to its client
         if (url.includes('presence_tasks') && method === 'PATCH') return jr(null, 200);
         if (url.includes('presence_tasks')) return jr(task ? [task] : []);
         if (url.includes('presence_project_events')) return jr(null, 201);

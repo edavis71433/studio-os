@@ -55,7 +55,7 @@
     '#startDlg::backdrop{background:rgba(23,21,34,.42)}',
     '#startDlg [hidden],.cu-ticks[hidden]{display:none!important}',   // the box's own display rules never undo hidden (review S8)
     '#startDlg form{padding:24px 24px 20px}',
-    '#startDlg input[type=email]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--dds-line,#eee9e0);border-radius:10px;padding:10px 12px;min-height:44px;background:var(--dds-bg,#faf8f5);color:var(--dds-ink,#1b1525)}',
+    '#startDlg input[type=email],#startDlg input[type=date]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--dds-line,#eee9e0);border-radius:10px;padding:10px 12px;min-height:44px;background:var(--dds-bg,#faf8f5);color:var(--dds-ink,#1b1525)}',
     '#startDlg .row2{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}',
     '#startDlg .btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:14.5px;font-weight:600;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--dds-p,#5b3fa0);background:var(--dds-p,#5b3fa0);color:var(--dds-on-p,#fff);cursor:pointer;text-decoration:none}',
     '#startDlg .btn.ghost{background:var(--dds-card,#fff);color:var(--dds-ink,#1b1525);border-color:var(--dds-line,#d6d4e2)}',
@@ -371,6 +371,7 @@
       + TICKS('st')
       + '<p class="st-lead" id="st-when" hidden></p>'
       + '<div id="st-em-wrap" hidden><label class="st-em" for="st-email">Their email</label><input id="st-email" type="email" maxlength="160" autocomplete="off" value="' + esc(em) + '"></div>'
+      + (deal ? '<div id="st-date-wrap"><label class="st-em" for="st-date">Target date (optional)</label><input id="st-date" type="date"></div>' : '')   // builder item 954
       + '<p class="st-err" id="st-err" role="alert" hidden></p>'
       + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + (deal ? 'Start building' : 'Do it') + '</button></div>'
       + '<div id="st-done" hidden></div>'
@@ -397,16 +398,16 @@
       e.preventDefault();
       var go = $('st-go'), err = $('st-err');
       var ticks = { web: !$('st-t-web').hidden && $('st-web').checked, inv: !$('st-t-inv').hidden && $('st-inv').checked };
-      var email = String($('st-email').value || '').trim();
+      var email = String($('st-email').value || '').trim(), when = deal ? $('st-date').value : '';
       if (ticks.inv && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Type their email for the invite, or untick it.'; err.hidden = false; emWrap.hidden = false; $('st-email').focus(); return; }
       if (!deal && !ticks.web && !ticks.inv) { d.close(); return; }
       go.disabled = true; go.textContent = deal ? 'Starting…' : 'Working…'; err.hidden = true;
       var res = { client_id: o.client_id || '', converted: false, invited: null, invite_msg: '', web: '' };
       var chain = Promise.resolve();
       if (deal) chain = chain.then(function () {
-        return req('POST', '/sales/deals/' + encodeURIComponent(o.deal_id) + '/convert', {}).then(function (r) {
+        return req('POST', '/sales/deals/' + encodeURIComponent(o.deal_id) + '/convert', when ? { target_date: when } : {}).then(function (r) {
           if (!r || !r.ok) { var x = new Error((r && r.body && r.body.message) || 'That didn’t go through. Nothing changed.'); x.stop = true; throw x; }
-          var x = (r.body && r.body.data) || {}; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null; res.site_id = x.site_id || null;
+          var x = (r.body && r.body.data) || {}; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null; res.site_id = x.site_id || null; res.target_date = x.target_date || null;
         });
       });
       chain = chain.then(function () {
@@ -422,11 +423,13 @@
         // what happened, each part said
         var items = [];
         if (res.converted) items.push('<li>' + esc(who) + ' is your customer, with their project and its usual steps.</li>');
+        if (when) items.push(res.target_date === when ? '<li>The target date is ' + esc(window.ddsDate.short(when)) + '.</li>' : '<li class="bad">The target date wasn’t saved. Set it on the project’s page.</li>');
         if (res.invited === true) items.push('<li>The invite went to ' + esc(email) + '.</li>');
         else if (res.invited === false) items.push('<li class="bad">' + esc(res.invite_msg) + ' Invite them from their page.</li>');
         else items.push('<li>Nobody was emailed.</li>');
         items.push(res.web ? '<li>Next, their website: New site opens for them, to pick how it starts.</li>' : '<li>No website was made.</li>');
         $('st-ticks').hidden = true; emWrap.hidden = true; go.parentNode.hidden = true;
+        ['st-date-wrap', 'st-when'].forEach(function (id) { if ($(id)) $(id).hidden = true; });   // nothing left to fill in, or to say about the press
         var lead = d.querySelector('.st-lead'); if (lead) lead.hidden = true;
         var done = $('st-done');
         done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><ul class="cu-done-list">' + items.join('') + '</ul></div>'

@@ -64,6 +64,7 @@ const N = {
 };
 
 /* ── a tiny PostgREST: top-level filters AND, RLS for a JWT, none for the service role ── */
+let refuse = '';   // 'PATCH presence_plan_notices': what the database refuses just now
 let T, calls, stripeCalls;
 function reset() {
   T = {
@@ -141,6 +142,7 @@ function reset() {
   };
   calls = [];
   stripeCalls = [];
+  refuse = '';
 }
 
 function listOf(v) { return v.slice(v.indexOf('(') + 1, -1).split(',').map((s) => s.replace(/^"|"$/g, '')); }
@@ -180,6 +182,7 @@ globalThis.fetch = async (url, init = {}) => {
   const owned = USERS[token]?.owns ?? [];
   const body = init.body ? JSON.parse(init.body) : null;
   calls.push({ table, method, query: decodeURIComponent(u.search), role, token, apikey: headers.get('apikey'), body });
+  if (refuse === `${method} ${table}`) return reply({ message: 'the database is restarting' }, 503);
   const visible = (r) => role === 'service' || owned.includes(table === 'presence_sites' ? r.id : r.site_id);
   const filtered = () => (T[table] ||= []).filter((r) => visible(r) && matches(r, u.searchParams));
 
@@ -548,6 +551,22 @@ for (const [method, route, body, status] of [['GET', '/commerce/plans', undefine
   const studioIn = await call('jwt-studio', 'GET', '/portal/feed', { scope: SITE_A });
   ok('729: the studio inside its past client is never held', studioIn.status === 200, String(studioIn.status));
   delete T.presence_service_links; delete T.presence_customer_endings; forgetPortalPhases();
+}
+
+// ═══ Builder item 677 (F369, F388): a read or a save that failed is said, never answered as done ═══
+for (const opts of [{}, { scope: SITE_A }]) {
+  const [who, id] = opts.scope ? ['a client’s notice, from inside their site', N.A_DOMAIN] : ['a notice', N.STUDIO_DOMAIN];
+  reset(); refuse = 'PATCH presence_plan_notices';
+  const r = await call('jwt-studio', 'POST', '/commerce/notices/dismiss', { ...opts, body: { id } });
+  ok(`677: ${who} whose save failed is never "dismissed"`, r.status === 502 && !r.body?.data && /couldn’t clear that/.test(r.body?.message || '') && statusOf(id) === 'active', r.text.slice(0, 160));
+  reset(); refuse = 'GET presence_plan_notices';
+  const g = await call('jwt-studio', 'POST', '/commerce/notices/dismiss', { ...opts, body: { id } });
+  ok(`677: ${who} that couldn’t be read is never "isn’t on your list"`, g.status === 502 && !g.body?.data && /[Tt]ry again/.test(g.body?.message || '') && statusOf(id) === 'active', g.text.slice(0, 160));
+}
+{
+  reset(); refuse = 'POST presence_first_run';
+  const r = await call('jwt-owner-a', 'POST', '/commerce/first-run/dismiss');
+  ok('677: hiding the welcome list says so when it didn’t save', r.status === 502 && !r.body?.data && /still here/.test(r.body?.message || '') && T.presence_first_run.every((f) => f.dismissed === false), r.text.slice(0, 160));
 }
 
 const passed = results.filter((r) => r.p).length;

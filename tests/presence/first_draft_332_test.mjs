@@ -153,7 +153,24 @@ const ASK = { services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Bur
   seed(); modelFails = true;
   r = await call(ASK);
   ok('C16: a draft that doesn’t come through says so; nothing changes and Try again is fair', r.status === 502 && /didn’t come through/.test(r.body.message) && db.tables.presence_identity[0].tagline === '' && db.tables.presence_offerings.length === 0);
+  // builder item 677 (F237): the town and the voice were saved before the words were asked for, so "nothing was changed" wasn't true
+  const FILLED = /Business details are filled in, and the words are still the sample ones\./;
+  ok('C17: …and says what the try did save: the town is in Business details, the words aren’t written', db.tables.presence_identity[0].service_area === 'Burbank, CA' && FILLED.test(r.body.message) && !/Nothing was changed/.test(r.body.message), r.body.message);
+  seed(); modelFails = true;
+  db.tables.presence_identity[0].service_area = 'Serving the east Valley';
+  db.tables.presence_brand_profile = [{ site_id: SITE, voice_characteristics: 'calm' }];
+  r = await call({ ...ASK, town: '' });
+  ok('C18: a try that saved nothing still says nothing was changed', r.status === 502 && /Nothing was changed; the site is ready with sample words/.test(r.body.message), r.body.message);
   modelFails = false;
+  // the words came, and the site couldn't take them
+  seed(); db.failMethod.set('presence_snapshots', 'POST');
+  r = await call(ASK);
+  db.failMethod.clear();
+  ok('C19: words that didn’t land at all: said, with what was saved', r.status === 502 && r.body.error === 'apply_failed' && /didn’t land in the site/.test(r.body.message) && FILLED.test(r.body.message) && !/Nothing was changed/.test(r.body.message), r.body.message);
+  seed(); db.failMethod.set('presence_faqs', 'POST');
+  r = await call(ASK);
+  db.failMethod.clear();
+  ok('C20: words that stopped part-way are never "nothing was changed"', r.status === 502 && db.tables.presence_identity[0].tagline === 'Plumbers who come to you' && /only part of it landed in the site/.test(r.body.message) && !/Nothing was changed|still the sample ones/.test(r.body.message), JSON.stringify([db.tables.presence_identity[0].tagline, r.body]));
   Deno.env.delete('ANTHROPIC_KEY');
 }
 

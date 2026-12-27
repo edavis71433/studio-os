@@ -3,7 +3,9 @@
 // idempotent convert decision — all pure (no DB, no network) so the commercial
 // rules are unit-testable and deterministic. routes/sales.ts wires these to the
 // site-scoped tables.
+import { closedOn, isWonDeal } from './deal_closes.ts';   // sales item 360: the one rule for won
 
+import { centsSent, amountSays, MOST_CENTS } from './amount.ts';   // builder item 996
 export type Stage = 'lead' | 'qualified' | 'proposal' | 'contract' | 'won' | 'lost';
 export const STAGES: Stage[] = ['lead', 'qualified', 'proposal', 'contract', 'won', 'lost'];
 
@@ -59,10 +61,10 @@ export function normalizeLineItems(raw: unknown): { ok: true; items: LineItem[];
     const label = String((r && (r as any).label) || '').trim().slice(0, 200);
     // sales item 185: halves and quarters (2.5 hours), refused out loud otherwise, never cut down
     const qty = quarterQty((r as any)?.qty);
-    const unit = Math.round(Number((r as any)?.unit_cents));   // sales item 349 (L08 #14g): rounded, never cut ($19.99 sent as 1998.9999 stored $19.98)
+    const unit = centsSent((r as any)?.unit_cents);   // sales item 349 (L08 #14g): rounded, never cut ($19.99 sent as 1998.9999 stored $19.98)
     if (!label) return { ok: false, error: 'each line item needs a label' };
     if (qty === null || qty < 0 || qty > 1_000_000) return { ok: false, error: `The quantity for “${label}” must be a whole number, a half or a quarter, like 2, 2.5 or 0.25.` };
-    if (!Number.isFinite(unit) || unit < 0 || unit > 1_000_000_00) return { ok: false, error: `invalid price for “${label}”` };
+    if (unit == null) return { ok: false, error: amountSays(MOST_CENTS, label) };   // builder item 996: a line with no price sent was $0
     items.push({ label, qty, unit_cents: unit });
   }
   return { ok: true, items, subtotal_cents: subtotalOf(items) };
@@ -630,17 +632,6 @@ export function agreedValue(list: Array<{ status?: unknown; line_items?: unknown
 }
 /** Builder item 812: the invoices that make a deal's worth: not void, not deleted, not a part paid toward another. */
 export const DEAL_WORTH_INVOICES = 'deleted_at=is.null&status=neq.void&payment_for=is.null';
-/** A deal that became a customer (or was marked won) — the honest "won" set,
- *  matching the convert route (stage 'won' + converted_client_id/converted_at). */
-function summaryIsWon(d: DealForSummary): boolean {
-  return !!d.converted_client_id || !!d.converted_at || d.stage === 'won' || d.stage === 'converted';
-}
-/** When a deal closed — its newest move into Won or Not a fit when known (`closedAt`,
- *  lib/deal_closes.ts, bug hunt H1), else won → converted_at, else its last move (updated_at). */
-function summaryClosedAt(d: DealForSummary, closedAt: Record<string, string> = {}): string {
-  return String(closedAt[String((d as { id?: unknown }).id || '')] || d.converted_at || d.updated_at || '');
-}
-
 /** Roll a site's deals into the calm pipeline summary. Pure & deterministic.
  *  `nowIso` fixes "this month" (calendar month, UTC) and the win-rate window, so
  *  the whole result is testable. No probability weighting; no fabricated numbers.
@@ -669,13 +660,13 @@ export function summarizePipeline(deals: unknown, nowIso: string, windowDays = W
   for (const d of list) {
     if (!d || typeof d !== 'object') continue;
     const value = summaryCents(d.expected_value_cents);
-    if (summaryIsWon(d)) {
-      const at = summaryClosedAt(d, closedAt);
+    if (isWonDeal(d)) {
+      const at = closedOn(d, closedAt);
       if (monthOf(at) === monthKey) { wonMonthCount++; wonMonthValue += value; }
       const t = Date.parse(at);
       if (Number.isFinite(t) && t >= windowStart) wonInWindow++;
     } else if (d.stage === 'lost') {
-      const t = Date.parse(summaryClosedAt(d, closedAt));
+      const t = Date.parse(closedOn(d, closedAt));
       if (Number.isFinite(t) && t >= windowStart) lostInWindow++;
     } else {
       openCount++; openValue += value;                                // open pipeline

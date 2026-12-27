@@ -111,8 +111,9 @@ async function load(){
   if(!r){stop('We couldn’t open the form','Check your connection, then reload this page.');return;}
   if(r.status===404){stop('This link isn’t live','Ask the studio that sent it for a new one.');return;}
   if(r.status===429){stop('One moment','That was a lot of requests in a short time. Wait a minute, then reload this page.');return;}
-  if(!r.ok){stop('We couldn’t open the form','Please reload this page in a minute.');return;}
-  F=(await r.json()).data;
+  // builder item 774 (F402): an answer nobody can read, or one that holds no form, is said; the page never sits there loading
+  const got=r.ok?await r.json().catch(()=>null):null;F=got&&got.data;
+  if(!F||(F.status!=='closed'&&!(Array.isArray(F.questions)&&F.answers&&F.limits))){stop('We couldn’t open the form','Please reload this page in a minute.');return;}
   if(F.studio&&F.studio.accent&&/^#[0-9a-f]{3,8}$/i.test(F.studio.accent)&&!matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.style.setProperty('--p',F.studio.accent);
   if(F.status==='closed'){
     document.title='Form closed';wear(F.studio);
@@ -130,7 +131,7 @@ function render(){
       <p class="hint">Photos (JPEG, PNG or WebP) up to 10MB each, or PDFs up to 25MB. They go straight to ${esc(studio)}.</p>
       <div class="files" id="fl-${esc(q.id)}">${(a.files||[]).map(f=>fileHtml(f,q.id)).join('')}</div>
       <input type="file" id="fi-${esc(q.id)}" data-q="${esc(q.id)}" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-labelledby="ql-${esc(q.id)}">
-      <button type="button" class="btn" data-pick="${esc(q.id)}">Add photos</button>
+      <button type="button" class="btn" data-pick="${esc(q.id)}">Add photos or PDFs</button>
       <p class="ferr" id="fe-${esc(q.id)}" role="alert"></p></section>`;
     return `<section class="q"><label class="ql" for="ta-${esc(q.id)}">${esc(q.label)}</label>${q.hint?`<p class="hint" id="qh-${esc(q.id)}">${esc(q.hint)}</p>`:''}
       <textarea id="ta-${esc(q.id)}" data-q="${esc(q.id)}" maxlength="${F.limits.text}" placeholder="Type here…"${q.hint?` aria-describedby="qh-${esc(q.id)}"`:''}>${esc(a.text||'')}</textarea>
@@ -165,29 +166,43 @@ function paintProgress(){
 }
 function paintSent(){
   const el=$('sentBanner');if(!el)return;
-  el.innerHTML=F.sent_at?`<div class="banner good" role="status"><b>Sent to ${esc((F.studio&&F.studio.name)||'your studio')}</b>They have your answers. You can still change them or add photos using this link.</div>`:'';
+  el.innerHTML=F.sent_at?`<div class="banner good" role="status"><b>Sent to ${esc((F.studio&&F.studio.name)||'your studio')}</b>They have your answers.${F.shut?'':' You can still change them or add photos using this link.'}</div>`:'';
 }
+// the studio closed the form while it was open here: until something is taken again, nothing here says it can be changed
+function shut(r,body){const on=!(r&&r.ok)&&(body.error==='closed'||!!F.shut);if(on!==!!F.shut){F.shut=on;paintSent();const n=document.querySelector('.end .note');if(n)n.hidden=on;}}
 function mark(id,cls,words){const el=$('sv-'+id);if(el){el.className='saved'+(cls?' '+cls:'');el.textContent=words;}}
 function progressFrom(d){if(d&&typeof d.answered==='number'){F.answered=d.answered;F.total=d.total;paintProgress();}}
 
+// builder item 774 (F402): words that are so. After a lost connection, a fault on our side, too many at once or an answer
+// nobody can read, the page sends it again by itself. Anything else was refused, and the server says why.
+// What it says under an answer, and by Send.
+const again=(r)=>!r||r.ok||r.status===429||r.status>=500;
+const why=(r,body)=>!r?['Not saved. Check your connection. It will try again.','That didn’t send. Check your connection and press Send again.']
+  :r.ok?['We couldn’t tell if that saved. It will try again in a moment.','We couldn’t tell if that went. Press Send again to be sure.']
+  :r.status===429?['Too many saves at once. It will try again in a moment.','That was a lot of tries in a short time. Wait a minute, then press Send again.']
+  :r.status>=500?['Not saved yet. It will try again in a moment.','That didn’t send just now. Press Send again in a moment.']
+  :Array(2).fill(body.message||'That can’t be saved. Copy your words, then reload this page.');
+let SAID='';   // why the last one didn't go, for Send
+async function put(answers,extra,keepalive){
+  const ids=Object.keys(answers);
+  let r=null;try{r=await post({answers,...(extra||{})},keepalive);}catch(_){}
+  const body=(r&&await r.json().catch(()=>null))||{};shut(r,body);
+  if(r&&r.ok&&body.data){progressFrom(body.data);if(body.data.sent_at)F.sent_at=body.data.sent_at;ids.forEach(id=>id in DIRTY||mark(id,'','✓ Saved'));return true;}
+  // a question the studio took off the form never holds up the others, or Send: each answer goes by itself, then Send
+  if(r&&r.status===400&&(ids.length>1||(ids.length&&extra))){let all=true;for(const id of ids)all=await put({[id]:answers[id]},null,keepalive)&&all;return extra?put({},extra,keepalive):all;}
+  // keep what didn't save, so the next try sends it again
+  for(const id of ids)if(!(id in DIRTY))DIRTY[id]=answers[id];
+  const w=why(r,body);SAID=w[1];ids.forEach(id=>mark(id,'bad',w[0]));
+  if(again(r)){clearTimeout(TIMER);TIMER=setTimeout(save,8000);}
+  return false;
+}
 async function save(extra,keepalive){
   if(SAVING)await SAVING.catch(()=>{});
   const answers=DIRTY;DIRTY={};
   if(!Object.keys(answers).length&&!extra)return true;
-  const ids=Object.keys(answers);
-  ids.forEach(id=>mark(id,'wait','Saving…'));
-  let ok=false;
-  SAVING=(async()=>{
-    let r=null;try{r=await post({answers,...(extra||{})},keepalive);}catch(_){}
-    const body=r?await r.json().catch(()=>({})):{};
-    if(r&&r.ok){ok=true;progressFrom(body.data);if(body.data&&body.data.sent_at)F.sent_at=body.data.sent_at;ids.forEach(id=>mark(id,'','✓ Saved'));return;}
-    // keep what didn't save, so the next try sends it again
-    for(const id of ids)if(!(id in DIRTY))DIRTY[id]=answers[id];
-    const why=r&&r.status===409?(body.message||'This form is closed.'):r&&r.status===429?'Too many saves at once — it will try again.':'Not saved — check your connection. It will try again.';
-    ids.forEach(id=>mark(id,'bad',why));
-    if(!r||r.status>=500||r.status===429){clearTimeout(TIMER);TIMER=setTimeout(save,8000);}
-  })();
-  await SAVING;SAVING=null;
+  Object.keys(answers).forEach(id=>mark(id,'wait','Saving…'));
+  SAVING=put(answers,extra,keepalive);
+  const ok=await SAVING;SAVING=null;
   return ok;
 }
 async function send(){
@@ -196,23 +211,28 @@ async function send(){
   const ok=await save({send:true});
   SENDING=false;b.disabled=false;b.textContent='Send to '+((F.studio&&F.studio.name)||'your studio');
   if(ok){paintSent();const el=$('sentBanner');if(el&&el.scrollIntoView)el.scrollIntoView({block:'center'});}
-  else $('sendErr').textContent='That didn’t send. Check your connection and press Send again.';
+  else $('sendErr').textContent=SAID;
 }
 
 async function addFiles(qid,files){
   const err=$('fe-'+qid);if(err)err.textContent='';
+  const say=(words)=>{if(err)err.textContent+=(err.textContent?' ':'')+words;};   // every file that didn't go is named, not only the last
   const list=$('fl-'+qid);
   for(const file of files){
     const type=String(file.type||'').toLowerCase();
     const pdf=type==='application/pdf';
-    if(!pdf&&['image/jpeg','image/png','image/webp'].indexOf(type)<0){if(err)err.textContent=`“${file.name}” isn’t a photo we can use. Send a JPEG, PNG or WebP photo, or a PDF.`;continue;}
-    if(file.size>(pdf?LIMITS.pdf:LIMITS.photo)){if(err)err.textContent=`“${file.name}” is too big: ${pdf?'PDFs must be under 25MB':'photos must be under 10MB'}.`;continue;}
+    if(!pdf&&['image/jpeg','image/png','image/webp'].indexOf(type)<0){say(`“${file.name}” isn’t a photo we can use. Send a JPEG, PNG or WebP photo, or a PDF.`);continue;}
+    if(file.size>(pdf?LIMITS.pdf:LIMITS.photo)){say(`“${file.name}” is too big: ${pdf?'PDFs must be under 25MB':'photos must be under 10MB'}.`);continue;}
     const ph=document.createElement('div');ph.className='ph busy';ph.textContent='Adding…';ph.setAttribute('role','status');list.appendChild(ph);
     let r=null;
     try{r=await fetch(BASE+'/files?q='+encodeURIComponent(qid)+'&name='+encodeURIComponent(file.name||''),{method:'POST',headers:{'Content-Type':type},body:file});}catch(_){}
-    const body=r?await r.json().catch(()=>({})):{};
-    if(!r||!r.ok){ph.remove();if(err)err.textContent=(body&&body.message)||`“${file.name}” didn’t upload — check your connection and try again.`;if(r&&(r.status===409||r.status===429))break;continue;}
-    const f=body.data.file;
+    const body=(r&&await r.json().catch(()=>null))||{},f=body.data&&body.data.file;shut(r,body);
+    if(!f){
+      ph.remove();
+      say(r&&r.ok?`We couldn’t tell if “${file.name}” arrived. Reload this page to see.`
+        :r&&!again(r)&&body.message||`“${file.name}” didn’t upload. ${!r?'Check your connection and add it again.':r.status===429?'Wait a minute, then add it again.':'Add it again in a moment.'}`);
+      if(r&&(r.status===409||r.status===429))break;continue;
+    }
     const box=document.createElement('div');box.innerHTML=fileHtml(f,qid);ph.replaceWith(box.firstElementChild);
     progressFrom(body.data);
   }
@@ -220,10 +240,13 @@ async function addFiles(qid,files){
 async function removeFile(id,qid){
   const el=document.querySelector('[data-file="'+CSS.escape(id)+'"]');if(el)el.style.opacity='.5';
   let r=null;try{r=await fetch(BASE+'/files/'+encodeURIComponent(id),{method:'DELETE'});}catch(_){}
-  if(r&&r.ok){if(el)el.remove();progressFrom((await r.json().catch(()=>({}))).data);return;}
+  if(r&&r.ok){if(el)el.remove();progressFrom(((await r.json().catch(()=>null))||{}).data);return;}
   if(el)el.style.opacity='';
-  const err=qid&&$('fe-'+qid);if(err)err.textContent='That didn’t come off — please try again.';
+  const body=(r&&await r.json().catch(()=>null))||{};shut(r,body);
+  const err=qid&&$('fe-'+qid);if(err)err.textContent=r&&!again(r)&&body.message||'That didn’t come off. Please try again.';
 }
+// words that didn't save are only in their box: the browser asks before the page goes (F402)
+addEventListener('beforeunload',(e)=>{if(document.querySelector('.saved.bad')){e.preventDefault();e.returnValue='';}});
 // leaving the page with words not saved: send them on the way out
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&Object.keys(DIRTY).length){clearTimeout(TIMER);save(null,true);}});
 load();

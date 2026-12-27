@@ -100,7 +100,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.hostname === 'rdap.org') { const name = decodeURIComponent(u.pathname.split('/').pop()); world.rdapAsked.push(name); const r = world.rdap[name];
     if (!r) return reply({ errorCode: 404 }, 404); if (r.status !== 200) return reply({}, r.status);
     return reply({ events: [{ eventAction: 'expiration', eventDate: r.expires }], entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'GoDaddy']]] }] }); }
-  if (u.hostname === 'dns.google') { const type = u.searchParams.get('type'); return reply({ Answer: world.dnsRight && type === 'CNAME' ? [{ data: 'bistro.netlify.app.' }] : [] }); }
+  if (u.hostname === 'dns.google') { const type = u.searchParams.get('type'); return reply({ Status: 0, Answer: world.dnsRight && type === 'CNAME' ? [{ data: 'bistro.netlify.app.' }] : [] }); }
   if (u.hostname === 'api.netlify.com') {
     if (u.pathname.endsWith('/ssl') && method === 'POST') { world.reask++; return reply({}); }
     if (u.pathname.endsWith('/ssl')) return reply(world.ssl);

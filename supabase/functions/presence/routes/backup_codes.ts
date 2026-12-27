@@ -2,7 +2,8 @@
 // The rules are in lib/backup_codes.ts (pure). This file does the reading and writing:
 //
 //   GET  /auth/backup-codes          signed in · how many codes are left, when the set was made
-//   POST /auth/backup-codes          signed in · { hashes: [10], salt } replaces the caller's set;
+//   POST /auth/backup-codes          signed in · { hashes: [10], salt } replaces the caller's set, the new
+//                                    one saved before the old one goes; `old_still_work` when it wouldn't go;
 //                                    refused unless they have a verified authenticator app
 //   POST /auth/backup-codes/use      PUBLIC, no session · { email, code } turns two-step sign-in
 //                                    off for that account once, if the code is one of theirs and
@@ -159,13 +160,22 @@ export async function handleBackupCodesSave(req: Request, principal: Principal, 
   if (!user) return refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t check your sign-in just now. Try again in a moment.' });
   if (!appFactor(user)) return refuse(cors, 409, { error: 'two_step_off', message: 'Turn on two-step sign-in first; backup codes go with it.' });
   const site = principal.jwt ? await resolveSite(principal.jwt).catch(() => null) : null;
-  const created_at = new Date().toISOString();
-  // the old set goes first: a replaced code never works again
-  const gone = await svc(`${TABLE}?user_id=eq.${encodeURIComponent(principal.userId)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
-  if (!gone.ok) return gone.status === 404 ? notYet(cors) : refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t save your backup codes just now. Nothing changed. Try again in a moment.' });
-  const ins = await svc(TABLE, { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(b.hashes.map((code_hash) => ({ user_id: principal.userId, site_id: site?.id || null, code_hash, salt: b.salt, created_at }))) });
-  if (!ins.ok) return refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t save your backup codes just now. Make a new set and try again.' });
-  return json({ data: { count: CODE_COUNT, created_at } }, 200, noStore(cors));
+  // builder item 694: the new set is saved before the old one goes, so there is always a set that works. What goes is what was there
+  // before (by id), so two tabs never take each other's new codes away.
+  const theirs = `${TABLE}?user_id=eq.${encodeURIComponent(principal.userId)}`, minimal = { Prefer: 'return=minimal' };
+  const unchanged = () => refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t save new backup codes just now. Nothing changed, so any you already have still work. Try again in a moment.' });
+  const had = await svc(`${theirs}&select=id,used_at&limit=100`).catch(() => null);
+  if (!had?.ok || !Array.isArray(had.json)) return had?.status === 404 ? notYet(cors) : unchanged();
+  const old = rows(had), created_at = new Date().toISOString();
+  const ins = await svc(TABLE, { method: 'POST', headers: minimal, body: JSON.stringify(b.hashes.map((code_hash) => ({ user_id: principal.userId, site_id: site?.id || null, code_hash, salt: b.salt, created_at }))) }).catch(() => null);
+  if (!ins?.ok) {
+    // a save whose answer was lost may be there all the same: nobody was shown those codes, so they go
+    await svc(`${theirs}&salt=eq.${b.salt}&created_at=eq.${encodeURIComponent(created_at)}`, { method: 'DELETE', headers: minimal }).catch(() => null);
+    return unchanged();
+  }
+  const goes = () => svc(`${theirs}&id=in.(${old.map((r) => r.id).join(',')})`, { method: 'DELETE', headers: minimal }).then((r) => r.ok, () => false);
+  const stay = old.length > 0 && !(await goes()) && !(await goes()) && old.some((r) => !r.used_at);
+  return json({ data: { count: CODE_COUNT, created_at, ...(stay ? { old_still_work: true } : {}) } }, 200, noStore(cors));   // the codes sheet says so (backup-codes.js)
 }
 
 // ═══ POST /auth/backup-codes/use  (public) ════════════════════════════════════

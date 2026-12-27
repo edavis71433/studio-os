@@ -59,7 +59,7 @@ test.describe('item 353 — reply time and working hours', () => {
   test('with the studio’s words, the portal says exactly those', async ({ page }) => {
     await installApp(page, { api: CLIENT_API({ '/portal/context': CLIENT_CTX({ portal: { off: [], welcome: '', home_off: [], signin: { google: false, password: true }, reply: { within: 'within one business day', hours: 'Mon to Fri, 9 to 5' } } }) }) });
     await page.goto('/client.html#messages');
-    await expect(page.locator('.mlsub')).toHaveText('Talk to Marlow & Co Marlow & Co replies within one business day · Mon to Fri, 9 to 5.');
+    await expect(page.locator('.mlsub')).toHaveText('Talk to Marlow & Co. Marlow & Co replies within one business day · Mon to Fri, 9 to 5.');
   });
 });
 

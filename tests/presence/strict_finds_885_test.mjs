@@ -47,7 +47,8 @@ for (const [kind, table, seed, hidden] of [
     alreadyFn: async () => null,   // who has it already couldn't be read: the guard alone decides
     sendFn: async (to) => { sent.push(to); return true; },
   });
-  ok('an update skips someone who has it already and goes on to the rest', JSON.stringify([sent, res.already, res.more]) === JSON.stringify([['bo@example.com', 'cy@example.com'], 1, false]), JSON.stringify({ sent, ...res }));
+  // builder item 938: with the log unread, that person may be one still waiting for it, so the update stays in the queue
+  ok('an update skips someone who may have it already and goes on to the rest, and is looked at again', JSON.stringify([sent, res.already, res.more]) === JSON.stringify([['bo@example.com', 'cy@example.com'], 1, true]), JSON.stringify({ sent, ...res }));
 }
 
 const bad = results.filter((x) => !x).length;

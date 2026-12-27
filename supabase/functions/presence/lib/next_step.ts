@@ -49,8 +49,9 @@ export type NextAct =
   | 'monthly_care'      // set up their monthly plan
   | 'change_retainer'   // sales item 374: the retainer's amount, changed on the deal's Billing tab
   | 'open_project'      // their project, where the work is
-  | 'open_trash';       // their website is in the Sites Trash, where it can be restored
-export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'request_deposit', 'start_building', 'finish_site', 'monthly_care', 'change_retainer', 'open_project', 'open_trash'];
+  | 'open_trash'        // their website is in the Sites Trash, where it can be restored
+  | 'open_leaving';     // builder item 909: the leaving list on their page
+export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'request_deposit', 'start_building', 'finish_site', 'monthly_care', 'change_retainer', 'open_project', 'open_trash', 'open_leaving'];
 
 export type NextState = 'todo' | 'waiting' | 'done' | 'closed';
 export interface NextButton { label: string; act: NextAct; id?: string | null }
@@ -108,6 +109,8 @@ export interface NextFacts {
   /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan); null when the
    *  read that would say failed, and then the rule says nothing about monthly care */
   care_active?: boolean | null;
+  /** builder item 909: their work with the studio is ending (routes/customer_ending.ts leavingFacts); null when it isn't */
+  leaving?: { ended: boolean; last_day: string; chore: { key: string; words: string } | null } | null;
   /** the studio's day, YYYY-MM-DD: an expired proposal is one whose day has passed */
   today?: string;
   /** this moment (ISO), from the caller: a proposal whose last moment is behind it has run out. Without it, its day decides */
@@ -268,7 +271,10 @@ function pathStep(f: NextFacts): NextStep | null {
 
   // ── after the sale: they are a customer ──
   const converted = !!str(deal?.converted_client_id) || (!deal && !!f.customer);
-  if (converted) return f.by_hand && !deal ? onlyDone(f, afterSale(f)) : afterSale(f);
+  if (converted) {
+    const s = f.by_hand && !deal ? onlyDone(f, afterSale(f)) : afterSale(f);
+    return f.leaving ? leavingStep(f, f.leaving, s) : s;   // builder item 909
+  }
 
   // ── the sale ──
   const props = live(f.proposals).filter((p) => !replaced(p));
@@ -399,6 +405,20 @@ function onlyDone(f: NextFacts, s: NextStep): NextStep {
   const w = f.customer?.website, ours = str(w?.state) === 'ours' && !w?.in_trash, project = str(f.project?.status);
   const real: Partial<Record<PathStep, boolean>> = { build: ours || project === 'complete' || project === 'archived', golive: ours && !!w?.live, lookafter: true };
   return { ...s, done: s.done.filter((p) => !!real[p]) };
+}
+
+/** Builder item 909: each chore on the leaving list (routes/customer_ending.ts), as the job to do. */
+const CHORE: Record<string, string> = {
+  invoice: 'Send their final invoice.', retainer: 'Cancel their retainer.', recurring: 'Stop their recurring invoices.', report: 'Turn off their report and reminders.',
+  pack: 'Send their hand-over pack.', site: 'Keep their website up until their last day.', portal: 'Keep their portal open for the pack.',
+};
+/** Somebody is leaving: the next step is the next chore on their leaving list, and with none left it asks for nothing.
+ *  It said "Finish their website and publish it." for a customer whose last day had passed. */
+function leavingStep(f: NextFacts, l: NonNullable<NextFacts['leaving']>, s: NextStep): NextStep {
+  const day = shortDay(dayOf(l.last_day)), when = l.ended ? `Your work together ended ${day}.` : `Their last day is ${day}.`;
+  const on = { ...s, after: [], note_stage: null };
+  if (l.chore) return { ...on, state: 'todo', key: `${s.step}:leaving:${l.chore.key}`, title: CHORE[l.chore.key] || 'Finish their leaving list.', words: `${when} ${l.chore.words}`.trim(), button: { label: 'See their leaving list', act: 'open_leaving' } };
+  return { ...on, state: 'done', key: `${s.step}:leaving:done`, title: l.ended ? when : 'Their leaving list is done.', words: l.ended ? 'Everything on their leaving list is done.' : when, button: null };
 }
 
 /** After the sale: building, going live, looking after. */

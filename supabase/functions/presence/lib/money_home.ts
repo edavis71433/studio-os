@@ -6,6 +6,7 @@
 // rows it already has; this file shapes the two things it can't: the months (routes/
 // money_home.ts reads the payments and asks revenueByMonth) and Stripe's side. Pure.
 import type { RevenueMonth } from './sales_reports.ts';
+import { localClock } from './recurring_invoices.ts';
 
 export interface MoneyHomeMonth { month: string; label: string; cents: number; retainer_cents: number }
 /** The last twelve months of money in, each what came in less what went back. Pure. */
@@ -26,11 +27,13 @@ const int = (v: unknown) => { const n = Math.round(Number(v)); return Number.isF
 const dayOf = (sec: unknown) => { const n = Number(sec); return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString().slice(0, 10) : ''; };
 /** Stripe's side of the month: the payments it took (balance transactions of type charge or
  *  payment, read for the month), the payouts (read from the month's start to a few weeks
- *  ahead), and the moment now, in unix seconds. Pure. */
-export function stripeStrip(month: string, bts: unknown, payouts: unknown, nowSec: number, more = false): StripeStrip {
+ *  ahead), and the moment now, in unix seconds. Sales item 411: only a payment whose day in the
+ *  studio's zone `tz` is in the month counts; the read reaches hours into the month before. Pure. */
+export function stripeStrip(month: string, bts: unknown, payouts: unknown, nowSec: number, more = false, tz = ''): StripeStrip {
   let gross = 0, fee = 0, net = 0;
   for (const bt of (Array.isArray(bts) ? bts : []) as any[]) {
     if (!bt || (bt.type !== 'charge' && bt.type !== 'payment')) continue;
+    if (Number(bt.created) > 0 && localClock(tz || undefined, Number(bt.created) * 1000).ymd.slice(0, 7) !== month) continue;
     gross += int(bt.amount); fee += int(bt.fee); net += int(bt.net);
   }
   let reached = 0;

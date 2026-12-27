@@ -13,7 +13,6 @@ import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
 import { cleanEmail, phoneValue } from './person_copy.ts';
 import { phonePattern } from './record_search.ts';
-import { tableMissing } from './table_missing.ts';
 
 /** One of several: their record, or an address with none. `added` tells two of the same name apart. */
 export type SharesNumber = { label: string; added?: string } & ({ contact: string } | { email: string });
@@ -28,7 +27,7 @@ export async function byPhone(siteId: string, digits: string): Promise<ByPhone |
   // deno-lint-ignore no-explicit-any
   const read = async (path: string): Promise<any[]> => {
     const r = await svc(path).catch(() => null);
-    if (!r || !r.ok || !Array.isArray(r.json)) { failed = failed || !(r && !r.ok && tableMissing(r)); return []; }   // before 0358 no message is kept once deleted
+    if (!r || !r.ok || !Array.isArray(r.json)) { failed = true; return []; }
     return r.json;
   };
   const people = (filter: string): Promise<Rec[]> => read(`presence_contacts?site_id=eq.${siteId}&${filter}&select=${COLS}&limit=500`);

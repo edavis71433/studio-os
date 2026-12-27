@@ -185,6 +185,24 @@ test.describe('CMS workspace', () => {
     await expect(sec.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  // builder item 677 (F487): the card was hidden when its read failed, which reads as "nothing happened"
+  test('Versions: Recent activity that couldn’t be read says so, and Try again brings it', async ({ page }) => {
+    await installApp(page, { api: { ...BOARD_API, ...EXTRAS } });
+    let refuse = true;
+    await page.route(/\/functions\/v1\/presence\/website-timeline/, (route) => refuse
+      ? route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'read_failed', message: 'We couldn’t load what happened on this site just now. Try again in a moment.' }) })
+      : route.fallback());
+    await page.goto('/presence.html#history');
+    const sec = page.locator('#activitySec');
+    await expect(sec.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
+    await expect(sec).toContainText('This couldn’t load just now.');
+    await expect(sec.getByRole('button', { name: 'See all' })).toBeHidden();
+    refuse = false;
+    await sec.getByRole('button', { name: 'Try again' }).click();
+    await expect(sec.locator('.hb-row')).toHaveCount(5);
+    await expect(sec).not.toContainText('couldn’t load');
+  });
+
   test('Search: no domain yet → Your domain card → the desk opens on "type your domain", ready', async ({ page }) => {
     await installApp(page, { api: { ...BOARD_API, ...EXTRAS,
       '/foundations': { data: { dns: { sentence: 'Temporary address.', records: [] }, ssl: { sentence: 'Padlock on.' }, email: { sentence: 'No email yet.', has_mail: false, spf: false, dmarc: false }, hosting: { sentence: 'Hosted.' } } },

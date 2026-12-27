@@ -23,7 +23,7 @@ import { fetchPublic } from '../../_shared/site_discovery.ts';
 import { detectPlatform } from '../monitor/adapters.ts';
 import { suggestTargets, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
 import { keptAddress, paperState, checkVerdict, missedAddresses, oldHomeFacts, moveSteps, outsideSteps, sameSiteName, foldFolders, OLD_PAGES_MAX, CHECK_BATCH, MISSED_DAYS } from '../lib/old_addresses.ts';
-import { readZone, bareDomain } from '../platform/dns.ts';   // builder item 525: where the mailboxes live
+import { readZone, bareDomain, notRead } from '../platform/dns.ts';   // builder item 525: where the mailboxes live
 import { emailFacts } from '../platform/email_providers.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import type { Hop, CheckState } from '../lib/old_addresses.ts';
@@ -268,7 +268,7 @@ async function outsideFacts(site: SiteRow, old: { host: string; read_at: string 
   const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
   const data = one(dataQ)?.data || {};
   const bare = domain ? bareDomain(domain) : '';
-  const mail = zone ? emailFacts(zone.records || [], bare) : null;
+  const mail = zone && !notRead(zone, { type: 'MX', name: bare }) ? emailFacts(zone.records || [], bare) : null;   // null: couldn't be read (builder item 677)
   return {
     host: old.host, domain: site.custom_domain || null, switched, switchedAt, nowIso: new Date().toISOString(),
     listing: { connected: one(connQ)?.status === 'connected', website: String(data?.location?.website || data?.website || '') || null },

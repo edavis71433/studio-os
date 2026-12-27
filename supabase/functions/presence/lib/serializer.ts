@@ -35,6 +35,8 @@ import { normalizeAuthors, normalizeCategories, postExtras, type PostAuthor, typ
 import { secondLocationContent } from './second_location.ts';
 import { photoMark } from './photo_files.ts';
 import { normalizeFooterColumns } from './footer_columns.ts';   // builder item 622
+import { forwardsInForce, pageAddresses } from './forwards.ts';   // builder item 963
+import { siteVocab } from './industry_vocab.ts';
 
 export const CONTENT_CONTRACT_VERSION = 1;
 
@@ -228,7 +230,7 @@ const DRAFT_READS: Record<string, (siteId: string) => string> = {
   presence_testimonials: (s) => `presence_testimonials?site_id=eq.${s}&deleted_at=is.null&is_visible=is.true&order=sort_order.asc,created_at.asc`,
   presence_faqs: (s) => `presence_faqs?site_id=eq.${s}&deleted_at=is.null&is_visible=is.true&order=sort_order.asc,created_at.asc`,
   presence_posts: (s) => `presence_posts?site_id=eq.${s}&deleted_at=is.null&status=eq.published&order=published_at.desc`,
-  presence_redirects: (s) => `presence_redirects?site_id=eq.${s}&order=from_path.asc&select=from_path,to_path`,
+  presence_redirects: (s) => `presence_redirects?site_id=eq.${s}&order=from_path.asc&select=from_path,to_path,created_at`,
   presence_settings: (s) => `presence_settings?site_id=eq.${s}&limit=1`,
   // builder item 749: the note of the map drawn of the main address (lib/place_map.ts), only that row
   presence_sales_templates: (s) => `presence_sales_templates?site_id=eq.${s}&kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.placeMap)}&deleted_at=is.null&select=id,name,body&order=updated_at.desc&limit=1`,
@@ -593,7 +595,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     // Builder list item 40 (0181): each post's category, author and the photos inside it,
     // resolved from the site's lists; a post without them is unchanged (postEntry).
     posts: posts.map((p: any) => postEntry(p, blogListsOf(settings), ref)),
-    redirects: redirects.map((r: any) => ({ from_path: r.from_path, to_path: r.to_path })),
+    // builder item 963: a forward waits while a page of the site is at its address
+    redirects: forwardsInForce(redirects as any[], pageAddresses(customPages, siteVocab(settings.industry_key, opts.templateSlug).offeringPath), posts as any[]).map((r) => ({ from_path: r.from_path, to_path: r.to_path })),
   };
 
   const mediaManifest: MediaManifestEntry[] = [...usedMedia].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest, originals.has(id)));

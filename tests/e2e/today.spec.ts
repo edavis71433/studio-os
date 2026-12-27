@@ -451,6 +451,16 @@ test.describe('Today — Lightning Home (slice 10)', () => {
     await expect(page.locator('#rail-waiting')).toBeHidden();
   });
 
+  test('a project hidden from the client is not waiting on them (builder 954)', async ({ page }) => {
+    const job = (id: string, name: string, client_visible: boolean) => ({ id, name, status: 'active', client_visible, updated_at: '2026-12-20T00:00:00Z' });
+    const open = (n: number) => ({ progress: { pct: 0, done: 0, total: 2 }, pending_approvals: n });
+    await installApp(page, { api: { ...PROJECTS_API, '/projects': { data: [job('p1', 'Acme website build', true), job('p3', 'Harbor booking page', false)] }, '/projects/progress': { data: { p1: open(2), p3: open(1) } } } });
+    await page.goto('/today.html');
+    const row = page.locator('#rail-waiting .rrows a');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Acme website build');
+  });
+
   test('nothing renderable inline but the bell rings → ONE fallback row routes to the Inbox', async ({ page }) => {
     // default context keeps attention_count: 2 (client messages / support live
     // only in the bell) while the feed itself has nothing to render inline

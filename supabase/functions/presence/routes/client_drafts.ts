@@ -22,7 +22,7 @@ import { SITE_COLS, type SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { approvalHash } from '../lib/approvals.ts';
-import { linkForCustomerVia } from '../lib/service_bridge.ts';
+import { linkForCustomerVia, shownProjects } from '../lib/service_bridge.ts';
 import { captureDraftSnapshot, loadStagedSnapshot } from '../lib/staging.ts';
 import { PUBLISH_BLOCKED_STATES } from '../lib/lifecycle.ts';
 import { cleanCommentBody, normalizePageSlug, normalizeBlockId, sectionsForContent, MAX_OPEN_CLIENT_COMMENTS, COMMENT_BODY_MAX } from '../lib/section_comments.ts';
@@ -127,7 +127,8 @@ export async function sharedDraftSnapshot(site: SiteRow): Promise<string> {
     if (!UUID_RE.test(me)) return '';
     const links = rows(await svc(`presence_service_links?customer_client_id=eq.${me}&status=eq.active&select=project_id,agency_site_id&limit=50`)).filter((l) => UUID_RE.test(String(l.project_id || '')));
     if (!links.length) return '';
-    const projects = [...new Set(links.map((l) => String(l.project_id)))];
+    const projects = await shownProjects(links.map((l) => l.project_id), '');   // builder 954: a draft on a project hidden from them isn't theirs to see
+    if (!projects.length) return '';
     const asks = rows(await svc(`presence_approvals?project_id=in.(${projects.join(',')})&subject_type=eq.website&status=in.(pending,approved)&client_visible=is.true&deleted_at=is.null&select=id,site_id,project_id,subject_id,created_at&order=created_at.desc&limit=10`));
     for (const a of asks) {
       // the ask is the studio's own (the link's studio), about a snapshot of this very site

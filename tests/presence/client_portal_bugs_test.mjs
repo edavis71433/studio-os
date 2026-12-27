@@ -38,6 +38,7 @@ function installFetch(db = {}) {
     if (url.includes('/storage/v1/object/upload/sign/')) return jr({ url: '/object/upload/sign/presence-media/x?token=t' });
     if (url.includes('/storage/v1/')) return new Response(null, { status: 200, headers: { 'content-type': 'image/png', 'content-length': '10' } });
     if (url.includes('presence_service_links')) return jr([{ project_id: PROJECT, agency_site_id: AGENCY, customer_client_id: CUSTOMER, status: 'active' }]);
+    if (url.includes('presence_projects?')) return jr([{ id: PROJECT }]);   // builder 954: a link is always to a real project, shown to its client
     if (url.includes('presence_media') && method === 'GET') return jr(url.includes('select=bytes') ? [] : (db.media ? [db.media] : []));
     if (url.includes('presence_media') && method === 'POST') return jr([{ id: MEDIA }], 201);
     if (url.includes('presence_media') && method === 'PATCH') {
@@ -179,8 +180,9 @@ const stamped = (over = {}) => ({ id: MEDIA, alt_text: 'Photo', mime: 'image/png
   const sp = read('set-password.html');
   ok('G10: an expired link or code no longer points every studio’s clients at one studio’s address',
     !/mailto:support@davisdigitalstudio\.com\?subject=New%20sign-in/.test(sp) && (sp.match(/freshLinkHtml\(\)/g) || []).length === 3);
-  ok('G10: the way back is the reset on the right door, or the client’s own studio by name (escaped)',
-    /client \? "\/portal\.html" : "\/studio\.html"/.test(sp) && /localStorage\.getItem\('dds-studio-brand'\)/.test(sp) && /who = who\.replace\(\/\[&<>"'\]\/g/.test(sp));
+  // builder item 935: the sign-in page takes whoever is signed in there straight in, so the new code is sent from here
+  ok('G10: the way back is a new code for the right door, or the client’s own studio by name (escaped)',
+    /press “Send a new code”, or ask " \+ who/.test(sp) && /'\/set-password\.html' \+ \(SP_REALM === REALM_OF\.client \? '\?next=\/portal\.html' : ''\)/.test(sp) && /localStorage\.getItem\('dds-studio-brand'\)/.test(sp) && /who = who\.replace\(\/\[&<>"'\]\/g/.test(sp));
 }
 
 // ═══ G9 / G12 — the static pages ═══

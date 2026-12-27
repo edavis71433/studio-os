@@ -1258,7 +1258,7 @@ $('editForm').onsubmit=async(e)=>{
   EDIT_ID='';$('editDlg').close();
   // The save SUCCEEDED. A refresh failure afterwards is its own, softer story —
   // it must never repaint a real save as a failure.
-  toast(r.body&&(r.body.warning==='custom_unavailable'||r.body.warning==='fields_unavailable'||r.body.warning==='found_via_unavailable')?((r.body.message)||'Saved.'):'Contact updated.');
+  toast(r.body&&r.body.warning?(r.body.message||'Saved.'):'Contact updated.');
   load().catch(()=>toast('Saved — but we couldn’t refresh the list. Refresh will catch it up.','err'));
 };
 

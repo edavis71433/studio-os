@@ -220,7 +220,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     // builder item 597: Help had no answer for bringing a deleted customer back
     id: 'deleted',
     q: 'How do I bring back a customer I deleted?',
-    a: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website, if it went to the Trash with them. A website you moved to the Trash waits at the foot of Sites, and a file in the Trash on Files.',
+    a: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, projects, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website, if it went to the Trash with them. A website you moved to the Trash waits at the foot of Sites, and a file in the Trash on Files.',
     links: [{ href: '/recently-deleted.html', label: 'Open Recently deleted' }],
     signals: [{ all: ['restore', 'customer'], w: 4 }, { all: ['restore', 'remove'], w: 4 }, { all: ['restore'] }],
     not: ['undo'],

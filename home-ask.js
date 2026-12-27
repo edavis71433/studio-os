@@ -142,13 +142,12 @@
   }
 
   /** What you won this month: Home's own Won this month, and the deals behind it. */
-  function haWon(deals, summary, k, x) {
+  function haWon(summary, k, x) {
     const month = String(x.today).slice(0, 7), wm = summary && summary.won_month;
-    const list = (Array.isArray(deals) ? deals : []).filter((deal) => haWonDeal(deal) && x.dayOf(deal.converted_at || deal.updated_at).slice(0, 7) === month)
-      .sort((a, b) => String(b.converted_at || b.updated_at || '').localeCompare(String(a.converted_at || a.updated_at || '')));
-    const n = wm && typeof wm.count === 'number' ? wm.count : list.length, cents = wm && typeof wm.value_cents === 'number' ? wm.value_cents : list.reduce((s, deal) => s + (Number(deal.expected_value_cents) || 0), 0);
-    const say = n ? `You won ${haCount(n, 'deal')} this month, ${haMoney(cents)} in all.` : 'Nothing won yet this month.';
-    const rows = list.slice(0, HA_SHOW).map((deal) => ({ label: String(deal.title || 'A deal'), sub: [Number(deal.expected_value_cents) ? haMoney(deal.expected_value_cents) : '', `won ${haDay(x.dayOf(deal.converted_at || deal.updated_at))}`].filter(Boolean).join(' · '), href: haDeal(deal.id), late: false }));
+    if (!wm || typeof wm.count !== 'number') return { say: 'I couldn’t count what you won just now. Try again in a moment.', rows: [], more: { label: 'Open Pipeline', href: '/pipeline.html' }, from: [] };
+    const list = (Array.isArray(summary.recent_wins) ? summary.recent_wins : []).filter((w) => w && x.dayOf(w.closed_at).slice(0, 7) === month);
+    const say = wm.count ? `You won ${haCount(wm.count, 'deal')} this month, ${haMoney(wm.value_cents)} in all.` : 'Nothing won yet this month.';
+    const rows = list.slice(0, HA_SHOW).map((w) => ({ label: String(w.title || 'A deal'), sub: [Number(w.value_cents) ? haMoney(w.value_cents) : '', `won ${haDay(x.dayOf(w.closed_at))}`].filter(Boolean).join(' · '), href: haDeal(w.id), late: false }));
     return { say, rows, more: { label: 'Open Pipeline', href: '/pipeline.html' }, from: ['Won this month'] };
   }
 
@@ -183,7 +182,7 @@
   // ── the reads, all GETs, through Home's own helper ──────────────────────────────────────
   // o: { get(path) → { ok, status, body }, recvPath, summaryPath, today, dayOf(iso), customers() → { count, list } | null }
   const WHAT = { recv: 'who owes you', docs: 'your documents', deals: 'your deals', summary: 'your numbers', customers: 'your customers' };
-  const NEEDS = { owed: ['recv'], out: ['docs'], yes: ['docs'], deals: ['deals', 'summary'], won: ['deals', 'summary'], paid: ['summary', 'recv'], customers: [] };
+  const NEEDS = { owed: ['recv'], out: ['docs'], yes: ['docs'], deals: ['deals', 'summary'], won: ['summary'], paid: ['summary', 'recv'], customers: [] };
   async function answer(question, o) {
     const k = haKind(question);
     if (!k) return null;
@@ -205,7 +204,7 @@
     if (k.kind === 'out') return haOut(got.docs, k, x);
     if (k.kind === 'yes') return haYes(got.docs, k, x);
     if (k.kind === 'deals') return haDeals(got.deals, got.summary, k, x);
-    if (k.kind === 'won') return haWon(got.deals, got.summary, k, x);
+    if (k.kind === 'won') return haWon(got.summary, k, x);
     if (k.kind === 'paid') return haPaid(got.summary, got.recv, k, x);
     const c = kept || { count: null, list: got.customers };
     return haCustomers(c.count, Array.isArray(c.list) ? c.list : (c.list && Array.isArray(c.list.customers) ? c.list.customers : []));

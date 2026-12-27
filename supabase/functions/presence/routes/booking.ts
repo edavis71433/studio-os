@@ -48,7 +48,7 @@ import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
   slotEndLocal, humanSlot, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
-  payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES,
+  payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES, DEPOSIT_SAY,
 } from '../lib/booking.ts';
 import { depositsState, depositFor, openDepositPage, settleDeposit, letGo, depositOnCancel, depositOnMark, accountView, DEPOSITS_SAY, type DepositOnCancel } from '../commerce/deposits.ts';   // builder item 312, part two
 import { UUID_RE } from '../lib/uuid.ts';
@@ -787,12 +787,18 @@ export async function notifyOwnerOfBooking(siteId: string, appt: any, status: st
 // Site-scoped via the boundary gate in index.ts (a client_reviewer never reaches
 // these). The owner defines services + availability and manages appointments.
 
-const unavailable = (cors: Record<string, string>) =>
+const needsStep = (cors: Record<string, string>) =>
   json({ error: 'unavailable', message: 'Online booking needs a one-time database update before it can be switched on.' }, 503, cors);
+// builder items 677 and 969 (F827): a busy moment was told that way too. Only an answer that says the table or a column isn't
+// there is that. The page reads a 503 as "not switched on yet", and adds a second, unlinked service on one, so this is a 502.
+type Answer = Parameters<typeof tableMissing>[0];
+const notThere = (r: Answer) => tableMissing(r) || /42703|PGRST204/.test(String(r?.text || ''));
+const unavailable = (cors: Record<string, string>, r?: Answer) => notThere(r) ? needsStep(cors)
+  : json({ error: 'try_again', message: 'We couldn’t reach your bookings just now. Try again in a moment.' }, 502, cors);
 
 export async function handleBookingSettingsGet(site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const [r, opts] = await Promise.all([svc(`presence_booking_settings?site_id=eq.${site.id}&select=*&limit=1`), bookingOptions(site.id)]);
-  if (!r.ok) return unavailable(cors);
+  if (!r.ok) return unavailable(cors, r);
   const row = rows(r)[0];
   const config = normalizeBookingConfig(row || {});
   // item 291: no booking hours of their own means the business hours, which the desk shows
@@ -822,7 +828,7 @@ export async function handleBookingSettingsPut(req: Request, site: SiteRow, prin
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
     body: JSON.stringify(payload),
   });
-  if (!up.ok) return unavailable(cors);
+  if (!up.ok) return unavailable(cors, up);
   return json({ data: { ok: true, enabled, intro, ...config } }, 200, cors);
 }
 
@@ -900,9 +906,14 @@ function priceNo(b: any, cors: Record<string, string>): Response | null {
   return json({ error: 'validation', field: 'price_cents', message: 'Write one amount up to $100,000, like 60 or 1,200.' }, 422, cors);
 }
 
+/** Builder item 996: a deposit larger than the price was saved without a word ($60 with a $100 deposit). Said where both are
+ *  set and the price is above 0; `d` is the deposit that would stand beside the price. */
+const depositOver = (price: unknown, d: unknown): boolean => Number(price) > 0 && Number(d) > Number(price);
+const depositNo = (cors: Record<string, string>): Response => json({ error: 'validation', field: 'deposit_cents', message: DEPOSIT_SAY.over }, 422, cors);
+
 export async function handleBookingTypesList(site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&order=sort_order.asc,name.asc&limit=60`);
-  if (!r.ok) return unavailable(cors);
+  if (!r.ok) return unavailable(cors, r);
   return json({ data: { types: rows(r).map(ownerType) } }, 200, cors);
 }
 
@@ -916,9 +927,10 @@ export async function handleBookingTypeCreate(req: Request, site: SiteRow, _prin
   const dep = await depositFrom(b, site.id);
   if (!dep.ok) return json(dep.body, dep.status, cors);
   const t = n.type;
+  if (depositOver(t.price_cents, dep.set?.deposit_cents)) return depositNo(cors);
   const ins = await svc('presence_appointment_types', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url ? { pay_url: pay.url } : {}), ...(dep.set?.deposit_cents ? dep.set : {}) }) });
-  if (!ins.ok || !rows(ins)[0]) return unavailable(cors);
+  if (!ins.ok || !rows(ins)[0]) return unavailable(cors, ins);
   return json({ data: ownerType(rows(ins)[0]) }, 201, cors);
 }
 
@@ -932,10 +944,17 @@ export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: s
   const dep = await depositFrom(b, site.id);
   if (!dep.ok) return json(dep.body, dep.status, cors);
   const t = n.type;
+  let d: unknown = dep.set?.deposit_cents;
+  if (t.price_cents && !dep.set) {   // a save that names no deposit leaves the one there is
+    const cur = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&limit=1`).catch(() => null);
+    if (!cur || !cur.ok) return json({ error: 'try_again', message: 'We couldn’t read this service’s deposit just now, so nothing was saved. Try again in a moment.' }, 502, cors);
+    d = rows(cur)[0]?.deposit_cents;
+  }
+  if (depositOver(t.price_cents, d)) return depositNo(cors);
   const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url !== undefined ? { pay_url: pay.url } : {}), ...(dep.set || {}), updated_at: new Date().toISOString() }) });
-  if (!up.ok) return unavailable(cors);
+  if (!up.ok) return unavailable(cors, up);
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'That service no longer exists.' }, 404, cors);
   return json({ data: ownerType(rows(up)[0]) }, 200, cors);
 }
@@ -943,7 +962,7 @@ export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: s
 export async function handleBookingTypeDelete(site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: new Date().toISOString(), active: false }) });
-  if (!up.ok) return unavailable(cors);
+  if (!up.ok) return unavailable(cors, up);
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'Nothing to remove.' }, 404, cors);
   return json({ data: { ok: true } }, 200, cors);
 }
@@ -959,17 +978,17 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
   // review of PR 720 (S5): only a yes or a no is a choice; anything else changes nothing
   if (typeof b?.bookable !== 'boolean') return json({ error: 'bad_request', message: 'Say whether it can be booked online.' }, 400, cors);
   const offQ = await svc(`presence_offerings?id=eq.${offeringId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,price_text,sort_order&limit=1`).catch(() => null);
-  if (!offQ || !offQ.ok) return unavailable(cors);
+  if (!offQ || !offQ.ok) return unavailable(cors, offQ);
   const off = rows(offQ)[0];
   if (!off) return json({ error: 'not_found', message: 'We couldn’t find that service.' }, 404, cors);
   const linkQ = await svc(`presence_appointment_types?site_id=eq.${site.id}&offering_id=eq.${offeringId}&deleted_at=is.null&select=${TYPE_COLS}&limit=1`).catch(() => null);
-  if (!linkQ || !linkQ.ok) return json({ error: 'needs_update', message: 'Booking a service from this list needs one database step first. Bookings works as before meanwhile.' }, 503, cors);
+  if (!linkQ || !linkQ.ok) return !notThere(linkQ) ? unavailable(cors) : json({ error: 'needs_update', message: 'Booking a service from this list needs one database step first. Bookings works as before meanwhile.' }, 503, cors);
   const cur = rows(linkQ)[0] || null;
   const now = new Date().toISOString();
   if (b.bookable !== true) {
     if (!cur) return json({ data: { offering_id: offeringId, type: null, future: 0 } }, 200, cors);
     const up = await svc(`presence_appointment_types?id=eq.${cur.id}&site_id=eq.${site.id}&select=${TYPE_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ active: false, updated_at: now }) });
-    if (!up.ok || !rows(up)[0]) return unavailable(cors);
+    if (!up.ok || !rows(up)[0]) return unavailable(cors, up);
     // the bookings already made stay; the owner is told how many are still to come
     const future = await svcCount(`presence_appointments?site_id=eq.${site.id}&type_id=eq.${cur.id}&status=in.(${TAKEN})&slot_start=gte.${encodeURIComponent(now)}`).catch(() => null);
     return json({ data: { offering_id: offeringId, type: ownerType(rows(up)[0]), future: typeof future === 'number' ? future : null } }, 200, cors);
@@ -979,6 +998,8 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
   const asked = b.price_cents === undefined || b.price_cents === '' ? undefined : b.price_cents === null ? null : Number(b.price_cents);
   const plain = plainCents(off.price_text);
   const price = plain !== null ? plain : asked !== undefined ? asked : (cur?.price_cents ?? null);
+  // builder item 996: its deposit is set in Bookings, so this card says where
+  if (depositOver(price, cur?.deposit_cents)) return json({ error: 'validation', field: 'price_cents', message: `This one has a ${priceText(cur.deposit_cents)} deposit to book, more than its price. Change the deposit in Bookings first.` }, 422, cors);
   const body = { name: String(off.name || '').slice(0, 120), duration_min: dur, price_cents: price, active: true, sort_order: off.sort_order ?? 0, updated_at: now };
   let reread = false;
   let w = cur
@@ -990,7 +1011,7 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
     const again = await svc(`presence_appointment_types?site_id=eq.${site.id}&offering_id=eq.${offeringId}&deleted_at=is.null&select=${TYPE_COLS}&limit=1`).catch(() => null);
     if (again && again.ok && rows(again)[0]) { w = again; reread = true; }
   }
-  if (!w.ok || !rows(w)[0]) return unavailable(cors);
+  if (!w.ok || !rows(w)[0]) return unavailable(cors, w);
   return json({ data: { offering_id: offeringId, type: ownerType(rows(w)[0]), future: 0, price_asked: plain === null } }, cur || reread ? 200 : 201, cors);
 }
 
@@ -1045,21 +1066,34 @@ function ownerAppt(a: any): Record<string, unknown> {
   return out;
 }
 
+/** Builder item 969 (F837): why a booking can't be confirmed, canceled or moved any more: what somebody else did with it
+ *  a moment before, with the booking as it is now, so that its row on the page says it. */
+async function asItIs(siteId: string, id: string, cors: Record<string, string>): Promise<Response> {
+  const r = await svc(`presence_appointments?id=eq.${id}&site_id=eq.${siteId}&select=*&limit=1`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return json({ error: 'try_again', message: 'We couldn’t read that booking just now, so nothing was changed. Try again in a moment.' }, 502, cors);
+  const a = rows(r)[0];
+  if (!a) return json({ error: 'not_found', message: 'That booking isn’t on this site.' }, 404, cors);
+  const message = a.status === 'canceled' ? 'This booking was already canceled.' : a.status === 'held' ? 'This time is only held until its deposit is paid.'
+    : a.status === 'completed' || a.status === 'no_show' ? 'This booking has been. How it went is under Past appointments.'
+    : a.status === 'confirmed' ? 'This booking is already confirmed.' : 'This booking was just changed. Try again.';
+  return json({ error: 'changed', message, data: { appointment: ownerAppt(a) } }, 409, cors);
+}
+
 /** Confirm a pending appointment → notifies the customer. */
 export async function handleBookingConfirm(site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   const up = await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&status=eq.pending&select=*`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: 'confirmed', updated_at: new Date().toISOString() }) });
-  if (!up.ok) return unavailable(cors);
+  if (!up.ok) return unavailable(cors, up);
   const appt = rows(up)[0];
-  if (!appt) return json({ error: 'not_found', message: 'That booking can’t be confirmed (it may already be handled).' }, 404, cors);
+  if (!appt) return asItIs(site.id, id, cors);
   // review Dec 13, 22 #3: the customer's email and the cleared nudge are finished by the runtime
   runAfterResponse(Promise.all([
     notifyCustomer(site.id, appt, 'confirmed').catch(() => {}),
     // clear the "new booking" nudge for this appointment (owner acted on it)
     svc(`presence_plan_notices?site_id=eq.${site.id}&kind=eq.new_booking&period=eq.${encodeURIComponent(`appt:${id}`)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {}),
   ]));
-  return json({ data: { ok: true, status: 'confirmed' } }, 200, cors);
+  return json({ data: { ok: true, status: 'confirmed', appointment: ownerAppt(appt) } }, 200, cors);
 }
 
 /** Cancel an appointment → frees the slot (excluded from the unique index) and
@@ -1070,16 +1104,16 @@ export async function handleBookingCancel(req: Request, site: SiteRow, id: strin
   const held = rows(await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&status=eq.held&select=*&limit=1`).catch(() => ({ json: [] })))[0];
   if (held) {
     const r = await letGo(held);
-    if (r === 'released') return json({ data: { ok: true, status: 'canceled', message: 'Let go: the deposit wasn’t paid, so nothing was charged and the time is free again.' } }, 200, cors);
+    if (r === 'released') return json({ data: { ok: true, status: 'canceled', appointment: ownerAppt({ ...held, status: 'canceled', deposit_state: 'released' }), message: 'Let go: the deposit wasn’t paid, so nothing was charged and the time is free again.' } }, 200, cors);
     if (r !== 'paid') return json({ error: 'try_again', message: 'Stripe didn’t answer just now, so the time is still held. Please try again in a minute.' }, 502, cors);
     // paid a moment ago: it's a booking now, canceled below like any other
   }
   const up = await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&status=in.(pending,confirmed)&select=*`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: 'canceled', canceled_at: new Date().toISOString(), updated_at: new Date().toISOString() }) });
-  if (!up.ok) return unavailable(cors);
+  if (!up.ok) return unavailable(cors, up);
   const appt = rows(up)[0];
-  if (!appt) return json({ error: 'not_found', message: 'That booking is no longer active.' }, 404, cors);
+  if (!appt) return asItIs(site.id, id, cors);
   // item 312: the business cancelling gives the whole deposit back
   const deposit = await depositOnCancel(appt, true);
   runAfterResponse(Promise.all([   // review Dec 13, 22 #3
@@ -1089,7 +1123,7 @@ export async function handleBookingCancel(req: Request, site: SiteRow, id: strin
   const d = priceText(appt.deposit_cents);
   const message = deposit === 'refunded' ? `Canceled. The customer was emailed, and their ${d} deposit was refunded.`
     : deposit === 'refund_failed' ? `Canceled, and the customer was emailed. Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : undefined;
-  return json({ data: { ok: true, status: 'canceled', deposit, ...(message ? { message } : {}) } }, 200, cors);
+  return json({ data: { ok: true, status: 'canceled', deposit, appointment: ownerAppt(deposit === 'none' ? appt : { ...appt, deposit_state: deposit }), ...(message ? { message } : {}) } }, 200, cors);
 }
 
 /** Dismiss any active bell nudges tied to ONE appointment (the "new booking" alert
@@ -1433,7 +1467,7 @@ const past = (cors: Record<string, string>) => json({ error: 'past_slot', messag
 export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const settings = await loadSettings(site.id);
-  if (!settings) return unavailable(cors);
+  if (!settings) return needsStep(cors);   // null only when the table isn’t there
   const cfg = settings.config, tz = cfg.timezone;
   const typeId = String(b?.type_id || '').trim().toLowerCase();
   if (!UUID_RE.test(typeId)) return json({ error: 'bad_type', message: 'Choose a service.' }, 400, cors);
@@ -1483,18 +1517,18 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   if (!ins.ok || !row) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
   const tell = b?.tell !== false && !!email;
   if (tell) runAfterResponse(notifyCustomer(site.id, row, 'confirmed').catch(() => {}));
-  return json({ data: { ok: true, appointment: row, told: tell } }, 201, cors);
+  return json({ data: { ok: true, appointment: ownerAppt(row), told: tell } }, 201, cors);   // builder item 969: as the list has it, not the whole row
 }
 
 /** POST /bookings/appointments/:id/move: { slot, tell? } */
 export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const settings = await loadSettings(site.id);
-  if (!settings) return unavailable(cors);
+  if (!settings) return needsStep(cors);   // null only when the table isn’t there
   const cfg = settings.config;
   const a = rows(await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&select=*&limit=1`))[0];
   if (!a) return json({ error: 'not_found', message: 'That booking isn’t on this site.' }, 404, cors);
-  if (a.status !== 'pending' && a.status !== 'confirmed') return json({ error: 'not_open', message: 'Only an upcoming booking can be moved.' }, 409, cors);
+  if (a.status !== 'pending' && a.status !== 'confirmed') return json({ error: 'not_open', message: 'Only an upcoming booking can be moved.', data: { appointment: ownerAppt(a) } }, 409, cors);
   const slot = String(b?.slot || '').trim();
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
   if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time it has already.' }, 400, cors);
@@ -1521,5 +1555,5 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
     svc(`presence_plan_notices?kind=eq.booking_followup&period=eq.${encodeURIComponent(`noshow:${a.id}`)}`, { method: 'DELETE' }),
     tell ? notifyCustomer(site.id, row, String(row.status), was) : Promise.resolve(),
   ]).catch(() => {}));
-  return json({ data: { ok: true, appointment: row, told: tell, when: humanSlot(slot) || slot } }, 200, cors);
+  return json({ data: { ok: true, appointment: ownerAppt(row), told: tell, when: humanSlot(slot) || slot } }, 200, cors);
 }

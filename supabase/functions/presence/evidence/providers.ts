@@ -4,6 +4,7 @@
 // composable: each provider stands alone; the engine runs whatever the
 // registry holds; adding a provider is appending to PROVIDERS.
 // NO interpretation, NO prioritization, NO summaries — emit what is measured.
+import { hasLink, linkedData, metaSays, pageTitle } from './page_tags.ts';   // builder item 957: a site made elsewhere writes its tags its own way
 import type { ObservationInput } from './collect.ts';
 import type { EvidenceItem } from './contract.ts';
 import { makeEmit } from './contract.ts';
@@ -21,8 +22,8 @@ export interface Provider {
 /* ── tiny deterministic HTML readers (regex-scoped; templates are our own output) ── */
 const one = (html: string, re: RegExp) => (html.match(re) || [])[1] ?? null;
 const all = (html: string, re: RegExp) => [...html.matchAll(re)];
-const title = (h: string) => one(h, /<title>([^<]*)<\/title>/i)?.trim() ?? null;
-const metaDesc = (h: string) => one(h, /<meta\s+name="description"\s+content="([^"]*)"/i)?.trim() ?? null;
+const title = pageTitle;
+const metaDesc = (h: string) => metaSays(h, 'description');
 const bodyText = (h: string) => (h.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 const words = (s: string) => (s ? s.split(/\s+/).length : 0);
 const daysBetween = (a: string, b: string) => Math.floor((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
@@ -80,7 +81,7 @@ export const PROVIDERS: Provider[] = [
         descs.set(d, [...(descs.get(d) || []), p.path]);
         if (d.length < 50 || d.length > 160) emit('seo.description_length', 'render', p.path, { page: p.path, length: d.length });
       }
-      if (!/<link\s+rel="canonical"/i.test(p.html)) emit('seo.canonical_missing', 'render', p.path, { page: p.path });
+      if (!hasLink(p.html, 'canonical')) emit('seo.canonical_missing', 'render', p.path, { page: p.path });
       const h1s = all(p.html, /<h1[\s>]/gi).length;
       if (h1s === 0) emit('seo.h1_missing', 'render', p.path, { page: p.path });
       if (h1s > 1) emit('seo.h1_multiple', 'render', p.path, { page: p.path, count: h1s });
@@ -131,7 +132,7 @@ export const PROVIDERS: Provider[] = [
     for (const p of i.pages) {
       const kb = Math.round(p.html.length / 1024);
       if (kb > PAGE_KB) emit('performance.page_weight', 'render', p.path, { page: p.path, kb, budget: PAGE_KB });
-      const head = one(p.html, /<head>([\s\S]*?)<\/head>/i) || '';
+      const head = one(p.html, /<head\b[^>]*>([\s\S]*?)<\/head>/i) || '';
       const blocking = all(head, /<script\b[^>]*\bsrc=/gi).filter((m) => !/defer|async/.test(m[0])).length;
       if (blocking > 0) emit('performance.blocking_scripts', 'render', p.path, { page: p.path, count: blocking });
       if (/fonts\.googleapis\.com\/css/.test(head) && !/display=swap/.test(head)) emit('performance.font_swap_missing', 'render', p.path, { page: p.path });
@@ -142,17 +143,17 @@ export const PROVIDERS: Provider[] = [
     const home = i.pages.find((p) => p.path === '/');
     let anyValid = false;
     for (const p of i.pages) {
-      for (const m of all(p.html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)) {
-        try { JSON.parse(m[1]); anyValid = true; }
+      for (const block of linkedData(p.html)) {
+        try { JSON.parse(block); anyValid = true; }
         catch (e) { emit('structured_data.ldjson_invalid', 'render', p.path, { page: p.path, error: (e as Error).message.slice(0, 60) }); }
       }
     }
     if (home) {
-      const blocks = all(home.html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi);
+      const blocks = linkedData(home.html);
       if (!blocks.length) emit('structured_data.schema_missing', 'render', '/', { page: '/' });
       else if (anyValid) {
         let biz: Record<string, unknown> | null = null;
-        for (const b of blocks) { try { const j = JSON.parse(b[1]); const node = Array.isArray(j) ? j[0] : j; if (node && node['@type']) biz = node; } catch { /* reported above */ } }
+        for (const b of blocks) { try { const j = JSON.parse(b); const node = Array.isArray(j) ? j[0] : j; if (node && node['@type']) biz = node; } catch { /* reported above */ } }
         if (biz) {
           const schema = String(biz['@type']);
           for (const [field, key] of [['name', 'name'], ['address', 'address'], ['telephone', 'telephone'], ['opening hours', 'openingHoursSpecification']] as const) {
@@ -166,9 +167,9 @@ export const PROVIDERS: Provider[] = [
   { name: 'metadata', provide(i, emit) {
     const home = i.pages.find((p) => p.path === '/');
     if (home) {
-      const missing = ['og:title', 'og:description'].filter((k) => !new RegExp(`property="${k}"`, 'i').test(home.html));
+      const missing = ['og:title', 'og:description'].filter((k) => !metaSays(home.html, k));
       if (missing.length) emit('metadata.og_missing', 'render', '/', { page: '/', missing: missing.join(', ') });
-      const hasFavicon = /rel="(?:shortcut )?icon"/i.test(home.html) || 'favicon.ico' in i.fileMap || 'favicon.svg' in i.fileMap;
+      const hasFavicon = hasLink(home.html, 'icon') || 'favicon.ico' in i.fileMap || 'favicon.svg' in i.fileMap;
       if (!hasFavicon) emit('metadata.favicon_missing', 'render', '');
     }
   } },

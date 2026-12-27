@@ -24,10 +24,13 @@ export const REST = `${SB_URL}/rest/v1`;
 // and doesn't count it as a crash.
 export class ReadFailed extends Error {
   readonly status: number;
-  constructor(what: string, status = 0) {
+  /** what the person is told, where the general words would say too little (builder item 685); '' for those */
+  readonly say: string;
+  constructor(what: string, status = 0, say = '') {
     super(`couldn't read ${what}${status ? ` (${status})` : ''}`);
     this.name = 'ReadFailed';
     this.status = status;
+    this.say = say;
   }
 }
 /** Is this the error a failed read stops a step with? By name, so a copy of the class

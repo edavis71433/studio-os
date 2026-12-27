@@ -277,7 +277,7 @@ export function factsFrom(i: {
     // the portal's retainer card says each as the reader's own day (client.html retainerCardHtml), so the
     // facts say the same day (builder item 735: both cut London's); sales item 262: one set to end says when
     const retDay = (v: unknown) => dayWords(v, tzo);
-    retainers = (Array.isArray(i.billing.retainers) ? i.billing.retainers : []).slice(0, 10).map((r: any) => ({
+    if (!(i.billing as any).retainers_unread) retainers = (Array.isArray(i.billing.retainers) ? i.billing.retainers : []).slice(0, 10).map((r: any) => ({
       name: words(r.name, 120) || 'Retainer', amount_cents: centsOf(r.amount), interval: r.interval === 'year' ? 'year' : 'month', status: statusWords(r.status).replace(/^past due$/, 'a payment didn’t go through'),
       next_charge: r.ends_at ? '' : retDay(r.next_charge), since: retDay(r.since), canceled_on: retDay(r.canceled_at),
       ends_on: r.ends_at && (r.status === 'active' || r.status === 'past_due') ? retDay(r.ends_at) : '',
@@ -287,7 +287,7 @@ export function factsFrom(i: {
   const papersOff = off.includes('proposals') && off.includes('agreements');
   const papers: FactPaper[] | null = i.documents && !papersOff ? i.documents.slice(0, 30).map((d: any) => ({
     kind: d.kind === 'contract' ? 'agreement' : String(d.kind || 'paper'), title: words(d.title, 120), status: statusWords(d.status),
-    amount_cents: d.amount != null && Number(d.amount) > 0 ? centsOf(d.amount) : null, signed_on: dayWords(d.signed_at, tzo), sent_on: dayWords(d.created_at, tzo),
+    amount_cents: d.amount != null && Number(d.amount) > 0 ? centsOf(d.amount) : null, signed_on: dayWords(d.signed_on || d.signed_at, tzo), sent_on: dayWords(d.created_at, tzo),
   })) : null;
   const reports = i.reports && !off.includes('reports') ? i.reports.slice(0, 24).map((r: any) => words(r?.label || r?.month, 40)).filter(Boolean) : null;
   const t = Date.parse(i.todayYmd + 'T12:00:00Z');
@@ -333,6 +333,7 @@ export function factsText(f: AskFacts, budget = FACTS_CHARS): string {
     out.push('', `RETAINERS (${f.retainers.length})`);
     for (const r of f.retainers) out.push(`- ${r.name}: ${usd(r.amount_cents)} a ${r.interval}, ${r.status}${r.since ? `, since ${r.since}` : ''}${r.ends_on ? `, ends ${r.ends_on} and won’t charge again` : r.next_charge ? `, next charge ${r.next_charge}` : ''}${r.canceled_on ? `, cancelled ${r.canceled_on}` : ''}${r.change ? `, ${r.change}` : ''}.`);
   }
+  if (f.invoices && !f.retainers) out.push('', 'RETAINERS: these couldn’t be read just now. Say so if asked; never say there are none.');   // sales item 346
   if (f.papers) {
     out.push('', `PAPERS: proposals, estimates and agreements (${f.papers.length})`);
     if (!f.papers.length) out.push('- None.');

@@ -8,6 +8,9 @@ const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-422
 const CUST = '66666666-6666-4666-8666-666666666666', PROJ = '55555555-5555-4555-8555-555555555555';
 const LIST = 'aaaaaaaa-0000-4000-8000-000000000001', BC = 'ffffffff-0000-4000-8000-000000000001';
 const db = installFakePostgrest({ unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => r.deleted_at == null && /^__.*__$/.test(String(r.name)) }] } });
+// the email service takes every email (builder item 938: one that answers 404 is out for a moment, so the update would wait)
+const pg = globalThis.fetch;
+globalThis.fetch = async (url, init) => { const r = await pg(url, init); return String(url?.url || url).startsWith('https://api.resend.com/emails') ? new Response('{"id":"e1"}', { status: 200, headers: { 'Content-Type': 'application/json' } }) : r; };
 const B = await import('../../supabase/functions/presence/routes/broadcasts.ts');
 const L = await import('../../supabase/functions/presence/lib/broadcast.ts');
 const S = await import('../../supabase/functions/presence/routes/sales.ts');

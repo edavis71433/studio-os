@@ -42,8 +42,10 @@ const OWNER = { kind: 'client', userId: 'u-owner', email: 'owner@business.exampl
 const seat = (role) => ({ kind: 'client', userId: 'u-' + role, email: role + '@business.example', member: { site_id: SITE, role } });
 const req = (path, method = 'POST', b) => new Request(`http://stub.local/functions/v1/presence${path}`, { method, body: b ? JSON.stringify(b) : undefined, headers: { 'Content-Type': 'application/json' } });
 const answer = async (res) => ({ status: res.status, body: await res.json() });
-const find = async (b, who = OWNER) => answer(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', b), SITEROW, who, {})));
-const erase = async (b, who = OWNER) => answer(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', b), 'POST', SITEROW, who, {})));
+// a place that couldn't be looked through is a ReadFailed, which index.ts answers with 502 and its words (erase_looks_685_test.mjs)
+const stopped = (e) => { if (e.name !== 'ReadFailed') throw e; return new Response(JSON.stringify({ error: 'read_failed', message: e.say }), { status: 502 }); };
+const find = async (b, who = OWNER) => answer(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', b), SITEROW, who, {}).catch(stopped)));
+const erase = async (b, who = OWNER) => answer(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', b), 'POST', SITEROW, who, {}).catch(stopped)));
 const copy = (b, who = OWNER) => quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', b), 'POST', SITEROW, who, {}));
 /** The stored entries of a zip (lib/zip_csv.ts writes them uncompressed). */
 async function unzip(res) {
@@ -264,14 +266,15 @@ db.reset(two({ email: 'ana@example.com' }));
   const h = (await find({ contact: DANA })).body.data || {};
   ok('J10: an address of somebody else’s beside the number, in a deleted message, is somebody else with it', (h.stays || []).some((x) => x.startsWith('2 messages and bookings left with (818) 555-0142')), JSON.stringify([h.goes, h.stays]));
 
-  // a read that fails is never “nothing”; a database from before Recently deleted held messages has none to read
+  // a read that fails is never “nothing”, whatever the database says about why (builder item 685: the place is named)
   gone(deleted(2, NEW, '')); db.fail.add('presence_deleted_rows');
   const t = await erase({ phone: NEW, confirm: 'erase' }), t2 = await find({ email: 'pat@example.com' }); db.fail.clear();
   eq('J11: Recently deleted can’t be read: said so, by number and by address, and nothing is erased', [t.status, t2.status, bin().length], [502, 502, 2]);
+  ok('J11b: from an address the place is named; from a number, that the number couldn’t be looked up', /look through Recently deleted/.test(t2.body.message) && /look that number up/.test(t.body.message), JSON.stringify([t.body, t2.body]));
   const now = globalThis.fetch;
   globalThis.fetch = (url, init) => (/presence_deleted_rows/.test(String(url)) ? Promise.resolve(new Response('{"code":"PGRST205","message":"Could not find the table"}', { status: 404 })) : now(url, init));
-  const old = (await find({ phone: '(626) 555-0107' })).body.data || {}; globalThis.fetch = now;
-  ok('J12: with no such table, the rest is said as before', (old.goes || []).includes('1 message they sent, with its files'), JSON.stringify(old));
+  const old = await find({ phone: '(626) 555-0107' }), old2 = await erase({ email: 'pat@example.com', confirm: 'pat@example.com' }); globalThis.fetch = now;
+  eq('J12: a database that says it knows no such list, as it does for a moment while it reads its own lists again, is a failed read too', [old.status, old2.status, ids('presence_contacts').includes(PAT)], [502, 502, true]);
 
   // Erase again after a restore: what came back in Recently deleted is found by the number, and by the address
   gone(deleted(2, NEW, '')); await erase({ phone: NEW, confirm: 'erase' });

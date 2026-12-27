@@ -141,7 +141,13 @@
   .ed-pricing label{font-size:14px;font-weight:600;color:var(--ed-sub);display:block;margin-bottom:6px}
   .ed-pricing select,.ed-pricing input,.ed-pricing textarea{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid #D6D4E2;padding:8px 12px;background:#fff;color:var(--ed-ink);width:100%}
   .ed-pricing textarea{min-height:88px;resize:vertical}
-  .ed-pricing .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .ed-pricing .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  /* builder item 996: on a phone "$1,200.50" was cut beside its kind, so it goes under it there; Tax stays beside them */
+  .ed-amt{display:flex;flex-wrap:wrap;gap:8px} .ed-amt select{flex:1 1 130px;min-width:0} .ed-amt input{flex:1 1 104px;min-width:0}
+  @media (min-width:761px){.ed-amt select{max-width:150px}}
+  .ed-said{font-size:13px;line-height:1.4;min-height:1.4em;margin-top:4px;color:var(--ed-sub)}   /* builder item 996: what Discount was read as */
+  .ed-cell:has(.dds-why:not([hidden])) .ed-said{display:none}
+  .ed-canvas .dds-why{font-family:var(--dds-sans);font-size:13px;letter-spacing:0;white-space:normal}
   /* the photo picker */
   dialog.ed-dlg{border:0;border-radius:20px;padding:0;width:min(720px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3)}
   dialog.ed-dlg::backdrop{background:rgba(13,11,20,.5)}
@@ -186,7 +192,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=331"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=331"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -221,20 +227,22 @@ function brandOn(el){const a=D&&D.brand&&D.brand.accent;if(!a||!el)return;el.sty
 // ── undo: a snapshot after each change settles ──
 function snap(){HIST.push(JSON.stringify({PAGE,TERMS,PRICING}));if(HIST.length>60)HIST.shift();$('undo').disabled=HIST.length<2;}
 function snapSoon(){clearTimeout(HTIMER);HTIMER=setTimeout(snap,700);}
-function undo(){if(HIST.length<2)return;HIST.pop();const s=JSON.parse(HIST[HIST.length-1]);PAGE=s.PAGE;TERMS=s.TERMS;PRICING=s.PRICING;$('undo').disabled=HIST.length<2;$('design').value=PAGE.design;draw();changed(false);ddsToast('Undone','ok');}   // sales item 295: the Design menu follows the undone design
+function undo(){if(HIST.length<2)return;HIST.pop();const s=JSON.parse(HIST[HIST.length-1]);PAGE=s.PAGE;TERMS=s.TERMS;PRICING=s.PRICING;forget();$('undo').disabled=HIST.length<2;$('design').value=PAGE.design;draw();changed(false);ddsToast('Undone','ok');}   // sales item 295: the Design menu follows the undone design
 
 // ── saving: it saves itself a moment after each change; Save draft saves now ──
 function changed(withSnap){DIRTY=true;if(withSnap!==false)snapSoon();if(NEEDS_UPDATE||READONLY)return;setState('Not saved yet','busy');clearTimeout(TIMER);TIMER=setTimeout(()=>save(false),1500);}
 async function save(loud){
   if(READONLY)return true;
+  if(loud&&amountWaits())return false;
   if(NEEDS_UPDATE){if(loud)toast('Proposal pages need a quick database update first. Your words are still on this screen.',true);return false;}
   clearTimeout(TIMER);
   if(SAVING){await SAVING;if(!DIRTY)return true;}
   DIRTY=false;setState('Saving…','busy');
   const body={page:PAGE,terms:TERMS,schedule:PRICING.schedule||null,discount:PRICING.discount||null,tax_pct:PRICING.tax_pct};
+  const kept={};for(const k in WAS){const x=boxAt(k);if(x)kept[k]=boxOf(x).get();}   // builder item 996: once saved, this is what a wrong text falls back to
   SAVING=api('/sales/proposals/'+ID+'/page','PUT',body);
   const r=await SAVING;SAVING=null;
-  if(r.ok){setState('Saved just now');if(r.body&&r.body.data&&r.body.data.title)$('ttl').textContent=r.body.data.title;if(loud)toast('Draft saved. Send it when you’re ready.');return true;}
+  if(r.ok){setState(waiting()?'One amount isn’t saved':'Saved just now',waiting()?'bad':'');if(r.body&&r.body.data&&r.body.data.title)$('ttl').textContent=r.body.data.title;for(const k in kept)if(k in WAS)WAS[k]=kept[k];if(loud)toast('Draft saved. Send it when you’re ready.');return true;}
   DIRTY=true;
   if(r.body&&r.body.error==='needs_update'){NEEDS_UPDATE=true;notes();setState('Not saved','bad');return false;}
   if(r.status===409&&r.body&&r.body.error==='already_sent'){READONLY=true;notes();draw();setState('Sent','');toast(r.body.message,true);return false;}
@@ -345,20 +353,66 @@ function decorate(pp){
   secs.forEach((el)=>{el.insertAdjacentHTML('beforeend',toolsHtml(+el.dataset.sec));el.after(bar(+el.dataset.sec+1));});
   const price=pp.querySelector('.pp-choices');
   if(price){const box=document.createElement('div');box.className='ed-pricing';box.innerHTML=pricingHtml();price.appendChild(box);wirePricing(box);}
+  keepWrong();
 }
 function pricingHtml(){
   const s=PRICING.schedule;const key=!s?'':JSON.stringify(s)===JSON.stringify([{pct:50,when:'sign'},{pct:50,when:'done'}])?'half':JSON.stringify(s)===JSON.stringify([{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}])?'thirds':'own';
   const d=PRICING.discount;
-  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div class="two"><div><label for="edDisc">Discount</label><div style="display:flex;gap:8px"><select id="edDiscMode" aria-label="Discount type" style="max-width:150px"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div></div><div><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div></div><div><label for="edTerms">Good to know</label><textarea id="edTerms" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
+  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div class="two"><div class="ed-cell"><label for="edDisc">Discount</label><div class="ed-amt"><select id="edDiscMode" aria-label="Discount type"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div><p class="ed-said" id="edDiscSay" role="status">${discSaid()}</p></div><div class="ed-cell"><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div></div><div><label for="edTerms">Good to know</label><textarea id="edTerms" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
 }
 function wirePricing(box){
   const pay=$('edPay');pay.onchange=()=>{const v=pay.value;if(v==='own')return;PRICING.schedule=v==='half'?[{pct:50,when:'sign'},{pct:50,when:'done'}]:v==='thirds'?[{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}]:null;draw();changed();};
   const dm=$('edDiscMode'),dv=$('edDisc');
-  const disc=()=>{const m=dm.value;const n=parseFloat(dv.value||'0');dv.hidden=!m;PRICING.discount=m&&n>0?{mode:m,value:m==='fixed'?Math.round(n*100):Math.min(100,n)}:null;refresh();changed();};
-  dm.onchange=disc;dv.oninput=disc;
-  const tx=$('edTax');tx.oninput=()=>{const n=parseFloat(tx.value||'0');PRICING.tax_pct=n>0?Math.min(100,n):null;refresh();changed();};
+  // the menu names the kind, so a sign typed in the box goes
+  dm.onchange=()=>{dv.hidden=!dm.value;dv.value=dm.value?dv.value.replace(/[$%]/g,'').trim():dv.value;if(dm.value){typedAmount(dv);leftAmount(dv);return;}forget('edDisc');ddsAmount.beside(dv,'');PRICING.discount=null;$('edDiscSay').textContent='';refresh();changed();};
   const te=$('edTerms');te.oninput=()=>{TERMS=te.value.slice(0,5000);changed();};
   te.onchange=()=>draw();
+}
+// ── the boxes for money and percents (builder item 996) ──
+// Each is read the one way (amount.js ddsAmount): Discount took $1 off for "1,200" and nothing for "$60", and a price typed
+// "free" was $0. While a text isn't one amount, the page and every save keep the one saved last, or from before the visit to the box; leaving the box says
+// so under it, and Save draft and Send wait. WRONG holds such a text by its box, so drawing the page again keeps it.
+const MOST=100000000;   // $1,000,000, the server's own limit (lib/proposal_page.ts)
+let WRONG={},WAS={};
+const boxKey=(el)=>el.dataset.path||el.id,waiting=()=>Object.keys(WRONG).length>0;
+const boxAt=(k)=>document.querySelector(k==='edDisc'||k==='edTax'?'#'+k:`#canvas [data-money][data-path="${k}"]`);
+function forget(k){if(k){delete WRONG[k];delete WAS[k];}else{WRONG={};WAS={};}}
+const discSaid=()=>{const d=PRICING.discount;return d?`Takes ${ddsAmount.words(d)} off.`:'';};
+function boxOf(el){   // how a box is read, what the page holds for it, and how another is put there
+  if(el.id==='edTax')return{how:{percent:true,none:true,within:'.ed-cell'},get:()=>PRICING.tax_pct,put:(v)=>{PRICING.tax_pct=v>0?v:null;}};
+  if(el.id==='edDisc')return{how:{either:$('edDiscMode').value,none:true,most:MOST,within:'.ed-cell'},get:()=>PRICING.discount,put:(v)=>{PRICING.discount=v&&v.value>0?v:null;}};
+  return{how:{most:MOST,within:'.pp-amt,.pr,.pp-always span'},get:()=>getPath(PAGE,el.dataset.path),put:(v)=>setPath(PAGE,el.dataset.path,v||0)};
+}
+function typedAmount(el){
+  const b=boxOf(el),k=boxKey(el),v=ddsAmount.read(el,{...b.how,quiet:true});
+  if(!(k in WAS))WAS[k]=b.get();
+  if(v===undefined)WRONG[k]={text:el.value,mode:b.how.either};else delete WRONG[k];
+  b.put(v===undefined?WAS[k]:v);
+  if(k==='edDisc'){if(v)$('edDiscMode').value=v.mode;$('edDiscSay').textContent='';}
+  refresh();changed();
+}
+// said a moment after the box is left, so the words under it don't move the button being pressed. Each box has its own
+// moment: with one for all, two wrong ones left one right after the other said only the second
+function leftAmount(el){
+  const k=boxKey(el);
+  if(k==='edDisc')$('edDiscSay').textContent=WRONG[k]?'':discSaid();
+  if(!WRONG[k]){delete WAS[k];return;}
+  setTimeout(()=>{const x=WRONG[k]&&boxAt(k);if(x&&x.getAttribute('aria-invalid')!=='true')ddsAmount.read(x,{...boxOf(x).how,still:true});},250);
+}
+function keepWrong(){
+  for(const k of Object.keys(WRONG)){
+    const x=boxAt(k);if(!x){forget(k);continue;}
+    if(k==='edDisc'){$('edDiscMode').value=WRONG[k].mode;x.hidden=false;$('edDiscSay').textContent='';}
+    x.value=WRONG[k].text;ddsAmount.read(x,{...boxOf(x).how,still:true});
+  }
+}
+/** Does a box still hold what isn't one amount? It is said, and the keyboard goes there (the editing view comes back for it). */
+function amountWaits(){
+  if(!waiting())return false;
+  if(PREVIEW||DEVICE==='phone'){PREVIEW=false;setDevice('computer');$('preview').setAttribute('aria-pressed','false');$('preview').textContent='Preview as '+forName();}
+  const x=boxAt(Object.keys(WRONG)[0]);if(!x){forget();return false;}
+  ddsAmount.read(x,boxOf(x).how);
+  return true;
 }
 // the live card and totals after a price changes, without redrawing what is being typed
 function refresh(){
@@ -381,8 +435,9 @@ function refresh(){
 
 // ── typing on the page ──
 document.addEventListener('input',(e)=>{
-  const el=e.target;if(!el||!el.dataset||!el.dataset.path||READONLY)return;
-  if(el.dataset.money){const n=parseFloat(String(el.value).replace(/[$,\s]/g,''));const c=isFinite(n)?Math.max(0,Math.min(100000000,Math.round(n*100))):0;setPath(PAGE,el.dataset.path,c);refresh();changed();return;}
+  const el=e.target;if(el&&!READONLY&&(el.id==='edDisc'||el.id==='edTax')){typedAmount(el);return;}
+  if(!el||!el.dataset||!el.dataset.path||READONLY)return;
+  if(el.dataset.money){typedAmount(el);return;}
   let v=el.innerText.replace(/ /g,' ');
   if(!/\.(body|text)$/.test(el.dataset.path))v=v.replace(/\s*\n\s*/g,' ');
   setPath(PAGE,el.dataset.path,v);
@@ -390,6 +445,7 @@ document.addEventListener('input',(e)=>{
   if(/^price\.(packages|addons)\.\d+\.name$/.test(el.dataset.path))refreshSoon();
   changed();
 });
+document.addEventListener('change',(e)=>{const el=e.target;if(el&&el.dataset&&!READONLY&&(el.dataset.money||el.id==='edDisc'||el.id==='edTax'))leftAmount(el);});
 let RTIMER=0;const refreshSoon=()=>{clearTimeout(RTIMER);RTIMER=setTimeout(refresh,250);};
 // sales item 291: how often a package is paid, one time, a month or a year (a monthly care plan read "one time")
 document.addEventListener('change',(e)=>{const el=e.target;if(!el||!el.dataset||el.dataset.act!=='every'||READONLY)return;const p=PAGE.price.packages[+el.dataset.pkg];if(!p)return;p.every=el.value==='month'||el.value==='year'?el.value:'once';refresh();snap();changed();});
@@ -422,6 +478,9 @@ document.addEventListener('click',(e)=>{
   else if(act==='add-line'){if(P.lines.length>=MAX.lines)return;P.lines.push({label:'',qty:1,unit_cents:0});}
   else if(act==='remove-line'){P.lines.splice(+b.dataset.line,1);}
   else return;
+  // the rows after it move up, so what is wrong in a box of that list goes; Discount, Tax and the other lists keep theirs
+  const moved={'remove-pkg':'price.packages.','remove-add':'price.addons.','remove-line':'price.lines.'}[act];
+  if(moved)for(const x of Object.keys({...WAS,...WRONG}))if(x.startsWith(moved))forget(x);
   draw();snap();changed(false);
   // the cursor goes into what was just added, and only there (sales item 264: it once landed in the
   // last add-on's price box, so typing "8 pages" after Add a point turned a $400 add-on into $8)
@@ -528,7 +587,7 @@ async function pickPhoto(){
 // ── the bar's buttons ──
 // round ten (builder item 807): a proposal begun on the client's page (from=crm) goes back there, to its next step
 function backUrl(){const deal=(D&&D.proposal&&D.proposal.deal_id)||qs.get('deal')||'';if(deal&&qs.get('from')==='crm')return `/crm.html?deal=${encodeURIComponent(deal)}&next=1${scope()?'&client='+encodeURIComponent(scope()):''}`;return deal?`/pipeline.html?deal=${encodeURIComponent(deal)}&dtab=billing${scope()?'&client='+encodeURIComponent(scope()):''}`:'/pipeline.html';}
-$('close').addEventListener('click',async(e)=>{e.preventDefault();if(DIRTY&&!READONLY){const okd=await save(false);if(!okd&&!NEEDS_UPDATE&&!(await ddsConfirm({title:'Leave without saving?',text:'Your latest change didn’t save. If you leave now it is lost.',yes:'Leave anyway',danger:true})))return;}location.assign(backUrl());});
+$('close').addEventListener('click',async(e)=>{e.preventDefault();if((DIRTY||waiting())&&!READONLY){const okd=(!DIRTY||await save(false))&&!waiting();if(!okd&&!NEEDS_UPDATE&&!(await ddsConfirm({title:'Leave without saving?',text:waiting()?'One amount on this page isn’t saved. If you leave now it is lost.':'Your latest change didn’t save. If you leave now it is lost.',yes:'Leave anyway',danger:true})))return;}location.assign(backUrl());});
 $('save').onclick=()=>save(true);
 // sales item 302: ⋯ opens what waits behind it on a phone; a tap outside, Escape or a press inside closes it
 (function(){
@@ -546,6 +605,7 @@ const setDevice=(d)=>{DEVICE=d;$('asComputer').setAttribute('aria-pressed',d==='
 $('asComputer').onclick=()=>setDevice('computer');$('asPhone').onclick=()=>setDevice('phone');
 $('preview').onclick=()=>{PREVIEW=!PREVIEW;$('preview').setAttribute('aria-pressed',PREVIEW?'true':'false');$('preview').textContent=PREVIEW?'Back to editing':'Preview as '+forName();draw();};
 $('send').onclick=async()=>{
+  if(amountWaits())return;
   const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
   if(!String(PAGE.cover.title||'').trim()){toast('Give the proposal a headline on its cover first.',true);document.querySelector('[data-path="cover.title"]')?.focus();return;}
   // sales item 319: a package paid each month or year is a price too (it never counts in the one-time total), so it can go on its own
@@ -581,7 +641,7 @@ async function load(){
   snap();notes();draw();
   if(qs.get('ai')==='1'&&!READONLY&&wordsEmpty()&&!NEEDS_UPDATE){const w=$('aiWrite');if(w)aiWords(false,w);}
 }
-window.addEventListener('beforeunload',(e)=>{if(DIRTY&&!READONLY&&!NEEDS_UPDATE){save(false);e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',(e)=>{if((DIRTY||waiting())&&!READONLY&&!NEEDS_UPDATE){if(DIRTY)save(false);e.preventDefault();e.returnValue='';}});
 load();
 </script>
 </body>

@@ -98,6 +98,25 @@ test.describe('295: small editor faults', () => {
     expect(await top('#edPay')).toBeLessThan(await top('#edTax'));
   });
 
+  // builder item 996: on a phone "$1,200.50" was cut beside its kind, so Discount had been given a row of its own
+  test('…with an amount in it too: all of the amount shows, and what is said under each can be read', async ({ page }) => {
+    await open(page);
+    const top = (sel: string) => page.locator(sel).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const share = async () => expect(Math.abs((await top('#edDiscMode')) - (await top('#edTax')))).toBeLessThanOrEqual(2);
+    const type = async (sel: string, words: string) => { await page.locator(sel).fill(words); await page.locator(sel).press('Tab'); };
+    await page.locator('#edDiscMode').selectOption('fixed');
+    await type('#edDisc', '$1,200.50');
+    await expect(page.locator('#edDiscSay')).toHaveText('Takes $1,200.50 off.');
+    await share();
+    expect(await page.locator('#edDisc').evaluate((el) => el.scrollWidth - el.clientWidth), 'the amount is cut').toBeLessThanOrEqual(0);
+    await type('#edDisc', '60 to 80');
+    await type('#edTax', '8,25');
+    const why = page.locator('.ed-cell .dds-why');
+    await expect(why).toHaveText([/^Write one amount/, /^Write one percent/]);
+    await share();
+    for (const w of await why.all()) expect((await w.boundingBox())!.width, 'room for four words a line').toBeGreaterThan(130);
+  });
+
   test('a long Choose wraps inside its pill', async ({ page }) => {
     await open(page);
     await page.locator('#preview').evaluate((b) => (b as HTMLElement).click());

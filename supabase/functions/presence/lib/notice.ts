@@ -111,6 +111,12 @@ export async function clearNotice(clientId: string, kind: string, period?: strin
   await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {});
 }
 
+/** A publish that worked settles the lines of those that didn't, but not a waiting post's (`post-on:`, lib/post_settle.ts):
+ *  that post is still not on the site. Its line comes down when it is, or when its owner has other plans (builder item 701). */
+export async function clearPublishFailed(clientId: string): Promise<void> {
+  await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.publish_failed&status=eq.active&period=not.like.${encodeURIComponent('post-on:')}*`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {});
+}
+
 /** Clear every active notice of a kind whose `period` starts with `prefix`.
  *
  *  Needed once a dedupe key carries a rolling bucket: support-aging now re-nudges

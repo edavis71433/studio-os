@@ -24,6 +24,7 @@ import { splitLineItems, proposalTotals, callerToday, acceptedValueCents } from 
 import { linesWithPlan } from '../lib/proposal_page.ts';   // sales item 329: a page's plan
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand } from '../lib/email_brand.ts';
+import { signedOn } from '../lib/signed_time.ts';
 import { localClock, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
 import { flowLink, dealEvent, docLinkFor } from './sales.ts';
 import { estimateLink } from './estimates.ts';
@@ -200,7 +201,7 @@ export async function autoRemindOk(kind: DocKind, doc: { id: string; site_id: st
 export async function handleDocumentsList(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
   const read = (k: DocKind) => svc(`${TABLE[k]}?site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[k]}&order=created_at.desc&limit=${DOCS_MAX}`);
-  const [p, e, c] = await Promise.all([read('proposal'), read('estimate'), read('contract')]);
+  const [p, e, c, tz] = await Promise.all([read('proposal'), read('estimate'), read('contract'), studioZone(site.id).catch(() => '')]);   // tz: the day an agreement was signed is the studio's
   if (!p.ok || !c.ok) return json({ error: 'read_failed', message: 'Your documents couldn’t load just now.' }, 502, cors);
   // sales item 329: a page proposal's lines with the plan its starting package is paid by (a page saved before the fix kept none)
   const props = rows(p).map((x: any) => ({ ...x, line_items: linesWithPlan(x) })), ests = e.ok ? rows(e) : [], cons = rows(c);   // estimates: [] if that read fails, as the deal page does
@@ -241,7 +242,7 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
       plan: v ? v.plan : price ? price.plan : null, value_cents: v ? v.value_cents : price ? price.value_cents : null,
       state, replaced_by: state === 'replaced' ? (replaced || 'version') : null,
       sent_at: x.sent_at || null, opened_at: x.first_viewed_at || null, expires_at: x.expires_at || null,
-      decided_at: x.decided_at || x.signed_at || null, created_at: x.created_at,
+      decided_at: x.decided_at || x.signed_at || null, ...(x.signed_at ? { signed_on: signedOn(x.signed_at, tz) } : {}), created_at: x.created_at,
       reminded_at: x.reminded_at || null, remind_count: remindCount(x), next_remind_at: (state === 'out' || state === 'opened') ? nextRemindAt(x) : null,
       can_remind: canRemind(kind, x, now, d?.stage, replaced),
       view_url: null as string | null,   // sales item 241: filled below
