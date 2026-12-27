@@ -268,7 +268,7 @@ function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
     return { ...s, state: 'todo', key: `${s.step}:overdue:${str(late.id)}`, title: `${invoiceName(late)} is overdue.`,
       words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders, f.in_trash, held)].filter(Boolean).join(' '),
       // nobody to remind, or nothing to remind them of until the studio has answered: the invoice's own row has both
-      button: held === 'nobody' || held === 'claim' ? { label: 'See the invoice', act: 'see_invoice', id } : { label: 'Remind them', act: 'remind_invoice', id }, after: ['They pay: you get told.'] };
+      button: held === 'nobody' || held === 'claim' ? { label: 'See the invoice', act: 'see_invoice', id } : { label: 'Remind now', act: 'remind_invoice', id }, after: ['They pay: you get told.'] };
   }
   const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since);
   if (unsent) {
