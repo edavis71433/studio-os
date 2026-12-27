@@ -1418,7 +1418,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
     const [props, cons, invs] = await Promise.all([
       byDeal('presence_proposals', 'id,deal_id,status,line_items,expires_at,first_viewed_at,decided_at,page,created_at,deleted_at'),
       byDeal('presence_contracts', 'id,deal_id,status,created_at,deleted_at'),
-      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at,title,created_by'),   // sales item 400: the last two tell a plan's later payment
+      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at,title,created_by,send_on_due'),   // sales item 400: the last three tell a plan's later payment, and one that goes by itself
     ]);
     // a signed agreement's words say whether it asks for a deposit (the rule's deposit:missing): read for the signed ones only
     const signedIds = [...cons.values()].flat().filter((k) => k.status === 'signed').map((k) => String(k.id)).filter((x) => UUID_RE.test(x));
