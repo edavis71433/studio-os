@@ -83,6 +83,13 @@ const paste = (box: Locator, text: string) => box.evaluate((n: HTMLInputElement,
   const d = new DataTransfer(); d.setData('text/plain', t);
   if (n.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, t);
 }, text);
+/** Holds presence-tools.js, the part with this section's options, until go(); `refuse` answers it with a failure until it is turned off. */
+async function holdOptions(page: Page, refuse = false) {
+  let go = () => {};
+  const until = new Promise<void>((r) => { go = r; }), state = { refuse, asked: 0 };
+  await page.route(/\/presence-tools\.js(\?|$)/, async (r) => { state.asked++; if (state.refuse) return r.abort('failed'); await until; return r.fallback(); });
+  return { state, go: () => go() };
+}
 const undo = (page: Page) => page.locator('#btnUndo, #btnUndoTop').filter({ visible: true }).first().click();
 async function noFaults(page: Page, within = '#settingsPanel') {   // nothing axe calls serious there
   await animationsDone(page);
@@ -183,10 +190,46 @@ test.describe('an Outside tool section takes a pasted link', { tag: '@touch' }, 
     await edit(page, 0);
     await expect(link(page)).toHaveAttribute('readonly', '');
     await expect(card(page).getByLabel('Or a tool your studio added')).toBeDisabled();
+    await expect(card(page).getByRole('button', { name: 'Tall' })).toBeDisabled();
     await paste(link(page), OT);
     await expect(link(page)).toHaveValue(CAL);
     await settled(page);
     expect(kept.sent).toEqual([]);
+  });
+
+  // its options are a part of their own: few sites have such a section, so Edit mode doesn't carry them
+  test('its options come in as it is opened, and the words typed in the heading meanwhile stay', async ({ page }) => {
+    const part = await holdOptions(page), heading = card(page).getByLabel('Heading', { exact: true });
+    const kept = await open(page, [{ type: 'richtext', title: 'Hello', body: 'Good to see you.' }, { type: 'tool', title: '', name: '', url: '' }, { type: 'tool', title: 'A table', name: '', url: OT }]);
+    try {
+      await edit(page, 0);
+      expect(part.state.asked, 'another section doesn’t ask for them').toBe(0);
+      await page.evaluate(() => (window as any).eeEditBlock(1));
+      await expect(heading).toBeFocused();
+      await expect.poll(() => part.state.asked).toBe(1);
+      await expect(link(page)).toHaveCount(0);
+      await page.keyboard.type('Book with us');
+    } finally { part.go(); }
+    await expect(link(page)).toBeVisible();
+    await expect(heading).toHaveValue('Book with us');
+    await expect(heading).toBeFocused();
+    await paste(link(page), CAL_CODE);
+    await expect.poll(() => kept.blocks[1]).toEqual({ type: 'tool', title: 'Book with us', name: '', url: CAL });
+    await edit(page, 2);   // the next one has them at once
+    await expect(link(page)).toHaveValue(OT);
+    expect(part.state.asked).toBe(1);
+  });
+
+  test('options that don’t load say so, and opening the section again brings them', async ({ page }) => {
+    const part = await holdOptions(page, true);
+    await open(page, [{ type: 'tool', title: 'Book', name: 'Calendly', url: CAL }]);
+    await page.evaluate(() => (window as any).eeEditBlock(0));
+    await expect(page.locator('.dds-toast, [role="status"], [role="alert"]').filter({ hasText: 'didn’t load' }).first()).toBeVisible();
+    await expect(card(page).getByLabel('Heading', { exact: true })).toHaveValue('Book');
+    await expect(link(page)).toHaveCount(0);
+    part.state.refuse = false; part.go();
+    await page.evaluate(() => { const w = window as any; w.closeSettingsPanel(); w.eeEditBlock(0); });
+    await expect(link(page)).toHaveValue(CAL);
   });
 });
 

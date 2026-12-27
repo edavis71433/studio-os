@@ -2,7 +2,7 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/pasted_link_290_test.mjs
 // The section panel says at once what a pasted link does (it plays on the page, it opens in a new
 // tab, it can't go there and why), before anything is saved. The editor can't load the server's
-// TypeScript, so presence-edit.js reads a paste with a copy of lib/outside_tools.ts. This gives both
+// TypeScript, so presence-edit.js (and presence-tools.js, for the three tools) reads a paste with a copy of lib/outside_tools.ts. This gives both
 // the same links and codes, one of every kind, and fails when they answer differently (A, B); then it
 // holds what the panel says to the person (C, D). Every business, name and address is made up; the
 // two videos are free ones made for trying players out.
@@ -12,7 +12,9 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 
 const T = await import('../../supabase/functions/presence/lib/outside_tools.ts');
 const SB = await import('../../supabase/functions/presence/lib/site_blocks.ts');
-const E = liftFrom('presence-edit.js', ['PASTED_CODE', 'pastedLink', 'webLink', 'linkKept', 'videoKey', 'NO_LINK_IN_CODE', 'videoNo', 'TOOL_WORDS', 'toolLink', 'linkSite', 'toolPasted', 'toolYes', 'toolNo']);
+const edit = liftFrom('presence-edit.js', ['PASTED_CODE', 'pastedLink', 'webLink', 'linkKept', 'videoKey', 'NO_LINK_IN_CODE', 'videoNo']);
+// the tools' own half is a part that loads as such a section is opened, and reads a paste with Edit mode's
+const E = { ...edit, ...liftFrom('presence-tools.js', ['TOOL_WORDS', 'toolLink', 'linkSite', 'toolPasted', 'toolYes', 'toolNo'], { scope: edit }) };
 
 const BUNNY = 'aqz-KE-bpKQ', YT = `https://www.youtube.com/watch?v=${BUNNY}`, VIMEO = 'https://vimeo.com/76979871';
 const PB = '!1m18!1m12!1m3!1d3300!2d-118.3089!3d34.1808!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x0!2sOlive!5e0!3m2!1sen!2sus!4v1';

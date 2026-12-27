@@ -7,6 +7,8 @@
 //   presence-import.js: the box that brings in an old website, the first time it's opened (item 878).
 //   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
 //     it as that card opens and reaches it only through window.ddsPageBoxes.
+//   presence-tools.js: an Outside tool section's options (items 554 and 290), for presence-edit.js, which loads it as the
+//     first of those sections is opened.
 // The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
@@ -14,7 +16,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";

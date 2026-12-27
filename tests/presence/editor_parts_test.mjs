@@ -9,7 +9,8 @@
 //     door answers a promise and any other stand-in answers nothing), except where SAFE says why;
 //   • presence-edit.js marks itself in only with its last statement, after all of it has run;
 //   • presence-pages.js (builder item 979: what the Pages card's lower rows open) puts one name in that scope,
-//     window.ddsPageBoxes, which presence-edit.js reaches it through, and every name it takes from the other two is there.
+//     window.ddsPageBoxes, which presence-edit.js reaches it through, and every name it takes from the other two is there;
+//   • presence-tools.js (builder items 554 and 290: an Outside tool section's options) the same, window.ddsToolOptions.
 // Then it runs the core's own loader and stand-ins against a pretend page: before the part is in,
 // a door loads it and then answers with the part's own function, any other stand-in does nothing;
 // once it's in, every stand-in hands its call straight to the part's own; a failed load can be
@@ -272,6 +273,29 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   ok('a row pressed twice while the part loads opens its box once', JSON.stringify(run(true, 'a', 'a').open) === '["a"]' && run(true, 'a').part === 'pages', JSON.stringify(run(true, 'a', 'a')));
   ok('…two rows pressed: the last one opens', JSON.stringify(run(true, 'a', 'b').open) === '["b"]' && JSON.stringify(run(true, 'a', 'b', 'a').open) === '["a"]', JSON.stringify(run(true, 'a', 'b').open));
   ok('…the card put away meanwhile: nothing opens', run(false, 'a').open.length === 0);
+}
+
+// ═══ presence-tools.js, which presence-edit.js loads as the first Outside tool section is opened (builder items 554 and 290) ═══
+{
+  const T = parse(Deno.readTextFileSync(new URL('presence-tools.js', ROOT)));
+  const said = [], given = [], loose = new Set(), inside = new Set();
+  walk.simple(T, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'tools' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && !x.left.computed && x.left.property.name !== '__ddsParts') given.push(x.left.property.name);
+  } });
+  const end = T.body[T.body.length - 1];
+  ok('the tool options’ part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…declares nothing in the scope the parts share, and hands out one name', declared(T).all.size === 0 && T.body.length === 2 && given.join() === 'ddsToolOptions', [...declared(T).all, ...given].join(', '));
+  const BROWSER = new Set(['window', 'undefined', 'Array', 'Boolean', 'String', 'URL', 'encodeURIComponent']);
+  const names = (node, out, skip = () => false) => { const see = (n, _s, anc) => { if (!skip(n.name) && !shadowed(anc, n.name)) out.add(n.name); }; walk.ancestor(node, { Identifier: see, VariablePattern: see }); };
+  names(T, loose, (n) => BROWSER.has(n) || dc.all.has(n) || de.all.has(n));
+  ok('…every name it takes is the core’s, Edit mode’s or the browser’s', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  for (const st of T.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
+  ok('…and Edit mode holds none of its lines still', inside.size > 5 && ![...inside].some((n) => dc.all.has(n) || de.all.has(n)), [...inside].filter((n) => dc.all.has(n) || de.all.has(n)).join(', '));
+  // who asks for it: the card of sections alone, never as Edit mode opens
+  const asks = []; for (const [ast, src] of [[C, core], [E, edit]]) for (const st of ast.body) if (/ddsToolOptions|dds(?:Part|With|PartIn)\("tools"/.test(src.slice(st.start, st.end))) asks.push(st.id ? st.id.name : st.type);
+  ok('…the card of a page’s sections is all that asks for it', asks.join() === 'renderBlocksCard', asks.join());
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
