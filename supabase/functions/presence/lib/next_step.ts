@@ -99,7 +99,7 @@ export interface NextFacts {
   /** the studio's "reminders for unpaid invoices" switch; null or absent when not known */
   invoice_reminders?: boolean | null;
   /** their customer is in the Trash, where no reminder goes (lib/reminders_go.ts); null when that couldn't be read */
-  in_trash?: boolean | null;
+  in_trash?: InTrash;
   /** what else keeps an open invoice's reminders back, by its id (lib/reminders_go.ts heldReminders); absent: nothing known of */
   reminders_held?: Record<string, RemindersHeld | null>;
   /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
@@ -224,21 +224,23 @@ const AFTER_BOX = 'Start building asks what to make: their project, their websit
 /** What keeps an invoice's reminders back beside the switch and the Trash: no address on its deal, the last one gone, or
  *  their word that they paid. */
 export type RemindersHeld = '' | 'nobody' | 'done' | 'claim';
+/** Is the customer in the Trash, or 'deleted' by the studio and gone from there too (lib/reminders_go.ts)? Null when not read. */
+export type InTrash = boolean | 'deleted' | null;
 const GOES = 'Reminders go to them on their own.';
 /** The words about the reminders of an unpaid invoice, one sentence wherever the studio reads of them: true to its switch
  *  and to the Trash, since nothing scheduled is emailed to a customer in it (builder item 750), and promised only while
  *  one is still to come. Nothing is said when what it hangs on couldn't be read. */
-export function remindWords(on: boolean | null | undefined, inTrash: boolean | null = false, held: RemindersHeld | null = ''): string {
+export function remindWords(on: boolean | null | undefined, inTrash: InTrash = false, held: RemindersHeld | null = ''): string {
   if (held === 'nobody') return 'There’s no email address on the deal, so no reminder can go.';
   if (on === false) return 'Reminders are off, so nothing goes to them unless you press Remind now.';
   if (on !== true) return '';
-  if (inTrash) return 'Their website is in the Trash, so nothing goes to them unless you press Remind now.';
+  if (inTrash) return `${inTrash === 'deleted' ? 'You deleted this customer' : 'Their website is in the Trash'}, so nothing goes to them unless you press Remind now.`;
   if (inTrash === null || held === null) return '';
   return held === 'done' ? 'No more reminders are planned, so nothing goes to them unless you press Remind now.'
     : held === 'claim' ? 'They say they paid, so no reminder goes until you press Confirm or Not received.' : GOES;
 }
 /** The same for all the invoices a customer still owes, on their leaving list. */
-export function remindWordsAll(on: boolean | null | undefined, inTrash: boolean | null | undefined, held: Array<RemindersHeld | null>): string {
+export function remindWordsAll(on: boolean | null | undefined, inTrash: InTrash | undefined, held: Array<RemindersHeld | null>): string {
   const each = held.map((h) => remindWords(on, inTrash, h)), n = each.filter((w) => w === GOES).length;
   if (new Set(each).size < 2) return each[0] || '';
   return each.includes('') ? '' : n ? `Reminders go to them on their own for ${n} of these.` : 'Nothing goes to them about these unless you press Remind now.';

@@ -205,6 +205,65 @@ for (const job of JOBS) {
   ok('…and one made into the customer in the Trash stays quiet, whoever its person is with', !out.mails.length, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
 }
 
+// ═══ the Trash empties itself after 90 days: one the studio deleted stays quiet ═══
+// Deleted with their website, a customer got everything that had waited at once on day 91: reminders, late fees and
+// bills whose dates had passed, though nobody had asked for any of it. The whole story: the studio's own press on
+// Delete, the two rounds that clear up, and then each job of the studio's paperwork and money.
+{
+  const { clock, front, owner, req, site } = await import('./elsewhere_world.mjs');
+  const { handleCustomerDelete, handleCustomerRestore } = await import(`${P}/routes/customers.ts`);
+  const { runCustomerTrashSweep } = await import(`${P}/ops/customer_trash.ts`);
+  const { runSiteTrashPurge } = await import(`${P}/ops/site_trash.ts`);
+  const WORK = JOBS.filter((j) => ['invoice reminders', 'a late fee and its email', 'a payment plan’s next part', 'an agreement not signed yet', 'an estimate about to run out'].includes(j.name));
+  const STORIES = [
+    { name: 'deleted with their website' },
+    { name: 'deleted with their website, and nobody had ever invited them', bare: true },
+    { name: 'deleted when their website was in the Trash already', already: true, site: 'keep' },
+    // these four are no different from before
+    { name: 'deleted, their website kept on Sites', site: 'keep', hears: true },
+    { name: 'deleted, and never had a website here', none: true, hears: true },
+    { name: 'deleted, and restored within the 30 days', restored: true, hears: true },
+    { name: 'deleted, and added again after the Trash was emptied', again: true, hears: true },
+  ];
+  /** One customer in use, and one the studio deleted 92 days ago: what is due for each today, after the clearing up. */
+  const story = async (k, job) => {
+    world('2026-09-04T18:00:00Z');
+    for (const t of ['presence_deleted_customers', 'presence_account_deletions', 'presence_estimates', 'presence_contracts', 'presence_invoices', 'presence_deal_events']) T()[t] ||= [];
+    const used = client({ name: 'In Use Bakery' }), gone = client({ name: 'Deleted Bakery', domain: 'deleted.example', trashed: !!k.already, ...(k.bare ? { email: null } : {}) });
+    gone.email ||= 'dana@deleted.example';
+    if (k.already) T().presence_agency_clients.find((x) => x.site_id === gone.ws).trashed_at = '2026-09-03T18:00:00+00:00';
+    if (k.none) for (const [t, key] of [['presence_sites', 'id'], ['presence_agency_clients', 'site_id'], ['presence_identity', 'site_id']]) T()[t] = T()[t].filter((x) => x[key] !== gone.ws);
+    for (const c of [used, gone]) { job.due(c); T().presence_contacts.find((p) => p.email === c.email).client_id = c.cid; }
+    const press = await front(() => handleCustomerDelete(req('POST', `/sales/customers/${gone.cid}/delete`, k.none ? {} : { site: k.site || 'trash' }), site, owner, gone.cid, {}));
+    if (k.restored) { clock('2026-09-20T18:00:00Z'); await front(() => handleCustomerRestore(site, owner, gone.cid, {})); }
+    clock('2026-10-10T18:00:00Z'); await quiet(() => runCustomerTrashSweep());
+    clock(NOW); await quiet(() => runSiteTrashPurge()); await settled();
+    if (k.again) T().presence_service_links.push({ id: uid(), agency_site_id: STUDIO, customer_client_id: gone.cid, customer_site_id: null, project_id: uid(), status: 'active', created_at: NOW });
+    out.mails.length = 0;   // the owner's word that the studio let go of their website
+    const kept = k.site === 'keep' && !k.already || k.restored, listed = T().presence_agency_clients.some((x) => x.site_id === gone.ws);
+    return { used, gone, whole: press.body?.data?.deleted === true && listed === !!kept, press };
+  };
+  const hears = (c) => out.mails.some((m) => m.to.includes(c.email));
+  for (const k of STORIES) for (const job of WORK) {
+    const { used, gone, whole, press } = await story(k, job);
+    await quiet(job.run); await settled(() => hears(used) && (!k.hears || hears(gone)));
+    ok(`${k.name}: ${job.name}: ${k.hears ? 'they hear as before' : 'nothing goes to them and nothing is marked'}, and one in use hears`,
+      whole && hears(used) && hears(gone) === !!k.hears && (!!k.hears || !job.marked?.(gone)), JSON.stringify({ whole, press, mails: out.mails.map((m) => [m.to, m.subject]) }));
+  }
+  // who was deleted can't be read: as when the Trash can't
+  const { used, gone } = await story(STORIES[0], WORK[0]);
+  out.refuse.push({ has: 'presence_deleted_customers?', times: 1 });
+  await quiet(WORK[0].run); await settled();
+  ok('who was deleted can’t be read: nobody is written to', !out.mails.length, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+  await quiet(WORK[0].run); await settled(() => hears(used));
+  ok('…and the next round writes to the one in use only', hears(used) && !hears(gone), JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+  // the studio's line about a part of a payment plan that waits
+  const part = WORK.find((j) => j.name === 'a payment plan’s next part'), late = await story(STORIES[0], part);
+  await quiet(part.run); await settled(() => hears(late.used));
+  const line = T().presence_plan_notices.find((n) => n.client_id === STUDIO_CLIENT && n.period.includes(late.gone.inv.id));
+  ok('a payment plan’s part that waits says so to the studio: they deleted them, and Send is on the deal', !!line && /you deleted them/i.test(line.body) && /press Send on it on the deal/.test(line.body), JSON.stringify(line));
+}
+
 // ═══ what the app says of an invoice's reminders is what the reminder job does ═══
 // The deal's card, the leaving list and the answer to Not received each say whether reminders go. Each case is
 // read in all three places, then the job runs, and the words must match what went.
@@ -214,7 +273,8 @@ for (const job of JOBS) {
   const { handleCustomerEnding } = await import(`${P}/routes/customer_ending.ts`);
   const { handleInvoiceNotPaid } = await import(`${P}/routes/invoice_changes.ts`);
   const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so nothing goes to them unless you press Remind now/,
-    LAST = /No more reminders are planned, so nothing goes to them unless you press Remind now\./, PAID = /They say they paid, so no reminder goes until you press Confirm or Not received\./, NOBODY = /There’s no email address on the deal, so no reminder can go\./;
+    LAST = /No more reminders are planned, so nothing goes to them unless you press Remind now\./, PAID = /They say they paid, so no reminder goes until you press Confirm or Not received\./, NOBODY = /There’s no email address on the deal, so no reminder can go\./,
+    DELETED = /You deleted this customer, so nothing goes to them unless you press Remind now\./;
   /** the reminders that went already: the leg, and how many days ago */
   const went = (...legs) => legs.map(([leg, days]) => ({ leg, days }));
   const CASES = [
@@ -223,6 +283,11 @@ for (const job of JOBS) {
     { name: 'a customer in the Trash, on a new job not made into anyone yet', trashed: true, open: true, says: TRASH },
     { name: 'a customer in use, on a job made into them, whose person is with one in the Trash', person: true, says: GOES, goes: true },
     { name: 'a customer with two websites, one of them in the Trash', trashed: true, two: true, says: GOES, goes: true },
+    { name: 'a customer the studio deleted, their website let go from the Trash', deleted: true, says: DELETED },
+    { name: '…deleted, their website still in the Trash', trashed: true, deleted: true, says: TRASH },
+    { name: '…deleted, on a new job not made into anyone yet', deleted: true, open: true, says: DELETED },
+    { name: 'a customer the studio deleted, their website kept on Sites', deleted: true, kept: true, says: GOES, goes: true },
+    { name: 'who was deleted can’t be read', unread: 'presence_deleted_customers?', says: null },
     { name: 'reminders switched off', off: true, says: OFF },
     { name: 'the Trash can’t be read', unread: 'status=eq.trashed', says: null },
     // builder item 750 again: said of every overdue invoice for good, though the last one goes two days after the due day
@@ -251,6 +316,11 @@ for (const job of JOBS) {
     for (const t of ['presence_customer_endings', 'presence_recurring_invoices', 'presence_change_events', 'presence_money_returns', 'presence_estimates', 'presence_proposals', 'presence_contracts', 'presence_deal_tasks', 'presence_deal_events']) T()[t] ||= [];
     const c = client({ name: 'Harbor Bakery', domain: 'harbor-bakery.example', trashed: !!k.trashed });
     if (k.two) { const other = '00000009-9000-4000-8000-000000000000'; T().presence_sites.push({ ...c.site(), id: other }); T().presence_agency_clients.push({ ...T().presence_agency_clients[0], site_id: other, status: 'active', trashed_at: null }); }
+    if (k.deleted) {
+      T().presence_service_links.find((l) => l.customer_client_id === c.cid).status = 'ended';
+      add('presence_deleted_customers', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, name: c.name, email: c.email, site_id: c.ws, site_to_trash: !k.kept, ended_links: [], deleted_projects: [], deleted_contacts: [], deleted_by: 'owner@studio.test', deleted_at: ago(92), restored_at: null, closed_at: ago(62) });
+      if (!k.kept && !k.trashed) T().presence_agency_clients = T().presence_agency_clients.filter((x) => x.site_id !== c.ws);
+    }
     // a job made into them, looked after each month; or a new one with an invoice and no paperwork yet
     const d = k.open ? deal(c, { stage: k.deposit ? 'contract' : 'qualified', converted_client_id: null }) : deal(c, { retainer: { status: 'active', interval: 'month', amount_cents: 15000 } });
     const their = T().presence_contacts.find((p) => p.id === d.contact_id);
@@ -272,9 +342,10 @@ for (const job of JOBS) {
     ok(`${k.name}: ${k.goes ? 'the reminder goes' : 'no reminder goes'}`, out.mails.some((m) => m.to.includes(c.email)) === !!k.goes, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
     for (const [where, words] of Object.entries(said)) {
       if (where === 'list' && k.open && k.email === '') continue;   // a job not made into anyone yet is theirs by that address, so without one it isn't on their list
+      if (where === 'list' && k.deleted) continue;   // nobody deleted has a leaving list
       const whole = { card: /\$500 (was due|is waiting to be paid)|^It’s for \$500,/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
       const want = where === 'not_received' && k.back ? k.not_received : k.says;
-      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, OFF, LAST, PAID, NOBODY].every((w) => w.test(words) === (w === want)), JSON.stringify(said));
+      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, DELETED, OFF, LAST, PAID, NOBODY].every((w) => w.test(words) === (w === want)), JSON.stringify(said));
     }
     // nobody to remind, or their word waits for an answer: the card opens the invoice, and never offers to remind them
     const late = !k.open || (k.due ?? -2) < 0, press = card.body?.data?.next_job?.button;
@@ -301,7 +372,7 @@ for (const job of JOBS) {
     ok(`the leaving list, ${k.name}: ${k.goes} reminder goes, and it says so`, out.mails.length === k.goes && k.says.test(words), JSON.stringify([words, out.mails.map((m) => m.subject)]));
   }
   // what is said when several hold at once
-  const { remindWords } = await import(`${P}/lib/next_step.ts`), any = [true, false, null];
+  const { remindWords } = await import(`${P}/lib/next_step.ts`), any = [true, 'deleted', false, null];
   ok('no address comes first, whatever the switch and the Trash say', any.every((on) => any.every((away) => NOBODY.test(remindWords(on, away, 'nobody')))));
   ok('then the switch, then the Trash, also when the rest couldn’t be read', ['', 'done', 'claim', null].every((held) => any.every((away) => OFF.test(remindWords(false, away, held))) && TRASH.test(remindWords(true, true, held))));
   ok('nothing is said when the switch, the Trash or the reminders that went couldn’t be read', [remindWords(null), remindWords(true, null), remindWords(true, false, null)].every((w) => w === ''));
@@ -315,7 +386,7 @@ for (const job of JOBS) {
   job.due(c);
   await quiet(job.run); await settled();
   const line = T().presence_plan_notices.find((n) => n.client_id === STUDIO_CLIENT);
-  ok('a payment plan’s part that waits says it is because they’re in the Trash, and what makes it go', !!line && /in the Trash/.test(line.body) && /restore/.test(line.body), JSON.stringify(line));
+  ok('a payment plan’s part that waits says it is because they’re in the Trash, and what makes it go', !!line && /in the Trash/.test(line.body) && /once they’re back/.test(line.body), JSON.stringify(line));
 }
 
 // ═══ one client, two websites ═══

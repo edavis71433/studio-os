@@ -4,26 +4,27 @@
 // because only pages ask: the 15-minute job loads the Trash's rules every time and has no use for these
 // (cold_start_size_505_test). The words for what it finds are lib/next_step.ts remindWords.
 import { mustRows, readAll, svc } from './db.ts';
-import { ids, rowsOf } from './trash_quiet.ts';
-import type { RemindersHeld } from './next_step.ts';
+import { deletedForGood, ids, rowsOf } from './trash_quiet.ts';
+import type { InTrash, RemindersHeld } from './next_step.ts';
 
 /** Are the reminders for unpaid invoices switched on here? Null when it couldn't be read. */
 export async function remindersOn(studioSiteId: string): Promise<boolean | null> {
   const r = await svc(`presence_settings?site_id=eq.${studioSiteId}&select=invoice_reminders&limit=1`).catch(() => null);
   return r && r.ok && Array.isArray(r.json) ? r.json[0]?.invoice_reminders === true : null;
 }
-/** Is this customer in the Trash, by the same rule (every website of theirs is)? For what the studio reads about their
- *  reminders, which must be what the jobs do. Null when it couldn't be read: then nothing is promised either way. */
-export async function customerInTrash(clientId: string): Promise<boolean | null> {
+/** Is this customer in the Trash, by the same rule (every website of theirs is), or 'deleted' by the studio and gone from
+ *  there too? For what the studio reads about their reminders, which must be what the jobs do. Null when it couldn't be
+ *  read: then nothing is promised either way. */
+export async function customerInTrash(clientId: string): Promise<InTrash> {
   try {
-    const sites = ids((await rowsOf('presence_sites', 'client_id', ids([clientId]), 'id')).map((r) => r.id));
-    if (!sites.length) return false;
-    const gone = new Set((await readAll(`presence_agency_clients?site_id=in.(${sites.join(',')})&status=eq.trashed&select=site_id`, { order: 'site_id.asc', tiebreak: null })).rows.map((r) => String(r.site_id)));
-    return sites.every((x) => gone.has(x));
+    const id = ids([clientId]), sites = ids((await rowsOf('presence_sites', 'client_id', id, 'id')).map((r) => r.id));
+    const gone = new Set((await rowsOf('presence_agency_clients', 'site_id', sites, 'site_id&status=eq.trashed', 'site_id')).map((r) => String(r.site_id)));
+    if (sites.length && sites.every((x) => gone.has(x))) return true;
+    return id.length && (await deletedForGood(`&client_id=eq.${id[0]}`)).length ? 'deleted' : false;
   } catch { return null; }
 }
 /** The same for a deal: the customer it was made into, or, not made into anyone yet, the one its person is with. */
-export async function dealInTrash(deal: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined): Promise<boolean | null> {
+export async function dealInTrash(deal: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined): Promise<InTrash> {
   try {
     const client = deal?.converted_client_id || (await rowsOf('presence_contacts', 'id', ids([deal?.contact_id]), 'id,client_id'))[0]?.client_id;
     return client ? await customerInTrash(String(client)) : false;

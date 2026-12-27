@@ -2064,7 +2064,7 @@ export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'emai
 export function planPartStuckCopy(title: string, why: PlanPartStuck, who = ''): { headline: string; body: string } {
   const name = (title || '').trim() || 'A payment plan part';
   if (why === 'email_failed') return { headline: `${name} didn’t reach ${who || 'the client'}`, body: `It was set to go by itself and its pay link is made, but the email didn’t go out. Press Resend on it on the deal.` };
-  if (why === 'in_trash') return { headline: `${name} didn’t go by itself`, body: 'They’re in the Trash, so nothing we schedule is emailed to them. It goes by itself once you restore them, or press Send on it on the deal.' };   // builder item 750
+  if (why === 'in_trash') return { headline: `${name} didn’t go by itself`, body: 'They’re in the Trash or you deleted them, so nothing we schedule is emailed to them. It goes by itself once they’re back, or press Send on it on the deal.' };   // builder item 750
   const reason = why === 'no_email' ? 'there’s no email on the deal’s contact' : why === 'no_stripe' ? 'Stripe isn’t connected' : 'invoices can only be paid into the studio’s own Stripe from its own workspace';
   return { headline: `${name} couldn’t go by itself`, body: `It was set to go by itself a few days before its date, but ${reason}. It goes by itself once that’s fixed, or press Send on it on the deal.` };
 }

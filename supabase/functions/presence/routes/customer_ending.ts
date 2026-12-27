@@ -41,7 +41,7 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { studioZone } from '../lib/studio_clock.ts';
 import { dayWords } from '../lib/day_in.ts';   // builder item 735
-import { remindWordsAll, type RemindersHeld } from '../lib/next_step.ts';
+import { remindWordsAll, type InTrash, type RemindersHeld } from '../lib/next_step.ts';
 import { customerInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 
 export const ENDING_STEPS = ['invoice', 'retainer', 'recurring', 'report', 'pack', 'site', 'portal'] as const;
@@ -82,7 +82,7 @@ export interface EndingFacts {
   on_list: { status: string; leaving_until: string | null } | null;
   /** the studio's switch for invoice reminders, and whether they are in the Trash, where none goes: null when not read */
   invoice_reminders?: boolean | null;
-  in_trash?: boolean | null;
+  in_trash?: InTrash;
   /** what else keeps an open invoice's reminders back, by its id (lib/reminders_go.ts heldReminders) */
   reminders_held?: Record<string, RemindersHeld | null>;
   report_on: boolean | null;
