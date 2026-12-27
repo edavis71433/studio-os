@@ -51,30 +51,22 @@ export function pickLiveUrl(site: HeartbeatSite): string | null {
 export interface ProbeResult { ok: boolean; https: boolean; status: number; error: string }
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** HEAD (cheap) then GET fallback. "ok" = the site answered 2xx/3xx — reachable
- *  from a visitor's point of view — or 401, a site asking for its visitor password
- *  (list item 175), which is up and answering. A thrown fetch (timeout, connection
- *  refused, TLS/cert failure) IS an outage → ok:false, error captured, NEVER re-thrown. */
+/** HEAD (cheap), then a GET when that isn't a yes: some hosts refuse HEAD with 405 or 501, as if the
+ *  page weren't there or weren't allowed (404, 403), or not at all, and show the page to anybody. Only a GET
+ *  that fails too is an outage. "ok" = the site answered 2xx/3xx — reachable from a visitor's point of
+ *  view — or 401, a site asking for its visitor password (list item 175), which is up and answering.
+ *  A thrown fetch (timeout, connection refused, TLS/cert failure) → ok:false, error captured, NEVER re-thrown. */
 export async function probeSite(url: string, fetchImpl: FetchLike = fetch): Promise<ProbeResult> {
   const reachable = (r: Response): ProbeResult => ({ ok: (r.status >= 200 && r.status < 400) || r.status === 401, https: r.url.startsWith('https://'), status: r.status, error: '' });
-  try {
-    const h = await fetchImpl(url, { method: 'HEAD', redirect: 'follow', signal: timed(10_000) });
-    // Some hosts reject HEAD (405/501) — fall back to a GET before believing it's down.
-    if (h.status === 405 || h.status === 501) {
-      const g = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: timed(10_000) });
-      return reachable(g);
-    }
-    return reachable(h);
-  } catch (e1) {
-    // HEAD threw — some environments block HEAD entirely. Try GET once before
-    // declaring an outage; only if THAT also fails is the site really unreachable.
-    try {
-      const g = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: timed(10_000) });
-      return reachable(g);
-    } catch (e2) {
-      return { ok: false, https: url.startsWith('https://'), status: 0, error: String((e2 as Error)?.message || (e1 as Error)?.message || 'unreachable').slice(0, 120) };
-    }
-  }
+  const ask = async (method: string) => {
+    const r = await fetchImpl(url, { method, redirect: 'follow', signal: timed(10_000) });
+    try { await r.body?.cancel(); } catch { /* only its answer counts, never the page */ }
+    return reachable(r);
+  };
+  let why: unknown = null;
+  try { const h = await ask('HEAD'); if (h.ok) return h; } catch (e) { why = e; }
+  try { return await ask('GET'); }
+  catch (e) { return { ok: false, https: url.startsWith('https://'), status: 0, error: String((e as Error)?.message || (why as Error)?.message || 'unreachable').slice(0, 120) }; }
 }
 
 // ── Confirmed-down state machine (PURE — the tested heart of the feature) ─────

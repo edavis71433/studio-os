@@ -32,7 +32,7 @@ const moved = (to) => () => new Response(null, { status: 301, headers: { Locatio
 const reachedPrivate = () => asked.some((a) => /\/\/(127\.|10\.|169\.254\.|192\.168\.|\[::1\]|localhost)/.test(a.url));
 const fresh = () => { asked.length = 0; answers = {}; };
 
-const { guardedFetch } = await import('../../supabase/functions/_shared/tools/url_guard.ts');
+const { guardedFetch, assertPublicHttpUrl } = await import('../../supabase/functions/_shared/tools/url_guard.ts');
 const { linkOk } = await import('../../supabase/functions/presence/routes/search.ts');
 const { quickSiteLook } = await import('../../supabase/functions/presence/routes/prospects.ts');
 const { collectOptimization } = await import('../../supabase/functions/presence/optimization/collect.ts');
@@ -69,6 +69,23 @@ const { handlePushSubscribe } = await import('../../supabase/functions/presence/
   answers['http://203.0.113.5/'] = moved('http://10.0.0.1/');
   const first = await guardedFetch('http://203.0.113.5/', {}, { follow: false });
   ok('follow: false hands back the redirect itself, and goes no further', first.status === 301 && asked.length === 1);
+  // some servers send their Location line twice, which arrives as one, "address, address": a browser goes to that address
+  const twice = (to) => () => new Response(null, { status: 302, headers: [['Location', to], ['Location', to]] });
+  for (const [how, to] of [['a whole address', 'http://203.0.113.6/next'], ['one on the same site', '/next']]) {
+    fresh();
+    answers['http://203.0.113.5/'] = twice(to);
+    answers['http://203.0.113.5/next'] = answers['http://203.0.113.6/next'] = () => new Response('fine', { status: 200 });
+    const got = await guardedFetch('http://203.0.113.5/').catch((e) => ({ status: e.message }));
+    ok(`a redirect sent twice, ${how}: it goes there`, got.status === 200 && asked.at(-1).url === new URL(to, 'http://203.0.113.5/').href, JSON.stringify(asked));
+  }
+  fresh();
+  answers['http://203.0.113.5/'] = moved('http://203.0.113.6/shop,sale');
+  await guardedFetch('http://203.0.113.5/');
+  ok('…and an address with a comma in it is one address', asked.at(-1).url === 'http://203.0.113.6/shop,sale', JSON.stringify(asked));
+  // a name with two addresses, one of them not public: refused like the rest, with a word of its own
+  const why = (...ips) => assertPublicHttpUrl('https://two.example/', async (_n, type) => (type === 'A' ? ips.filter((i) => !i.includes(':')) : ips.filter((i) => i.includes(':')))).then(() => 'fine', (e) => e.message);
+  ok('a name with a public address and one that isn’t: refused, and told apart from a name with no public one', await why('203.0.113.5', '::1') === 'blocked_partly' && await why('203.0.113.5', '10.0.0.5') === 'blocked_partly'
+    && await why('10.0.0.5', '::1') === 'blocked_resolved' && await why('203.0.113.5', '2001:db9::5') === 'fine', JSON.stringify([await why('203.0.113.5', '::1'), await why('10.0.0.5', '::1')]));
   ok('a scheme that isn’t the web: refused', await guardedFetch('file:///etc/passwd').then(() => false, (e) => e.message === 'blocked_scheme'));
 }
 
