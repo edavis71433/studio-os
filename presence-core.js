@@ -4935,7 +4935,7 @@ function bkApptRow(a) {
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
-    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full."
+    : a.deposit_state === "paid" ? (noMail ? "Cancel this booking? Their deposit is refunded in full. They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed, and their deposit refunded in full.")
     : noMail ? "Cancel this booking? They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed.";
   canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); bkPut("appt", bkGiven(r), row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); canc.disabled = false; canc.focus(); } });
   if (/^(pending|confirmed|held)$/.test(a.status)) acts.appendChild(canc); else row.tabIndex = -1;   // it's over: said, with nothing left to press

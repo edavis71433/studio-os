@@ -111,6 +111,9 @@
     '.jpath .jp.current .jp-bar{background:var(--dds-p,#6d3fd4)}',
     '.jpath .jp.current .jp-t{color:var(--dds-p,#6d3fd4);font-weight:600}',
     '.jcard.closed .jpath .jp-bar{background:var(--dds-line,#e7e6ef)}',
+    // sales item 401: a step behind them that never happened, in the same quiet grey as the ones to come: under its name, and on a phone (no names) one line below
+    '.jpath .jp-no{display:block;margin-top:2px;font-size:12.5px;font-weight:400;white-space:normal}',
+    '.jpath-no{display:none;margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--dds-soft,#55526a)}',
     '.nx{display:flex;align-items:center;gap:24px;margin-top:22px;padding:24px 28px;border-radius:16px;background:var(--dds-p-soft,#f0ebfd)}',
     '.nx-words{flex:1;min-width:0}',
     '.nx-k{margin:0 0 4px;font-size:13.5px;font-weight:600;color:var(--dds-p,#6d3fd4)}',
@@ -134,7 +137,7 @@
     '.jtips .stage-note.bare{display:block;margin-top:10px;padding:0;background:none;border-left:0;box-shadow:none}',
     '.jtips .sn-edit{margin-top:10px}',
     '@media (min-width:900px){.jrow.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}',
-    '@media (max-width:640px){.jcard{padding:18px 16px 18px;border-radius:16px}.jstep-of{display:block}.jpath{gap:5px}.jpath .jp-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.nx{flex-direction:column;align-items:stretch;gap:16px;margin-top:16px;padding:20px}.nx-t{font-size:22px}.nx-go{width:100%}}',
+    '@media (max-width:640px){.jcard{padding:18px 16px 18px;border-radius:16px}.jstep-of,.jpath-no{display:block}.jpath{gap:5px}.jpath .jp-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.nx{flex-direction:column;align-items:stretch;gap:16px;margin-top:16px;padding:20px}.nx-t{font-size:22px}.nx-go{width:100%}}',
   ].join('\n');
 
   var FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></svg>';
@@ -239,7 +242,7 @@
     css();
     var n = (o && o.next) || null;
     if (!n || !n.step) return '';
-    var closed = n.state === 'closed', done = Array.isArray(n.done) ? n.done : [];
+    var closed = n.state === 'closed', done = Array.isArray(n.done) ? n.done : [], skipped = (!closed && n.skipped) || {};
     var at = PATH.indexOf(n.step);
     var whole = n.state === 'done' && done.length >= PATH.length;
     var items = PATH.map(function (p, i) {
@@ -247,15 +250,18 @@
       var isCur = !closed && !isDone && p === n.step;
       var state = isDone ? 'done' : isCur ? 'now' : !closed && i < at ? 'not used' : 'to come';   // sales item 379: a step behind them that never happened
       return '<li class="jp' + (isDone ? ' done' : isCur ? ' current' : '') + '"' + (isCur ? ' aria-current="step"' : '') + '><span class="jp-bar" aria-hidden="true"></span>'
-        + '<span class="jp-t">' + (isDone ? '<span aria-hidden="true">✓ </span>' : '') + esc(PATH_LABEL[p]) + '<span class="sr-only">, ' + state + '</span></span></li>';
+        + '<span class="jp-t">' + (isDone ? '<span aria-hidden="true">✓ </span>' : '') + esc(PATH_LABEL[p]) + (skipped[p] ? '<span class="sr-only">: </span><span class="jp-no">' + esc(skipped[p]) + '</span>' : '<span class="sr-only">, ' + state + '</span>') + '</span></li>';
     }).join('');
+    // the same words for a phone, the steps that went alike together: "Agreement and Deposit: not used."
+    var alike = PATH.reduce(function (list, p) { var w = skipped[p], had = w && list.filter(function (x) { return x.w === w; })[0]; if (had) had.of.push(PATH_LABEL[p]); else if (w) list.push({ w: w, of: [PATH_LABEL[p]] }); return list; }, []);
+    var not = alike.map(function (x) { var last = x.of.pop(); return (x.of.length ? x.of.join(', ') + ' and ' : '') + last + ': ' + x.w.charAt(0).toLowerCase() + x.w.slice(1) + '.'; }).join(' ');
     var of = closed ? 'Closed' : 'Step ' + (at + 1) + ' of ' + PATH.length + ': ' + PATH_LABEL[n.step];
     var b = n.button && n.button.label ? n.button : null;
     var mine = o && o.mine && o.mine.text ? '<p class="nx-mine" id="nxMine">You noted: <b>' + esc(o.mine.text) + '</b>' + (o.mine.when ? ' · ' + esc(o.mine.when) : '') + '</p>' : '';
     return '<section class="jcard' + (closed ? ' closed' : '') + (o && o.noPath ? ' nopath' : '') + '" id="' + esc((o && o.id) || 'jcard') + '" aria-labelledby="nxTitle" data-step="' + esc(n.step) + '" data-state="' + esc(n.state) + '">'
       // o.noPath: the Pipeline's deal has its own stage bar right above, so there the card stands alone
       + (o && o.noPath ? '' : '<p class="jstep-of" aria-hidden="true">' + esc(of) + '</p>'
-      + '<ol class="jpath" aria-label="' + esc(closed ? 'Their path, closed' : 'Their path, ' + of) + '">' + items + '</ol>')
+      + '<ol class="jpath" aria-label="' + esc(closed ? 'Their path, closed' : 'Their path, ' + of) + '">' + items + '</ol>' + (not ? '<p class="jpath-no" aria-hidden="true">' + esc(not) + '</p>' : ''))
       + '<div class="nx nx-' + esc(n.state) + '"><div class="nx-words"><p class="nx-k">' + esc(KICKER[n.state] || 'Next step') + '</p><h2 class="nx-t" id="nxTitle">' + esc(n.title) + '</h2>'
       + (n.words ? '<p class="nx-p">' + esc(n.words) + '</p>' : '') + mine + '</div>'
       + (b ? '<button type="button" class="nx-go" id="nxGo" data-act="' + esc(b.act) + '"' + (b.id ? ' data-id="' + esc(b.id) + '"' : '') + '>' + esc(b.label) + '</button>' : '')

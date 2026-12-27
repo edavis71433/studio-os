@@ -1389,7 +1389,7 @@ export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<
   // review of PR 719, S8: every one, a page at a time (readAll), and `cut` when there were more than it reads
   const path = (sel: string) => `presence_invoices?site_id=eq.${siteId}&deleted_at=is.null&status=eq.open&stripe_url=is.null&processing_since=is.null&payment_for=is.null&first_sent_at=is.null&select=${sel}`;
   for (const sel of [`${base},first_sent_at,link_gen,send_on_due`, `${base},first_sent_at,link_gen`]) {
-    try { return await readAll<any>(path(sel), { order: 'created_at.asc', what: 'invoices not sent yet', max: 2000 }); } catch { /* the older shape, then none */ }
+    try { const got = await readAll<any>(path(sel), { order: 'created_at.asc', what: 'invoices not sent yet', max: 2000 }); return got.rows.length ? await (await import('../lib/parts_later.ts')).withoutPartsNotYet(siteId, got) : got; } catch { /* the older shape, then none */ }   // sales item 400: a plan's later payment isn't listed before its time
   }
   return null;   // before APPLY-0188 an invoice can't say it went out, so none is called unsent
 }
@@ -1418,7 +1418,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
     const [props, cons, invs] = await Promise.all([
       byDeal('presence_proposals', 'id,deal_id,status,line_items,expires_at,first_viewed_at,decided_at,page,created_at,deleted_at'),
       byDeal('presence_contracts', 'id,deal_id,status,created_at,deleted_at'),
-      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at'),
+      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at,title,created_by'),   // sales item 400: the last two tell a plan's later payment
     ]);
     // a signed agreement's words say whether it asks for a deposit (the rule's deposit:missing): read for the signed ones only
     const signedIds = [...cons.values()].flat().filter((k) => k.status === 'signed').map((k) => String(k.id)).filter((x) => UUID_RE.test(x));
@@ -1542,7 +1542,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       own ? svc(`presence_deals?site_id=eq.${own.id}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&next_step=not.is.null&select=id,title,stage,next_step,next_step_at,contact_id,converted_client_id,converted_site_id&limit=500`).then((r) => (r.ok ? r : { ok: true, json: [] })).catch(swallow) : none,
       ids.length ? svc(`presence_publishes?${IN}&select=site_id,status,created_at,error_text&order=created_at.desc&limit=1000`).catch(swallow) : none,
       ids.length ? svc(`presence_connections?${IN}&status=in.(expired,error,revoked)&select=site_id,provider_key,status&limit=500`).catch(swallow) : none,
-      own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,created_at&limit=500`).catch(swallow) : none,
+      own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,body,created_at&limit=500`).catch(swallow) : none,
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
       readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
@@ -1633,6 +1633,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
           const theirs = whose && await (await import('../lib/customer_invoices.ts')).customersOfDeals(own.id, dl);   // sales item 395: named as the rows above name them
           ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, theirs ? theirs({ ...d, contact_id }) : d.converted_client_id) }]));
           // batch B: the stale ones clear side by side, not one after another
+          await (await import('../lib/accepted_notice.ts')).markAgreementsOut(own.id, ownFeed.notices || [], ownDeals, (nextJobs || []).map((j) => String(j.deal_id)));   // sales item 399
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
       }
@@ -1659,7 +1660,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id, whose?.(j)) })) : undefined,
       plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
-      invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
+      invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; body?: string; created_at: string }>(remQ).map((r) => ({ period: r.period, body: r.body, at: r.created_at })),
       drafts: drafts?.row,
       // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
       enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,

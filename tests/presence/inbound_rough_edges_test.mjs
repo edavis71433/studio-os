@@ -132,12 +132,13 @@ ok('Project messages and support threads fold the quote (all three lists)', (pro
 // ═══ (e) customers' answers to studio emails land in the Inbox ═══
 {
   // sales item 82: the invoice and signed-copy emails add their PDF after the site; item 92: each comes from the studio (asBusiness)
+  // sales item 423: an invoice's email reports what became of it
   // item 393: kept until it goes; sales item 297: a proposal's kind is chosen (keep: kind === 'contract' ? 'agreement' : 'proposal')
-  const withSite = (sales.match(/brand, \{ critical: true, asBusiness: true, siteId(: tok\.site_id)?(?:, keep: [^,}]+)?(?: \}\)|, \.\.\.\()/g) || []).length;
+  const withSite = (sales.match(/brand, \{ critical: true, asBusiness: true, siteId(: tok\.site_id)?(?:, keep: [^,}]+)?(?:, result: said\?\.result)?(?: \}\)|, \.\.\.\()/g) || []).length;
   ok('sales: all six studio→customer emails (proposal, the one-link send, invoice, retainer, signed copy, portal invite) carry the studio site', withSite === 6, `found ${withSite}`);
   ok('sales: no studio→customer send is left on the human reply-to', !/brand, \{ critical: true \}\)/.test(sales));
   // sales item 74: the invoice reminder always arrives now (critical), and still carries the site
-  ok('lifecycle: the invoice reminder and the proposal/agreement reminder carry the site', /brand, \{ critical: true, asBusiness: true, siteId: inv\.site_id(?:, keep: 'money')? \}\)\.catch/.test(lifecycle) && /brand, \{ siteId: doc\.site_id, asBusiness: true(?:, result: \w+)? \}\)\.catch/.test(lifecycle));   // PR 712 review M3: it reports what became of it
+  ok('lifecycle: the invoice reminder and the proposal/agreement reminder carry the site', /brand, \{ critical: true, asBusiness: true, siteId: inv\.site_id, result, key: reminderKey\(period, email\) \}\)\.catch/.test(lifecycle) && /brand, \{ siteId: doc\.site_id, asBusiness: true, result: \w+, key: `remind-\$\{doc\.id\}` \}\)\.catch/.test(lifecycle));   // PR 712 review M3: it reports what became of it; sales item 422: under a key of its own
   ok('operator alerts still never carry siteId (Eric replying to his own alert must not post into a client thread)',
     /await sendEmail\(to, `\$\{headline\}`\.slice\(0, 180\), html, brand, \{ critical: true \}\)/.test(bridge));   // builder 708: the answer is kept, to give the mark back
 }

@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, onAsk } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import TRUTHS from './helpers/next-step-truths.json';   // sales items 399 to 401: the server's own answers
 
 // Round ten (Dec 19 2026), drawn in Figma (2:2, 2:233, 2:466) and approved by Eric on Dec 15: "i want
 // this whole thing to be intuitive and have them not need help as much as possible."
@@ -649,3 +650,65 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+// ── Sales items 400 and 401 (the live checks of Dec 22): the path ticks what happened, and a payment nobody sent isn't due ──
+test.describe('sales 401: a step is ticked when it happened, never by its place', () => {
+  const GO = { step: 'golive', state: 'todo', key: 'golive:site', title: 'Finish their website and publish it.', words: 'It shows what’s left before it can go live.', button: { label: 'Open their website', act: 'finish_site', id: null }, after: [], note_stage: 'won', value_cents: 10000 };
+  const UNSIGNED = TRUTHS.path;   // the live check's own customer, as the deal's own read answers
+  const OWN_WAY = { ...GO, done: ['enquiry', 'proposal', 'build'], skipped: { agreement: 'Not used', deposit: 'Not used' } };
+  const ALL = { ...GO, done: ['enquiry', 'proposal', 'agreement', 'deposit', 'build'] };
+  const open = async (page: Page, next: Record<string, unknown>) => { await installApp(page, { api: API({ stage: 'won', converted_client_id: CUSTOMER }, { next_job: next }) }); await page.goto(`/crm.html?deal=${DEAL}`); await expect(card(page).locator('.nx-t')).toHaveText('Finish their website and publish it.'); };
+
+  test('nobody signed and nobody paid: no tick on either, and it says so where the person can read it @layout', async ({ page }, info) => {
+    await open(page, UNSIGNED);
+    await expect(card(page).locator('.jpath .jp')).toHaveText(['✓ Enquiry, done', '✓ Proposal, done', 'Agreement: Not signed', 'Deposit: Not paid', '✓ Build, done', 'Go live, now', 'Look after, to come']);
+    const phone = info.project.name === 'mobile', line = card(page).locator('.jpath-no'), words = card(page).locator('.jpath .jp-no');
+    await expect(line).toHaveText('Agreement: not signed. Deposit: not paid.');
+    if (phone) await expect(line).toBeVisible();   // the step names are for a screen reader there, so the line says it
+    else {
+      await expect(line).toBeHidden();
+      for (const i of [0, 1]) await expect(words.nth(i)).toBeInViewport();
+      // each under its own step's name, whole: nothing cut, nothing over its neighbour
+      expect(await words.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(), t = e.parentElement!.getBoundingClientRect(); return e.scrollWidth <= e.clientWidth && r.bottom <= t.bottom + 0.5 && r.left >= t.left - 0.5; }))).toEqual([true, true]);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
+  test('a studio with no agreement and no deposit: “Not used”, in the same quiet grey as a step still to come', async ({ page }, info) => {
+    await open(page, OWN_WAY);
+    await expect(card(page).locator('.jpath-no')).toHaveText('Agreement and Deposit: not used.');
+    if (info.project.name === 'mobile') return;
+    const look = (sel: string) => card(page).locator(sel).first().evaluate((e) => getComputedStyle(e).color);
+    expect(await look('.jp:nth-child(3) .jp-no')).toBe(await look('.jp:nth-child(7) .jp-t'));
+    expect(await card(page).locator('.jp-bar').evaluateAll((b) => [2, 3, 6].map((i) => getComputedStyle(b[i]).backgroundColor)).then((c) => new Set(c).size)).toBe(1);
+  });
+
+  test('signed and paid: every step behind them ticked, and nothing more is said', async ({ page }) => {
+    await open(page, ALL);
+    await expect(card(page).locator('.jpath .jp')).toHaveText(['✓ Enquiry, done', '✓ Proposal, done', '✓ Agreement, done', '✓ Deposit, done', '✓ Build, done', 'Go live, now', 'Look after, to come']);
+    await expect(card(page).locator('.jp-no, .jpath-no')).toHaveCount(0);
+  });
+
+  for (const scheme of ['light', 'dark'] as const) test(`axe on the path with steps that never happened (${scheme})`, async ({ page }, info) => {
+    test.skip(info.project.name === 'tablet', 'a computer and a phone draw it the two ways there are');
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, UNSIGNED);
+    await page.waitForLoadState('networkidle');
+    expect(await axeBad(page, '#pathwrap')).toEqual([]);
+  });
+});
+
+test('sales 400: on the Billing tab a payment nobody has sent isn’t “due now”; the one they have is', async ({ page }) => {
+  const rest = { ...DEPOSIT, id: 'aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa', title: 'Balance', purpose: 'service', stripe_url: null, not_sent: true, created_by: 'owner@studio.example', send_on_due: false };
+  await installApp(page, { api: {
+    [`/sales/deals/${DEAL}`]: dealRead({ stage: 'contract' }, { proposals: [ACCEPTED], contracts: [SENT_CON], invoices: [DEPOSIT, rest], next_job: NEXT.agreementOut }),
+    [`/sales/deals/${DEAL}/tasks`]: { data: [] }, '/sales/deals': { data: [{ ...DEAL_ROW, stage: 'contract' }] }, '/sales/stages': { data: { notes: STAGE_NOTES, notes_custom: {} } },
+    '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 300000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: {} } },
+    '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } }, '/identity': { data: { business_name: 'Test Studio' } },
+  } });
+  await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+  const row = (name: string) => page.locator('.row2.lr').filter({ hasText: name });
+  await expect(row('Balance — $1,500')).toContainText('Not sent yet');
+  await expect(row('Balance — $1,500')).not.toContainText('due now');
+  await expect(row('Deposit — $1,500')).toContainText('due now');
+});

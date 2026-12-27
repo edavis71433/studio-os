@@ -167,7 +167,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     // Phase FLOW: active notices (owner surfaces only; bounded — the badge caps out anyway)
     // period rides along so the badge counts what Today renders (one row per subject — renderableNotices); so does the
     // time (sales item 371): without it a proposal accepted after a signature read as settled, and was cleared from here
-    seesFull ? svc(`presence_plan_notices?site_id=eq.${site.id}&status=eq.active&select=id,kind,period,created_at&limit=100`).catch(swallow) : none,
+    seesFull ? svc(`presence_plan_notices?site_id=eq.${site.id}&status=eq.active&select=id,kind,period,created_at,body&limit=100`).catch(swallow) : none,
     // proposed plans/writes are pure counts — HEAD + count=exact, flat cost at any size
     showApprovals ? svcCount(`presence_infra_plans?site_id=eq.${site.id}&status=eq.proposed`) : Promise.resolve(0),
     showApprovals ? svcCount(`presence_connection_writes?site_id=eq.${site.id}&status=eq.proposed`) : Promise.resolve(0),
@@ -484,6 +484,11 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
   const step = n.kind === 'deal_task_due' ? /^nextstep:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (step) return `/pipeline.html?deal=${step[1]}`;
+  // sales item 417: "Reminders to … have stopped" opens that deal, and a follow-up that didn't send its enquiry
+  const stopped = n.kind === 'deal_followup' ? /^removed:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  if (stopped) return `/pipeline.html?deal=${stopped[1]}`;
+  const unsent = n.kind === 'lead_followup' ? /^lead:([0-9a-f-]{36}):followup[12]failed$/i.exec(String(n.period || '')) : null;
+  if (unsent) return `${base}?sel=lead:${unsent[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
   const billing = /^(estimate|estdeclined|recurnext|recurpause|recurlink|recuremail):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
@@ -830,7 +835,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     } catch { /* best-effort — the inbox still renders without this section */ }
     return { rows: client_messages, more: client_messages_more };
   })();
-  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: noticeHeadline(n), body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
+  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: noticeHeadline(n), body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind, n.body), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
 
   // FIX 1: a synthetic "new enquiries" row so a brand-new website lead reaches the
   // bell popup + the Inbox the same way every other needs-you item does — nothing

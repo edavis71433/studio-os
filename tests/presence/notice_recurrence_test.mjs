@@ -100,7 +100,7 @@ const TERMINAL_OK = [
   { kind: 'publish_failed', marker: 'postOffPeriod(', why: 'post-off:<post>:<day> (builder item 701) — said once a day for a post that couldn\'t be taken off, however often it is pressed; the next day is a new key, and it comes down when the post is off' },
   { kind: 'domain_expiry', marker: 'domainExpiryPeriod(', why: 'exp:<domain>:<expiry date>:<rung> (builder list item 133) — each rung of ONE expiry is said once; a renewal moves the date, so the next expiry gets new keys and the ladder starts again' },
   { kind: 'deal_followup', marker: 'retainerRenewalPeriod(', why: 'retainer:<deal>:renew:<period end> (sales item 163) — a silent ledger row: the week-before note for ONE yearly charge goes once; the next year has a new period end, so a new key' },
-  { kind: 'deal_followup', marker: 'invremind:${id}:now:${today}', why: 'invremind:<id>:now:<day> (sales item 166) — Remind now once a day by design; the next day is a new key, and paying or voiding takes the prefix down' },
+  { kind: 'deal_followup', marker: 'plan.period', why: 'Remind now (sales items 166, 425; reminderByHand): invremind:<id>:<leg>, in place of that day’s automatic reminder, once like it, or invremind:<id>:now:<day> on a day without one; the next day is a new key, and paying or voiding takes the prefix down' },
   { kind: 'deal_followup', marker: 'invoiceReminderPeriod(', why: 'invremind:<id>:<leg> — an invoice settles exactly once (paid or voided); each of the three legs (−7 · due · +N) sends once by design (Oct 2026 studio audit, change 10)' },
   // sales items 116 to 118 (Nov 12 2026 review)
   { kind: 'deal_followup', marker: 'draftNudgePeriod(', why: 'invremind:<id>:draft:<date> — one ask per unsent invoice per due date (sales item 141); sending or voiding the invoice takes the invremind prefix down, and a re-dated draft gets a fresh key' },
@@ -159,6 +159,11 @@ const TERMINAL_OK = [
   { kind: 'invoice_void_paid', marker: 'straysub:', why: 'straysub:<Stripe subscription or checkout id> (PR 704 review, S4) — a subscription paid with nothing to set up is raised once per Stripe id; another one has its own id' },
   { kind: 'invoice_void_paid', marker: 'plannotmade:', why: 'plannotmade:<deal>:<the proposal it planned> (sales item 349) — signing makes a plan\'s later parts once; when it makes none the studio is told once for that proposal, and a new proposal on the deal has its own key' },
   { kind: 'invoice_void_paid', marker: 'paidtwice:', why: 'paidtwice:<invoice>:<Stripe payment id> — each extra payment on an invoice is told once; another extra payment has its own id' },
+  // sales item 417 (lib/goes_by_itself.ts): what doesn't go by itself, and an email that went under a claim and was refused
+  { kind: 'deal_followup', marker: 'removedPeriod(', why: 'removed:<deal>:<contact>:<the moment they were taken off> — "Reminders to … have stopped", once for each time somebody is taken off the contact list; brought back and taken off again is another moment, so a new key' },
+  { kind: 'deal_followup', marker: 'heldPartPeriod(', why: 'invremind:<id>:byitself:off — one line per payment part held back because its person is off the contact list; a part goes once, and going, being sent by hand or voided takes the line down' },
+  { kind: 'lead_followup', marker: 'c.failed', why: 'lead:<enquiry>:followup<1|2>failed — each follow-up goes once; its one line comes down when it goes, or when the enquiry is answered or marked' },
+  { kind: 'deal_followup', marker: 'c.failed', why: 'remindfail:<proposal or estimate> — the note that it has a week left goes once; its one line comes down when it goes, or when the document is decided or withdrawn' },
 ];
 const clearedRaises = raises.filter((r) => r.kind && clearedKinds.has(r.kind));
 ok('A0: cleared-kind raise sites exist to check (>= 8)', clearedRaises.length >= 8, `found ${clearedRaises.length}`);

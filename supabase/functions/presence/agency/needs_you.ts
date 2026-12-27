@@ -31,8 +31,10 @@ import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: t
 import { publishedOnce } from '../lib/site_live.ts';   // builder item 914
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
+import { agreementWithThem } from '../lib/inbox_feed.ts';   // sales item 399
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet; 818: and its one sentence
+import { reminderLine } from '../lib/reminder_once.ts';   // sales item 422
 import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf, dayFor } from './needs_dates.ts';
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
@@ -123,8 +125,8 @@ export interface NeedsInput {
   book?: boolean;
   /** /sales/receivables items — the SAME rows the roster's Outstanding column and Pipeline's tile use */
   invoices?: Array<{ id: string; title?: string; amount_cents?: number; due_date?: string | null; status?: string; state?: string; processing_since?: string | null; deal_id?: string | null; deal?: string; client_id?: string | null; customer_site_id?: string | null; created_at?: string | null }>;
-  /** invoice reminders that went out: period 'invremind:<invoice id>[:slot]' + when */
-  reminders?: Array<{ period: string; at: string }>;
+  /** the ledger's lines about invoice reminders: period 'invremind:<invoice id>[:slot]', what it says, and when */
+  reminders?: Array<{ period: string; at: string; body?: string | null }>;
   /** presence_form_submissions status=new spam=false, on the clients' sites */
   enquiries?: Array<{ id: string; site_id: string; name?: string | null; email?: string | null; form_kind?: string | null; created_at?: string | null }>;
   /** builder item 516: bookings waiting for a yes on the clients' sites (presence_appointments
@@ -291,10 +293,11 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
   {
-    const remindedToday = new Set<string>();
+    const remindedToday = new Map<string, boolean>();   // the invoice, and whether its reminder may only have gone (sales item 422)
     for (const r of i.reminders || []) {
       const d = daysBetween(r.at, today);
-      if (d !== null && d <= 0 && String(r.period || '').startsWith('invremind:')) remindedToday.add(String(r.period).slice('invremind:'.length).split(':')[0]);
+      const said = reminderLine(r.period, r.body);   // null for a reminder that didn't send, a late fee, "Send it?"
+      if (d !== null && d <= 0 && said) remindedToday.set(said.id, said.maybe && remindedToday.get(said.id) !== false);
     }
     type Inv = NonNullable<NeedsInput['invoices']>[number] & { _days: number | null };
     const open: Inv[] = (i.invoices || [])
@@ -308,8 +311,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       const what = d < 0 ? `invoice ${money(v.amount_cents)} is overdue by ${plural(-d, 'day')}`
         : d === 0 ? `invoice ${money(v.amount_cents)} is due today`
         : `invoice ${money(v.amount_cents)} is due ${shortDate(v.due_date)}`;
-      const reminded = remindedToday.has(String(v.id));
+      const reminded = remindedToday.get(String(v.id)) === false;
       const when = reminded ? 'Reminder went out today · no payment yet'
+        : remindedToday.has(String(v.id)) ? 'A reminder may have gone today · no payment yet'
         : v.created_at ? `Sent ${shortDate(v.created_at)} · no payment yet` : 'No payment yet';
       const siteId = v.customer_site_id || null;
       const href = v.deal_id
@@ -769,7 +773,7 @@ export function dealNoticeIds(notices: Array<{ kind?: string | null; period?: st
 }
 /** Deal notices whose deal no longer waits on that step. Pure. `deals` holds
  *  every deal that could be read; null = the read failed (keep everything). */
-export function staleDealNotices<T extends { kind?: string | null; period?: string | null; created_at?: string | null }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null }> | null): T[] {
+export function staleDealNotices<T extends { kind?: string | null; period?: string | null; created_at?: string | null; body?: unknown }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null; agreement_out?: boolean | null }> | null): T[] {
   if (!deals) return [];
   const out: T[] = [];
   for (const n of notices || []) {
@@ -784,7 +788,9 @@ export function staleDealNotices<T extends { kind?: string | null; period?: stri
     // sales item 371: becoming a customer settles what they had said yes to by then. A proposal accepted or an
     // agreement signed since is new work, and was cleared before the studio saw it. Times not known: settled, as before
     const since = isSigned && Date.parse(String(n.created_at || '')) > Date.parse(String(d?.converted_at || ''));
-    if (gone || (isSigned && !!d?.converted_client_id && !since) || (isQuiet && d?.stage === 'won')) out.push(n);
+    // sales item 399: it asks for an agreement that is already with them (markAgreementsOut says which deals)
+    const sent = m[1] === 'accepted' && !!d?.agreement_out && !agreementWithThem(n);
+    if (gone || sent || (isSigned && !!d?.converted_client_id && !since) || (isQuiet && d?.stage === 'won')) out.push(n);
   }
   return out;
 }

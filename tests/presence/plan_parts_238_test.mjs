@@ -15,7 +15,7 @@ import { pinClock } from './clock.mjs';
 // The invoices table refuses a many-row insert whose rows don't all have the same keys, as PostgREST
 // does (PGRST102): live on Dec 7 a deal's plan with only its later parts carrying send_on_due was
 // refused that way, and the retry without the column dropped the switch from every part.
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] }, strict: { presence_invoices: { sameKeys: true } } });
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']] }, strict: { presence_invoices: { sameKeys: true } } });
 Deno.env.set('STRIPE_SECRET', 'sk_test_fake_plan');
 Deno.env.set('RESEND_KEY', 're_test_key');
 Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
@@ -156,6 +156,25 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   ok('238: the studio sends it by hand before its day', r.status === 200 && mailsFor(2).length === 1);
   moveTo(morning('2026-11-28')); await run();
   ok('238: …so on its day it does not go again', mailsFor(2).length === 1);
+  // sales item 423: Send is pressed in the very second the job sends it, and a save whose answer never comes
+  const press = () => S.handleSalesInvoiceSend(new Request('https://fn.test/x', { method: 'POST', body: '{}' }), site, owner, PART(2), {}).then(async (x) => ({ status: x.status, body: await x.json() }));
+  for (const [who, pressFirst] of [['the job first', false], ['the press first', true]]) {
+    seed({ invoices: [part(2, '2026-12-01')] }); moveTo(morning('2026-11-28')); world.slowLink = 5;
+    const two = await quiet(() => Promise.all(pressFirst ? [press(), LC.runPlanPartsByThemselves(nowMs())] : [LC.runPlanPartsByThemselves(nowMs()), press()])), said = two[pressFirst ? 0 : 1];
+    ok(`423: Send pressed in the second it goes by itself (${who}): one email, one line, and the press is answered`, mailsFor(2).length === 1 && sentEvents().length === 1 && !!inv(2).first_sent_at && said.status === 200 && (said.body.emailed === true || said.body.double_tap === true), JSON.stringify([world.mail.length, sentEvents().length, said]));
+    await run(); await run();
+    ok('423: …and nothing more after that', mailsFor(2).length === 1 && sentEvents().length === 1);
+  }
+  const savesLink = (u, i) => i?.method === 'PATCH' && String(u).includes('/presence_invoices') && !!JSON.parse(String(i.body || '{}')).stripe_url;
+  for (const [what, says] of [['no answer comes', 0], ['the answer says it failed', 504]]) {
+    seed({ invoices: [part(2, '2026-12-01')] }); moveTo(morning('2026-11-28'));
+    const was = globalThis.fetch; let n = 0;
+    globalThis.fetch = async (u, i = {}) => { const r = await was(u, i); if (savesLink(u, i) && !n++) { if (says) return jres(says, { message: 'upstream timed out' }); throw new TypeError('connection reset'); } return r; };
+    await run(); globalThis.fetch = was;
+    ok(`423: its link is saved and ${what}: it goes all the same, once`, mailsFor(2).length === 1 && sentEvents().length === 1 && !!inv(2).first_sent_at, JSON.stringify([world.mail.length, inv(2)]));
+    await run();
+    ok('423: …and the next run sends nothing more', mailsFor(2).length === 1);
+  }
 }
 
 // ═══ what doesn't go ═══

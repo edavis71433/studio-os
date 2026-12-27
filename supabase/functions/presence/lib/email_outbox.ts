@@ -33,11 +33,15 @@
 // is no longer true is dropped (status 'dropped', never sent). When the invoice is still open, the
 // studio is told, so it can send the invoice as it is now; a paid or voided one needs nothing. And
 // the invoice reminders are no longer kept, as this note always said: the next sweep sends a fresh one.
-// When the outbox can't be written (before 0268, or a database hiccup) the email goes the
-// way it always did, once.
+// When the outbox can't be written (before 0268, or a database hiccup) the email goes at once,
+// under the key its row would have had. Sales item 423: the row's id is chosen here, not by the
+// database, so when only the database's answer was lost the row's own later try is the same email
+// to the sending service, and nobody gets it twice. And an email that may go one time only (`once`:
+// the first email of an invoice a schedule made) brings an id of its own: of two runs at the same
+// moment only one can write that row, and the other sends nothing.
 import { svc } from './db.ts';
 import { maskEmail, maySend } from '../../_shared/email_infra.ts';
-import type { ResendAnswer } from '../commerce/account.ts';
+import type { ResendAnswer, SendResult } from '../commerce/account.ts';
 
 export type OutboxKind = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sales item 297: proposals were kept as 'agreement'
 export const OUTBOX_KINDS: ReadonlySet<string> = new Set(['money', 'sign_in', 'agreement', 'proposal']);
@@ -70,7 +74,7 @@ export function refusedForGood(status: number): boolean {
 export interface OutboxAbout { invoice_id: string; status: 'open' | 'paid'; url?: string | null; amount_cents?: number | null }
 /** What the outbox needs besides the message: who it's to, the subject, the site it's from, and
  *  what it says about an invoice (sales item 237). */
-export interface KeptMeta { to: string; subject: string; siteId?: string | null; about?: OutboxAbout | null; result?: { state?: 'sent' | 'queued' | 'refused' } }   // sales item 350: what became of it
+export interface KeptMeta { to: string; subject: string; siteId?: string | null; about?: OutboxAbout | null; once?: string; result?: SendResult }   // sales item 350: what became of it; 423: once
 
 /** Sales item 237: does a waiting email still say something true about its invoice? `inv` is the
  *  invoice as it is now (null when it is gone). Pure. */
@@ -101,43 +105,56 @@ export const outboxDeps = {
   now: (): number => Date.now(),
 };
 
+/** Did the service take it? A key it knows with other words (409 invalid_idempotent_request) went before: that email is
+ *  never sent again, so it counts as taken (sales item 423). Pure. */
+export const tookIt = (r: ResendAnswer): boolean => r.ok || (r.status === 409 && /invalid_idempotent_request/.test(r.said));
+
 const short = (s: string) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 300);
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** Send a kept email: written first, sent with its key, ticked after. True when the sending
  *  service took it, or it waits to be tried again; false only when it was refused for good. */
 export async function sendKept(kind: OutboxKind, payload: Record<string, unknown>, meta: KeptMeta): Promise<boolean> {
-  const now = outboxDeps.now();
+  const now = outboxDeps.now(), id = meta.once || crypto.randomUUID();
   const row = (k: OutboxKind) => ({
-    kind: k, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
+    id, kind: k, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
     payload, status: 'queued', tries: 1, next_try_at: iso(now + OUTBOX_RETRY_MS), created_at: iso(now),
   });
   const write = (body: Record<string, unknown>) => svc('email_outbox', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) }).catch(() => null);
   // sales item 237: what it says about its invoice goes with it (APPLY-0451); before that pack, as before
+  const kept = () => !!ins && (ins.ok || ins.status === 409);   // 409: the row is there already (the first try was written, and only its answer lost)
   let ins = await write(meta.about ? { ...row(kind), about: meta.about } : row(kind));
-  if (meta.about && !(ins && ins.ok)) ins = await write(row(kind));
+  if (meta.about && !kept()) ins = await write(row(kind));
   // sales item 297: before 0420 the table refuses 'proposal' (a check, 23514); kept as 'agreement', as it always was
-  if (kind === 'proposal' && !(ins && ins.ok)) ins = await write(row('agreement'));
-  const id = ins && ins.ok && Array.isArray(ins.json) && ins.json[0]?.id ? String(ins.json[0].id) : '';
-  if (!id) {
-    // no outbox (before 0268, or the database didn't answer): once, the way it always went
-    const r = await outboxDeps.post(payload);
-    if (!r.ok) console.error(`[email] Resend ${r.status} to ${maskEmail(meta.to)}: ${r.said} (not kept: the outbox couldn't be written)`);
-    if (meta.result) meta.result.state = r.ok ? 'sent' : 'refused';
-    return r.ok;
-  }
+  if (kind === 'proposal' && !kept()) ins = await write(row('agreement'));
+  if (meta.once && ins?.status === 409) return await wentBefore(id, meta.result);
   const r = await outboxDeps.post(payload, outboxKey(id));
-  if (r.ok) { await finish(id, 'sent', null); if (meta.result) meta.result.state = 'sent'; return true; }
+  if (!kept() && !tookIt(r)) {
+    // no outbox (before 0268, or the database didn't answer): tried once, the way it always went
+    console.error(`[email] Resend ${r.status} to ${maskEmail(meta.to)}: ${r.said} (not kept: the outbox couldn't be written)`);
+    if (meta.result) Object.assign(meta.result, { state: 'refused', why: r.status ? 'service' : 'no_answer', status: r.status, said: r.said });
+    return false;
+  }
+  if (tookIt(r)) { await finish(id, 'sent', null); if (meta.result) meta.result.state = 'sent'; return true; }
   if (refusedForGood(r.status)) {
     console.error(`[email] Resend ${r.status} to ${maskEmail(meta.to)}: ${r.said} (refused, not tried again)`);
     await finish(id, 'failed', `Refused (${r.status}): ${r.said}`);
-    if (meta.result) meta.result.state = 'refused';
+    if (meta.result) Object.assign(meta.result, { state: 'refused', why: 'service', status: r.status, said: r.said });
     return false;
   }
   if (meta.result) meta.result.state = 'queued';   // sales item 350 (L02 #19f): waiting to be tried again, not sent
   console.warn(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(meta.to)}: ${r.said}; kept, tried again in 15 minutes`);
   await svc(`email_outbox?id=eq.${id}&status=eq.queued`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_error: short(`${r.status || 'no answer'}: ${r.said}`) }) }).catch(() => {});
   return true;
+}
+
+/** Sales item 423: an email that goes one time only, whose row is there already. Another run is sending it this moment, or an
+ *  earlier one did. Nothing goes from here: the row says what came of it, and `before` when it was written. */
+async function wentBefore(id: string, result?: SendResult): Promise<boolean> {
+  const q = await svc(`email_outbox?id=eq.${id}&select=status,created_at&limit=1`).catch(() => null);
+  const was = q?.ok && Array.isArray(q.json) ? q.json[0] : null, went = was?.status === 'sent' || was?.status === 'queued';
+  if (result) Object.assign(result, went ? { state: was.status, before: was.created_at } : was ? { state: 'refused', why: 'service', before: was.created_at } : { state: 'refused', why: 'no_answer' });
+  return went;
 }
 
 /** Tick a row done: the message itself goes, who/what/when stay. */
@@ -231,7 +248,7 @@ export async function runEmailOutbox(limit = OUTBOX_PER_RUN): Promise<Record<str
     }
     tried++;
     const res = await outboxDeps.post(row.payload, outboxKey(row.id));
-    if (res.ok) { await finish(row.id, 'sent', null); sent++; continue; }
+    if (tookIt(res)) { await finish(row.id, 'sent', null); sent++; continue; }
     if (refusedForGood(res.status)) { await giveUp(row, 'refused', `${res.status} ${res.said}`); gave_up++; continue; }
     waiting++;
     await svc(`email_outbox?id=eq.${row.id}&status=eq.queued`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_error: short(`${res.status || 'no answer'}: ${res.said}`) }) }).catch(() => {});

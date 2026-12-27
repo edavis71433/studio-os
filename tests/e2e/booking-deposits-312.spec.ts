@@ -118,6 +118,18 @@ test.describe('deposits in the owner’s Bookings view (item 312)', () => {
     await expect(page.locator('.dds-toast, .toast').filter({ hasText: 'their $20 deposit was refunded' }).first()).toBeVisible();
     expect((await askedSoFar(page))[0]).toBe('Cancel this booking? The customer will be emailed, and their deposit refunded in full.');
   });
+
+  test('678: a paid booking with only a phone number: neither the question nor the answer promises an email', async ({ page }) => {
+    await installApp(page, { api: editor(ON, [{ ...PAID, customer_email: '', customer_phone: '(555) 010-2030' }]) as never });
+    await answerAsks(page, true);
+    const said = 'Canceled, and their $20 deposit was refunded. They left no email, so let them know yourself.';
+    await page.route('**/functions/v1/presence/bookings/appointments/a2/cancel', (route: Route) => route.fulfill(json({ ok: true, status: 'canceled', deposit: 'refunded', message: said })));
+    await page.goto('/presence.html#bookings');
+    const list = page.locator('#view-bookings .card').filter({ hasText: 'Upcoming appointments' });
+    await list.locator('> div > div').filter({ hasText: 'Sam Rivera' }).getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('.dds-toast, .toast').filter({ hasText: said }).first()).toBeVisible();
+    expect((await askedSoFar(page))[0]).toBe('Cancel this booking? Their deposit is refunded in full. They left no email, so let them know yourself.');
+  });
 });
 
 // ── the site's booking widget ────────────────────────────────────────────────

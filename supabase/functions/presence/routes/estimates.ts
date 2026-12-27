@@ -27,8 +27,8 @@ import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItem
 import { pricingSays } from '../lib/amount.ts';
 import { linesFromProposal } from '../lib/invoice_billing.ts';   // sales item 81
 import { missingInsertColumns } from '../lib/inbound_email.ts';
-import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE, ESTIMATE_TTL_DAYS } from '../lib/estimates.ts';
-import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState } from './sales.ts';
+import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE } from '../lib/estimates.ts';
+import { FLOW_TTL_SEC, linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState, lastDay } from './sales.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -63,11 +63,12 @@ export async function estimatesForDeal(siteId: string, dealId: string): Promise<
 }
 
 /** The client's link: sign.html with an `estimate` token naming this estimate.
- *  30 days, like the estimate itself. Null when no signing secret is configured. */
+ *  It outlasts the estimate, which is good to the end of the studio's 30th day: at 30 days to the minute it
+ *  died that morning (sales item 422). Null when no signing secret is configured. */
 export async function estimateLink(siteId: string, id: string): Promise<string | null> {
   const secret = linkSecret();
   if (!secret || !UUID_RE.test(id)) return null;
-  const token = await signSalesToken({ t: 'estimate', id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + ESTIMATE_TTL_DAYS * 86400 }, secret);
+  const token = await signSalesToken({ t: 'estimate', id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + FLOW_TTL_SEC }, secret);
   return `${siteUrl()}/sign.html?t=${token}`;
 }
 
@@ -139,7 +140,7 @@ export async function estimatePublicView(tok: { id: string; site_id: string }, b
   if (!e.first_viewed_at && !looking) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"; sales item 293: never the studio's own look
   // sales item 183: its version, whether a newer one replaced it, and the name typed on a yes
   const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by, number: Number(e.number) > 0 ? Number(e.number) : null };   // sales item 296: the client's page says it too
-  return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), ...out } }, 200, cors);
+  return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), expires_on: await lastDay(tok.site_id, e.expires_at), ...out } }, 200, cors);
 }
 
 // ═══ APPROVE / NOT NOW (public, token) ═══
@@ -208,6 +209,7 @@ export async function handleEstimateDecide(req: Request, id: string, cors: Recor
       }
       // the reminder's silent ledger row (runSalesDocReminders) — belt and braces, as proposals do
       await clearNotice(st.client_id, 'deal_followup', `remind:${id}`);
+      await clearNotice(st.client_id, 'deal_followup', `remindfail:${id}`);   // nor is a note about it still to go (sales item 417)
       if (decision === 'approved' && fromWas === 'declined') await clearNotice(st.client_id, 'deal_followup', `estdeclined:${dealId}:${id}`);   // item 183: the Not now line is over
     }
   } catch { /* the answer stands; the deal history has it */ }

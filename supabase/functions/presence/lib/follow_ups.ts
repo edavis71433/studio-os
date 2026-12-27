@@ -80,6 +80,18 @@ export function followupAnswered(sub: FollowupEnquiry, fields: unknown): boolean
   const f = fields && typeof fields === 'object' ? fields as Record<string, unknown> : {};
   return Array.isArray(f.__studio_replies) && f.__studio_replies.some((r: any) => r && typeof r.body === 'string');
 }
+/** The last word on an enquiry, as the record holds it: the studio's newest reply, else when they wrote. `unsure`: that reply may
+ *  not have arrived (sales item 422).
+ *  Null when it was marked Replied with no reply kept: nobody can say when. Drafts for your OK and the automatic follow-ups both
+ *  go by it. Pure. */
+export function lastWord(e: { status?: unknown; created_at?: unknown; fields?: unknown }): { at: number; ours: boolean; unsure?: boolean } | null {
+  const msOf = (v: unknown): number | null => { const t = Date.parse(String(v ?? '')); return Number.isFinite(t) ? t : null; };
+  const f = e.fields && typeof e.fields === 'object' ? e.fields as Record<string, unknown> : {};
+  const replies = (Array.isArray(f.__studio_replies) ? f.__studio_replies : []).map((r: any) => ({ at: msOf(r?.at), unsure: r?.unsure === true })).filter((r): r is { at: number; unsure: boolean } => r.at !== null);
+  if (replies.length) { const { at, unsure } = replies.sort((a, b) => a.at - b.at).pop()!; return { at, ours: true, ...(unsure ? { unsure } : {}) }; }
+  const wrote = msOf(e.created_at);
+  return wrote === null || String(e.status || '') === 'replied' ? null : { at: wrote, ours: false };
+}
 export function followupStopReason(sub: FollowupEnquiry, s: { off?: boolean; answered?: boolean; laterEnquiry?: boolean; booked?: boolean; wroteBack?: boolean }): FollowupStop | null {
   if (sub.spam === true) return 'spam';
   if (FOLLOWUP_STOP_STATUSES.has(String(sub.status || 'new'))) return 'marked';
@@ -103,8 +115,8 @@ export const FOLLOWUP_STOP_WORDS: Record<FollowupStop, string> = {
 
 /** What the Inbox shows on one enquiry: the follow-ups that went (the enquiry's own
  *  list, fields.__followups), whether the owner stopped them, and when the next one
- *  goes while the switch is on ("unless they write back, book or you mark it": the
- *  sweep checks those at the time). Pure. */
+ *  goes while the switch is on ("unless they write back, book, have a deal with you, or
+ *  you mark it": the sweep checks those at the time, lib/who_wrote.ts). Pure. */
 export interface FollowupView { sent: Array<{ n: 1 | 2; at: string }>; off: boolean; next: { n: 1 | 2; at: string } | null; answered?: boolean }
 export function followupPlan(sub: FollowupEnquiry, fields: unknown, cfg: FollowupSettings, nowMs: number): FollowupView {
   const f = fields && typeof fields === 'object' ? fields as Record<string, unknown> : {};

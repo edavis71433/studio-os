@@ -521,10 +521,11 @@ async function remindTopDebtors(btn){
   const picks=names.map(n=>DATA.items.filter(i=>(i.business||i.person||'Customer')===n&&ageOf(i,today)&&ageOf(i,today)!=='current'&&i.has_link).sort((a,b)=>String(a.due_date||'').localeCompare(String(b.due_date||'')))[0]).filter(Boolean);
   if(!picks.length){toast('Nothing to remind about: none of them has a sent, overdue invoice.',true);return;}
   if(!(await ddsConfirm(`Send one reminder each to ${picks.length===1?'that customer':'these '+picks.length+' customers'}, about their oldest overdue invoice?`,null,'Send reminders')))return;
-  btn.disabled=true;let sent=0;const said=[];
-  for(const i of picks){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/remind?today='+today,'POST',{});if(r.ok)sent++;else said.push((i.business||i.person||'one')+': '+((r.body&&r.body.message)||'didn’t go'));}
+  btn.disabled=true;let sent=0,maybe=false;const said=[];
+  for(const i of picks){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/remind?today='+today,'POST',{});if(r.ok)sent++;else{if(r.body&&r.body.error==='may_have_gone')maybe=true;said.push((i.business||i.person||'one')+': '+((r.body&&r.body.message)||'didn’t go'));}}
   btn.disabled=false;
-  toast((sent?`Reminded ${sent===1?'one customer':sent+' customers'}.`:'No reminder went out.')+(said.length?' '+said.join(' · '):''),!sent||said.length>0);
+  // sales item 422: one that may have gone is never "No reminder went out"
+  toast([sent?`Reminded ${sent===1?'one customer':sent+' customers'}.`:maybe?'':'No reminder went out.',said.join(' · ')].filter(Boolean).join(' '),!sent||said.length>0);
 }
 function wireList(){
   const mb=$('moreBtn');if(mb)mb.addEventListener('click',()=>{LIMIT+=50;renderList();const nb=$('moreBtn');if(nb)nb.focus();});

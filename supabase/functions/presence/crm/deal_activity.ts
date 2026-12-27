@@ -126,7 +126,8 @@ export function dealChanges(before: Record<string, unknown>, patch: Record<strin
 export function dealChangeLine(d: any, year?: string): string {
   // sales items 180, 179: what Studio OS did with the deal's documents
   // sales item 218: the second reminder, a week after the first, says it was the second
-  if (d?.change === 'reminded') return `${Number(d.nth) >= 2 ? 'Second reminder' : 'Reminder'} sent for the ${d.what === 'contract' ? 'agreement' : String(d.what || 'document')}`;
+  if (d?.change === 'reminded') return `${Number(d.nth) >= 2 ? 'Second reminder' : 'Reminder'} ${d.unsure ? 'may have gone' : 'sent'} for the ${d.what === 'contract' ? 'agreement' : String(d.what || 'document')}`;
+  if (d?.change === 'statement') return `Statement emailed, ${dayWords(d.from, year)} to ${dayWords(d.to, year)}`;   // sales item 422
   if (d?.change === 'extra_work') return 'Extra work estimate drafted' + (d.title ? ': ' + String(d.title) : '');
   if (d?.change === 'step_done') return 'Done: ' + String(d.step || 'the next step');
   if (d?.change === 'value') {
@@ -207,7 +208,7 @@ export function describeSystemEvent(row: any): string {
   if (k === 'payment_undone') return moneyBackLine(d);
   // sales items 162, 165, 166: a changed invoice names its changes; a reminder and money back name the amount
   if (k === 'invoice_changed') return (d.purpose === 'deposit' ? 'Deposit request changed' : 'Invoice changed') + (Array.isArray(d.words) && d.words.length ? ' — ' + d.words.join('; ') : '');
-  if (k === 'invoice_reminded') return 'Reminder sent by hand' + (usd(d.amount_cents) ? ' — ' + usd(d.amount_cents) : '');
+  if (k === 'invoice_reminded') return (d.unsure ? 'Reminder by hand may have gone' : 'Reminder sent by hand') + (usd(d.amount_cents) ? ' — ' + usd(d.amount_cents) : '');
   if (k === 'money_back') return (d.undone ? 'Money given back, undone' : 'Money given back') + (usd(d.amount_cents) ? ' — ' + usd(d.amount_cents) : '') + (d.method ? ' by ' + String(d.method).replace('_', ' ') : '') + (d.note && !d.undone ? ' · ' + String(d.note).slice(0, 120) : '');   // sales item 225: an Undo says so
   return SYS_LABEL[k] || String(k || '').replace(/_/g, ' ');
 }

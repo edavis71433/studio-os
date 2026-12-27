@@ -65,12 +65,12 @@ const NOW = '2026-11-21T20:30:00.000Z';   // 12:30 pm in Burbank, Nov 21
   const on = normalizeReportSetting({ enabled: true });
   const LA = 'America/Los_Angeles', NY = 'America/New_York';
   ok('266: the window is the 4th to 6th', REPORT_SEND_FROM === 4 && REPORT_SEND_TO === 6);
-  ok('266: not due on the 1st, even with nothing sent', !reportDueNow(on, '2026-12-01T09:00:00.000Z', LA) && !reportDueNow(on, '2026-12-03T23:59:00.000Z', LA));
-  ok('266: due on the 4th on the site’s clock (Dec 4, 00:30 in Los Angeles is 08:30 UTC)', reportDueNow(on, '2026-12-04T08:30:00.000Z', LA) && !reportDueNow(on, '2026-12-04T07:30:00.000Z', LA));
-  ok('266: a site without Google waits for nothing', reportDueNow(on, '2026-12-04T12:00:00.000Z', NY, { connected: false, stored_at: null }));
-  ok('266: a site with Google waits until its month was read on or after the 4th', !reportDueNow(on, '2026-12-04T12:00:00.000Z', NY, { connected: true, stored_at: '2026-12-03T07:00:00.000Z' }) && reportDueNow(on, '2026-12-04T12:00:00.000Z', NY, { connected: true, stored_at: '2026-12-04T07:01:00.000Z' }));
-  ok('266: with Google connected and nothing stored, it waits', !reportDueNow(on, '2026-12-05T12:00:00.000Z', NY, { connected: true, stored_at: null }));
-  ok('266: on the 6th it goes whatever Google did', reportDueNow(on, '2026-12-06T12:00:00.000Z', NY, { connected: true, stored_at: null }) && !reportDueNow(on, '2026-12-07T12:00:00.000Z', NY, { connected: true, stored_at: null }));
+  ok('266: not due on the 1st, even with nothing sent', !reportDueNow(on, '2026-12-01T18:00:00.000Z', LA) && !reportDueNow(on, '2026-12-03T23:59:00.000Z', LA));
+  ok('266: due on the 4th on the site’s clock, from nine in the morning (Dec 4, 9:00 in Los Angeles is 17:00 UTC; builder item 751)', reportDueNow(on, '2026-12-04T17:00:00.000Z', LA) && !reportDueNow(on, '2026-12-04T16:59:00.000Z', LA) && !reportDueNow(on, '2026-12-04T08:30:00.000Z', LA));
+  ok('266: a site without Google waits for nothing', reportDueNow(on, '2026-12-04T15:00:00.000Z', NY, { connected: false, stored_at: null }));
+  ok('266: a site with Google waits until its month was read on or after the 4th', !reportDueNow(on, '2026-12-04T15:00:00.000Z', NY, { connected: true, stored_at: '2026-12-03T07:00:00.000Z' }) && reportDueNow(on, '2026-12-04T15:00:00.000Z', NY, { connected: true, stored_at: '2026-12-04T07:01:00.000Z' }));
+  ok('266: with Google connected and nothing stored, it waits', !reportDueNow(on, '2026-12-05T15:00:00.000Z', NY, { connected: true, stored_at: null }));
+  ok('266: on the 6th it goes whatever Google did', reportDueNow(on, '2026-12-06T15:00:00.000Z', NY, { connected: true, stored_at: null }) && !reportDueNow(on, '2026-12-07T15:00:00.000Z', NY, { connected: true, stored_at: null }));
   ok('266: googleMonthIn is the 4th of the month after, UTC', googleMonthIn('2026-12-04T00:00:00.000Z', '2026-11') && !googleMonthIn('2026-12-03T23:59:59.000Z', '2026-11') && !googleMonthIn(null, '2026-11') && googleMonthIn('2027-01-04T07:00:00.000Z', '2026-12'));
   ok('266: the job wakes only when some clock is on a send day', !anyZoneInSendDays('2026-12-02T12:00:00.000Z') && anyZoneInSendDays('2026-12-03T13:00:00.000Z') && anyZoneInSendDays('2026-12-06T12:00:00.000Z') && anyZoneInSendDays('2026-12-07T11:00:00.000Z') && !anyZoneInSendDays('2026-12-15T12:00:00.000Z'));
   // the map grid scans in the last week of the month
