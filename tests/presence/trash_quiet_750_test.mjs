@@ -131,6 +131,16 @@ for (const job of JOBS) {
   ok('…and the next run, 15 minutes later, sends it', to(c).length === 1 && !sweepIssues({ job: next }).length, JSON.stringify({ next, mails: out.mails.map((m) => m.subject) }));
 }
 
+// ═══ a recurring invoice is a bill the studio set up, as a retainer is: it goes on its day in the Trash too, and the box says so ═══
+{
+  world(NOW);
+  const { runRecurringInvoices } = await import(`${P}/routes/recurring_invoices.ts`);
+  const two = ['In Use Bakery', 'Trashed Bakery'].map((name) => client({ name, trashed: name === 'Trashed Bakery' }));
+  for (const c of two) add('presence_recurring_invoices', { id: uid(), site_id: STUDIO, deal_id: deal(c).id, title: 'Monthly care', amount_cents: 15000, currency: 'usd', every: 'month', day_of_month: 5, next_on: day(0), due_days: 14, status: 'active', taxed: false, deleted_at: null, resumed_at: null, paused_reason: null, created_at: ago(30), updated_at: ago(30) });
+  const went = await quiet(() => runRecurringInvoices()); await settled(() => out.mails.length >= 2);
+  for (const c of two) ok(`a recurring invoice: ${c.name} gets it on its day`, out.mails.filter((m) => m.to.includes(c.email)).length === 1, JSON.stringify({ went, mails: out.mails.map((m) => [m.to, m.subject]) }));
+}
+
 // ═══ their next piece of work, not won yet: the deal isn't tied to the customer, its person is ═══
 {
   world(NOW);
