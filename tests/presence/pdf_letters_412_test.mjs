@@ -19,6 +19,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 const P = '../../supabase/functions/presence';
 const { winAnsi, textWidth, wrapText, PdfDoc } = await import(`${P}/lib/pdf.ts`);
+const { printed } = await import('../../supabase/functions/_shared/pdf_letters.ts');
 const { documentPdf, statementPdf, pdfFileName } = await import(`${P}/lib/doc_pdf.ts`);
 const { reportPdf: monthlyPdf, reportFileName } = await import(`${P}/lib/report_pdf.ts`);
 const { healthPdf } = await import(`${P}/lib/health_memory.ts`);
@@ -159,6 +160,15 @@ for (const [name, [typed, printed]] of Object.entries(ACCENTS)) {
     ok(`signs: ${name} (free tools report)`, both(typed).includes(want), JSON.stringify(both(typed).slice(-9)));
   }
   eq('the bytes: an emoji is no question mark', winAnsi('a😀b'), [97, 32, 98]);
+  // a long run of blanks, or of powers, once took seconds: each of them was tried as the first. Weighed against words of the
+  // same length, best of four turns each, so a busy machine slows both
+  const size = 20000, plain = 'Łódź jest '.repeat(size / 10);
+  for (const [name, long] of [['spaces and tabs', 'a' + ' \t'.repeat(size / 2) + 'ł'], ['brackets, then spaces', '('.repeat(size / 2) + ' '.repeat(size / 2) + 'ł'], ['spaces, then an emoji', 'a' + ' '.repeat(size) + '🌸ł'], ['raised twos', '²'.repeat(size) + 'ł']]) {
+    const took = (t) => { const from = performance.now(); printed(t); return performance.now() - from; };
+    let a = 1e9, b = 1e9;
+    for (let i = 0; i < 4; i++) { a = Math.min(a, took(long)); b = Math.min(b, took(plain)); }
+    ok(`${size} of them in a row take about as long as ${size} letters: ${name}`, a < b * 12, `${a.toFixed(1)} ms, and ${b.toFixed(1)} ms for the words`);
+  }
   eq('what is printed prints as itself', cases.map(([t]) => say(t)).filter((t) => say(t) !== t), []);
 }
 

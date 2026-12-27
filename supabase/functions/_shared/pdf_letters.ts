@@ -41,8 +41,9 @@ const WORD_SIGN = `[${Object.keys(WORDS).join('')}]`;
 const APART = new RegExp(`(?<=[\\p{L}\\p{N}])(?=${WORD_SIGN})|(?<=${WORD_SIGN})(?=[\\p{L}\\p{N}])|(?<=\\p{N})(?=[⅐-⅞↉])`, 'gu');
 // an emoji, a flag's half, a music note: a picture with no words, which goes with the space it took
 const PICTURE = /[\p{So}\p{Co}\p{Extended_Pictographic}\u{1f3fb}-\u{1f3ff}]/gu;
-const GONE = '\ue001', GONES = /([^\S\n]*)(?:\ue001[\u200d\ufe0e\ufe0f\u20e3\u{e0020}-\u{e007f}]*([^\S\n]*))+/gu;
-const POWER = /[⁰¹²³⁴-⁹⁺⁻]*[⁰⁴-⁹⁺⁻][⁰¹²³⁴-⁹⁺⁻]*/g;
+// both patterns start at the first of a run only: tried again from each of ten thousand blanks in a row, one took seconds
+const GONE = '\ue001', GONES = /(?<![^\S\n])([^\S\n]*)(?:\ue001[\u200d\ufe0e\ufe0f\u20e3\u{e0020}-\u{e007f}]*([^\S\n]*))+/gu;
+const POWER = /(?<![⁰¹²³⁴-⁹⁺⁻])[⁰¹²³⁴-⁹⁺⁻]*[⁰⁴-⁹⁺⁻][⁰¹²³⁴-⁹⁺⁻]*/g;
 const RUN = /\ue000(?:[^\p{L}\p{N}\n()[\]{}\ue000]*\ue000)+/gu;
 const SEEN = /[^\s\p{Cc}\p{Cf}\p{Cs}\p{M}\ufffd]/u;   // something a reader would see
 const READY = /^[\n\x20-\x7e\u00a0-\u00ac\u00ae-\u00ff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*$/;
