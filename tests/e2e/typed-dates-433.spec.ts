@@ -439,14 +439,18 @@ async function cards(page: Page, over: Body = {}) {
   let now: Body = { blocks: [], section_meta: { blocks: [], pages: {} }, pages: [], ...BAR, popup: { ...POP }, ...over };
   const puts: Body[] = [];
   await installApp(page, { api: { ...EDITOR, '/settings': { data: now } } as never });
-  await page.route('**/functions/v1/presence/settings', (route) => {
+  const how = { slow: 0, no: (_b: Body): boolean => false };
+  await page.route('**/functions/v1/presence/settings', async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     const body = route.request().postDataJSON() as Body;
+    if (how.no(body)) return route.fulfill(json({ error: 'oops', message: 'That didn’t save.' }, 500));
     puts.push(body); now = { ...now, ...body };
-    return route.fulfill(json({ data: now }));
+    const answer = json({ data: now });
+    if (how.slow) await new Promise((r) => setTimeout(r, how.slow));
+    return route.fulfill(answer);
   });
   await page.goto('/presence.html#updates');
-  return { puts, kept: () => now };
+  return { puts, kept: () => now, how };
 }
 const CARDS: Array<{ name: string; box: string; words: string; day: (kept: Body) => string; with: (day: string) => Body }> = [
   { name: 'the announcement bar: its last day', box: '#ann-until', words: '#ann-text', day: (s) => (s.announcement_expires_at || '').slice(0, 10), with: (day) => ({ announcement_expires_at: `${day}T23:59:59Z` }) },
@@ -523,6 +527,52 @@ test('Undo puts both cards back as they are saved, and the same words typed agai
   await undo.click();
   await expect(heading).toHaveValue(POP.heading);
   await expect.poll(() => kept().popup.heading).toBe(POP.heading);
+});
+/** What the two cards say is what is saved, whatever was pressed. */
+const saysWhatIsSaved = (page: Page, kept: () => Body) => expect.poll(async () => {
+  const shown = await page.evaluate(() => Object.fromEntries(['ann-text', 'ann-until', 'pop-heading', 'pop-text', 'pop-phones'].map((id) => { const e = document.getElementById(id) as HTMLInputElement | null; return [id, e && (e.type === 'checkbox' ? e.checked : e.value)]; })));
+  const s = kept(), saved: Body = { 'ann-text': s.announcement_text, 'ann-until': (s.announcement_expires_at || '').slice(0, 10), 'pop-heading': s.popup.heading, 'pop-text': s.popup.text, 'pop-phones': s.popup.phones };
+  return Object.keys(saved).filter((k) => shown[k] !== saved[k]).map((k) => `${k} says ${shown[k]}, saved is ${saved[k]}`);
+}).toEqual([]);
+for (const [what, box, words, before] of [['the bar’s last day', '#ann-until', '2027-01-31', '#pop-heading'], ['the pop-up’s words', '#pop-text', 'Join our list', '#ann-text']]) test(`Undo after a save that failed: ${what} never go out behind the card`, async ({ page }) => {
+  await pinClock(page);
+  await page.addInitScript(() => { (window as unknown as { DDS_AUTO_RETRY_MS: number }).DDS_AUTO_RETRY_MS = 1200; });   // the page sends what failed again by itself
+  const { puts, kept, how } = await cards(page, { announcement_expires_at: '2026-12-24T23:59:59Z' });
+  await page.locator(before).fill('Another line'); await page.locator(before).blur();
+  await expect.poll(() => puts.length).toBe(1);
+  await settled(page);
+  how.no = () => true;
+  await page.locator(box).fill(words); await page.locator(box).blur();
+  await expect(page.locator('#topWhisper')).toContainText('Not saved');
+  how.no = () => false;
+  await page.locator('#btnUndoTop').click();
+  await expect(page.locator(before)).not.toHaveValue('Another line');
+  await page.waitForTimeout(2500);
+  await settled(page);
+  await saysWhatIsSaved(page, kept);
+});
+test('typed or ticked in those cards while an Undo is on its way: each says what is saved', async ({ page }) => {
+  await pinClock(page);
+  const { puts, kept, how } = await cards(page, { announcement_expires_at: '2026-12-24T23:59:59Z' }), undo = page.locator('#btnUndoTop');
+  const goOn: Array<() => Promise<void>> = [
+    async () => { await page.locator('#ann-text').click(); await page.keyboard.type(' and Tuesday'); },
+    async () => { await page.locator('#ann-until').fill('2027-01-15'); await page.locator('#ann-until').blur(); },
+    async () => { await page.locator('#pop-phones').click(); await page.locator('#pop-phones').blur(); },
+  ];
+  for (const go of goOn) {
+    how.slow = 0;
+    const n = puts.length;
+    await page.locator('#ann-text').fill(`Open again on Monday, ${n}`); await page.locator('#ann-text').blur();
+    await expect.poll(() => puts.length).toBe(n + 1);
+    await settled(page);
+    how.slow = 900;
+    await undo.click();
+    await expect.poll(() => puts.length).toBe(n + 2);
+    await go();
+    await page.waitForTimeout(2200);
+    await settled(page);
+    await saysWhatIsSaved(page, kept);
+  }
 });
 test.describe('the words fit in those cards', () => {
   for (const c of CARDS) test(c.name, async ({ page }) => {

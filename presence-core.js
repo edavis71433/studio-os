@@ -12062,7 +12062,10 @@ async function undoSync(rec, vals, r) {
     remountSectionsCard();
     if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true);
     fillSingles();
-    remountInPlace("annCard", mountAnnouncementCard, true);   // and the pop-up's and "Message us" under it, all from what is saved now
+    // the bar's card, the pop-up's and "Message us" under it, all from what is saved now. What of theirs didn't save goes with
+    // the boxes that held it: sent again a while later, it was saved behind a card that said something else
+    ["announcement", "popup", "message_bubble"].forEach((k) => saveLanded("settings:" + k));
+    remountInPlace("annCard", mountAnnouncementCard, true);
   }
 }
 // Item 320: a section step taken on another page opens that page first, then runs again.
@@ -12643,6 +12646,8 @@ function mountAnnouncementCard() {
   $("ann-url").value = S.settings.announcement_url || "";
   $("ann-until").value = (S.settings.announcement_expires_at || "").slice(0, 10);
   const annDay = cardDay($("ann-until"), () => annSave());
+  // a card an Undo drew again while a save of its was still out: the new one says what that saved
+  const landed = (from) => { scheduleChangesRefresh(); if (from && !from.isConnected) remountInPlace("annCard", mountAnnouncementCard); };
   const annBody = () => {
     const until = annDay();
     return { announcement_text: $("ann-text").value.trim(), announcement_url: $("ann-url").value.trim(), announcement_expires_at: until ? until + "T23:59:59Z" : null };
@@ -12652,7 +12657,7 @@ function mountAnnouncementCard() {
     const body = annBody(), sig = JSON.stringify(body);
     if (sig === annSaved) return;
     whisper("topWhisper", "saving");
-    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); landed(card); }
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
@@ -12664,11 +12669,11 @@ function mountAnnouncementCard() {
   if (oldPop) oldPop.remove();
   if (oldMu) oldMu.remove();
   loadPopupCard().then((m) => {
-    m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
-      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+    const pop = m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
+      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => landed(pop) });
     // builder item 514: the "Message us" button's card, under the pop-up's
-    if (m.mountBubble) m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
-      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+    const mu = m.mountBubble && m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
+      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: () => landed(mu) });
   }).catch(() => {});
 }
 // Builder item 514: the "Message us" button's save, waiting for Try again the same way as the pop-up's
