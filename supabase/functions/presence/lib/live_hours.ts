@@ -16,15 +16,21 @@ export const copyOf = (c: any): LiveCopy => copy(c?.locations, c?.settings?.indu
 
 const PARTS = 'locations:content->locations,kind:content->settings->industry,name:content->identity->>business_name,phone:content->identity->>phone,email:content->identity->>email';
 /** The version now live, or null for a site that was never published (or whose live copy was cleared long ago: what is typed is
- *  all there is). One read, joined; a database that doesn't take the join is asked in two. A read that fails throws, so nobody
- *  is offered a time on a guess. */
+ *  all there is), and for one hosted elsewhere, which no publish of ours reaches, whatever it had here before (builder item
+ *  1095). One read, joined; a database that doesn't take the joins is asked in two steps. A read that fails throws, so nobody is
+ *  offered a time on a guess. */
 export async function liveCopy(siteId: string): Promise<LiveCopy | null> {
   const newest = (more: string) => svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&select=snapshot_id${more}&order=created_at.desc&limit=1`);
-  let r = await newest(`,copy:presence_snapshots!presence_publishes_snapshot_id_fkey(${PARTS})`);
+  let r = await newest(`,site:presence_sites!presence_publishes_site_id_fkey(edition),copy:presence_snapshots!presence_publishes_snapshot_id_fkey(${PARTS})`);
   if (!r.ok && r.status >= 300 && r.status < 500) r = await newest('');
   const up = mustRows(r, 'the live version')[0];
   if (!up?.snapshot_id) return null;
-  const c = up.copy !== undefined ? up.copy : mustRows(await svc(`presence_snapshots?id=eq.${up.snapshot_id}&site_id=eq.${siteId}&select=${PARTS}&limit=1`), 'the live version')[0];
+  let { site, copy: c } = up;
+  if (c === undefined) {
+    const [s, v] = await Promise.all([svc(`presence_sites?id=eq.${siteId}&select=edition&limit=1`), svc(`presence_snapshots?id=eq.${up.snapshot_id}&site_id=eq.${siteId}&select=${PARTS}&limit=1`)]);
+    [site, c] = [mustRows(s, 'the site')[0], mustRows(v, 'the live version')[0]];
+  }
+  if (site?.edition === 'monitor') return null;
   if (!c) throw new ReadFailed('the live version');
   return copy(c.locations, c.kind, c.name, c.phone, c.email);
 }

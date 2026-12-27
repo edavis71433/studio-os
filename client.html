@@ -31,6 +31,7 @@
   @media (prefers-color-scheme:dark){:root{--bg:#171320;--card:#1f1a2b;--ink:#efeaf7;--soft:#a79ebc;--faint:#948bad;--line:#2a2338;--p:#b79ceb;--p-deep:#cdb6f2;--p-soft:#241d38;--on-p:#171320;--good:#8bbf9f;--good-soft:#1f2a24;--warn:#d3ac6e;--warn-soft:#2a2316;--act-file:#85b7cf;--act-note:#c9a3c2;--chrome:#120e1b;--on-chrome:#efeaf7;--on-chrome-soft:#b4a9cc;--chrome-accent:#cdb6f2;--shadow:0 1px 2px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.28);--shadow-lift:0 2px 4px rgba(0,0,0,.24),0 14px 34px rgba(0,0,0,.34)}}
   :root[data-theme="light"]{--bg:#faf8f5;--card:#fff;--ink:#1b1525;--soft:#6b6478;--faint:#6f677d;--line:#eee9e0;--p:#5b3fa0;--p-deep:#432e78;--p-soft:#efeafa;--on-p:#fff;--good:#33664b;--good-soft:#e7f1ea;--warn:#775d31;--warn-soft:#f3ead9;--act-file:#31708e;--act-note:#8a5a83;--chrome:#241d38;--on-chrome:#efeaf7;--on-chrome-soft:#b4a9cc;--chrome-accent:#cdb6f2}
   :root[data-theme="dark"]{--bg:#171320;--card:#1f1a2b;--ink:#efeaf7;--soft:#a79ebc;--faint:#948bad;--line:#2a2338;--p:#b79ceb;--p-deep:#cdb6f2;--p-soft:#241d38;--on-p:#171320;--good:#8bbf9f;--good-soft:#1f2a24;--warn:#d3ac6e;--warn-soft:#2a2316;--act-file:#85b7cf;--act-note:#c9a3c2;--chrome:#120e1b;--on-chrome:#efeaf7;--on-chrome-soft:#b4a9cc;--chrome-accent:#cdb6f2}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) [type=date]{color-scheme:dark}} :root[data-theme="dark"] [type=date]{color-scheme:dark}   /* its little calendar (builder item 1095) */
   *{box-sizing:border-box;margin:0}
   /* builder item 486: the band runs edge to edge with 100vw, which counts a desktop's scrollbar, so
      every page scrolled sideways by its width with a mouse; nothing here is wider than the window */
@@ -957,7 +958,7 @@
 <nav id="tabnav" class="tabnav" aria-label="Portal sections" hidden></nav>
 <div class="wrap">
   <div id="pnotice" class="pnotice" role="status" hidden></div>
-  <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
+  <main id="main"><div class="spin" role="status" aria-label="Loading"></div></main>
   <footer><span id="footby">by your studio</span> — you see only what your studio shares with you.<span id="footout" hidden><br><a class="link" href="#" id="signout" style="font-size:12.5px">Sign out</a></span></footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

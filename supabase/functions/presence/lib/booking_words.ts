@@ -3,7 +3,8 @@
 // a time is held while its deposit is paid, and the rules for the reminders. A file of its own since
 // builder item 978: the 15-minute job reads these at every run (commerce/lifecycle.ts,
 // commerce/deposits.ts), and it loaded the whole slot engine with them. lib/booking.ts hands the
-// same names on. Pure, imports nothing.
+// same names on. Pure; the time arithmetic (lib/zoned_time.ts) is all it imports.
+import { utcToWall, wallToUtc } from './zoned_time.ts';
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const LOCAL_DT_RE = /^\d{4}-\d{2}-\d{2}T([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -34,9 +35,18 @@ export function zoneWords(tz?: string | null): string {
   } catch { /* a zone this server doesn't know: by its town, below */ }
   return `${z.split('/').pop()!.replace(/_/g, ' ')} time`;
 }
+/** The clock a time is on, and which of the two it is on the night the clocks go back and an hour comes twice: "Pacific time
+ *  (before the clocks go back)" (builder item 1095). `ms`: the moment, where it is known; else the one a booking for that time
+ *  is kept at. */
+export function clockWords(local: string, tz?: string | null, ms?: number): string {
+  const zone = zoneWords(tz), z = String(tz || '').trim(), at = ms ?? wallToUtc(Date.parse(`${local}Z`), z), HOUR = 3_600_000;
+  if (!zone || !Number.isFinite(at)) return zone;
+  const again = (d: number) => utcToWall(at + d, z) === utcToWall(at, z);
+  return zone + (again(HOUR) ? ' (before the clocks go back)' : again(-HOUR) ? ' (after the clocks go back)' : '');
+}
 /** "2026-07-20T14:30" → "Monday, Jul 20 at 2:30 PM" (null when malformed). With the business's zone, as a customer
- *  reads it: "… at 2:30 PM Pacific time" (builder item 977); the owner's own lists and alerts go without. */
-export function humanSlot(local: string, tz?: string | null): string | null {
+ *  reads it: "… at 2:30 PM Pacific time" (builder item 977); the owner's own lists and alerts go without. `ms` as above. */
+export function humanSlot(local: string, tz?: string | null, ms?: number): string | null {
   if (!LOCAL_DT_RE.test(local)) return null;
   const [date, time] = local.split('T');
   const dow = dayOfWeek(date); if (dow == null) return null;
@@ -44,7 +54,7 @@ export function humanSlot(local: string, tz?: string | null): string | null {
   const [hh, mm] = time.split(':').map(Number);
   const ampm = hh < 12 ? 'AM' : 'PM';
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
-  const zone = zoneWords(tz);
+  const zone = clockWords(`${date}T${time.padStart(5, '0')}`, tz, ms);
   return `${DAYS[dow]}, ${MONTHS[mo - 1]} ${d} at ${h12}:${String(mm).padStart(2, '0')} ${ampm}${zone ? ` ${zone}` : ''}`;
 }
 /** cents → "$40" / "$39.50" (null when no price). Pure. */

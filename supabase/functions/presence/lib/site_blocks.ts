@@ -2780,7 +2780,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-err{color:#b42318;margin:0;min-height:1em}
 .bk-done{text-align:center;padding:14px 0}
 .bk-done-ic{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--accent);color:#fff;font-size:1.5rem;margin:0 auto 8px}
-.bk-done-msg{font-weight:600;margin:0}
+.bk-done-msg{font-weight:600;margin:0 0 12px}
 /* ── Phase T-STYLE · curated per-section style options (owner picks; never raw CSS) ── */
 /* background: 'tinted' = a brand-derived, contrast-safe wash; 'plain' = clears the
    auto-alternate band. .block.<class> ties the (0,2,0) specificity of .block.alt and

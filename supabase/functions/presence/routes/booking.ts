@@ -46,7 +46,7 @@ import { siteOrigin, SITE_COLS, type SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
-  slotEndLocal, onClock, humanSlot, zoneWords, priceText, type BookingConfig, type AppointmentType,
+  slotEndLocal, onClock, clockWords, humanSlot, zoneWords, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
   payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES, DEPOSIT_SAY,
 } from '../lib/booking.ts';
@@ -676,7 +676,7 @@ export function payFor(type: { pay_url?: string }, status: string): { url: strin
 /** Item 312: the words for a time held while its deposit is paid: how much, until when (in the
  *  business's own time), what happens if it isn't paid, and the service's refund rule. */
 export function heldMessage(service: string, when: string, cents: number, refundHours: number | null, payByMs: number, tz: string): string {
-  const until = humanSlot(wallString(utcToWall(payByMs, tz)), tz)?.split(' at ')[1] || '';
+  const until = humanSlot(wallString(utcToWall(payByMs, tz)), tz, payByMs)?.split(' at ')[1] || '';
   return `One more step: pay the ${priceText(cents)} deposit to book ${service} on ${when}. The time is held for you${until ? ` until ${until}` : ` for ${HOLD_MINUTES} minutes`}. If it isn’t paid by then, the time goes back and nothing is charged. ${depositRuleText(refundHours)}`;
 }
 /** The same person sending the same time again (a slow first try): a booking hears it went
@@ -1170,7 +1170,7 @@ function ownerAppt(a: any): Record<string, unknown> {
   const out: Record<string, unknown> = Object.fromEntries(APPT_COLS.map((k) => [k, a[k] ?? null]));
   out.price_text = priceText(a.price_cents);
   out.when = humanSlot(String(a.slot_start_local || ''));
-  out.clock = zoneWords(a.timezone);   // builder item 998: the page says it beside the time where it isn't the business's clock
+  out.clock = clockWords(String(a.slot_start_local || ''), a.timezone);   // builder item 998: the page says it beside the time where it isn't the business's clock, or (1095) comes twice
   if (a.deposit_cents && a.deposit_state) {
     out.deposit_state = a.deposit_state;
     out.deposit_text = depositWords(a);
@@ -1384,7 +1384,7 @@ function depositView(appt: any, state: string, tz: string): Record<string, unkno
   if (!appt.deposit_cents || !appt.deposit_state) return {};
   const d = priceText(appt.deposit_cents), hours = appt.deposit_refund_hours ?? null;
   const payBy = (Date.parse(String(appt.hold_until || '')) || 0) - HOLD_GRACE_MS;
-  const until = state === 'held' && payBy > 0 ? humanSlot(wallString(utcToWall(payBy, tz)), tz)?.split(' at ')[1] || '' : '';
+  const until = state === 'held' && payBy > 0 ? humanSlot(wallString(utcToWall(payBy, tz)), tz, payBy)?.split(' at ')[1] || '' : '';
   const refundNow = depositRefundable(hours, Date.parse(String(appt.slot_start || '')), Date.now());
   return { deposit: {
     amount: d, state: appt.deposit_state, rule: depositRuleText(hours), held_until: until,

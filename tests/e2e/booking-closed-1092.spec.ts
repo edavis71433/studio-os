@@ -132,6 +132,8 @@ test.describe('a booking made before the business closed (builder item 1092)', (
     const posts = await mine(page, { can_move: false, closed: NOTE });
     await expect(page.locator('.note')).toHaveText(NOTE);
     await expect(page.locator('main')).toContainText('The time can’t be changed here just now. To change it, call (818) 555-0142.');
+    const [cancel, note] = [await page.getByRole('button', { name: 'Cancel booking' }).boundingBox(), await page.locator('.note').boundingBox()];
+    expect(note!.y - (cancel!.y + cancel!.height), 'room between the button and the notice').toBeGreaterThanOrEqual(12);
     await expect(page.locator('main')).not.toContainText('Online booking is off');
     await expect(page.getByRole('button', { name: 'Pick another time' })).toHaveCount(0);
     expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);

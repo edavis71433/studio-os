@@ -1756,11 +1756,17 @@ $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwi
 // still to come (`closed_note`, lib/hours_note.ts), here and in Bookings, each with the way to the other. "Keep taking bookings
 // for later" is one of Bookings' own choices: it counts at once, with no publish. Shown once the server knows it.
 const closedAgain = () => { if (HB_BOOK) HB_BOOK.closed_note = ""; renderHoursBooking(); };   // the line is read again with the changes
-function closedSaid(id, s, words, to) {
-  const p = $(id); if (!p) return;
-  if (p.hidden = !(p.textContent = (s && s.closed_note) || "")) return;
-  const b = el("button", "textact", words); b.type = "button"; b.addEventListener("click", to); p.append(" ", b);
+// A line about bookings: its words, then a button for each answer ([words, what it does]). Read again and the same, it stays as
+// it is: the keyboard keeps its place, and a screen reader isn't told twice (builder items 998 and 1095)
+function sayLine(p, say, ...answers) {
+  const key = JSON.stringify([say, answers.map((a) => a[0])]);
+  if (!p || p.said === key) return;
+  const here = p.contains(document.activeElement);
+  p.said = key; p.hidden = !(p.textContent = say);
+  answers.forEach(([words, to]) => { const b = el("button", "textact", words); b.type = "button"; b.addEventListener("click", to); p.append(" ", b); });
+  if (here) (p.querySelector("button") || $("bizTz")).focus();   // the answer pressed is gone with its question
 }
+const closedSaid = (id, s, words, to) => sayLine($(id), (s && s.closed_note) || "", ...(s && s.closed_note ? [[words, to]] : []));
 async function saveClosedKeep(now) {
   saveLanded("bookings:keep_when_closed");
   const set = (v) => { $("closedKeep").checked = v; if (HB_BOOK) HB_BOOK.keep_when_closed = v; };
@@ -4478,19 +4484,12 @@ let HB_BOOK, HB_ASK = 0, TZ_SAID = null;   // the booking settings as Business d
 // Builder item 998: one time zone for the business, picked in its Hours card, and Bookings goes by the same one. The server says
 // whose clock bookings are on, what there is to ask (the two differ, or the address is on another clock) and what a pick did
 // (`clock`, lib/business_clock.ts). TZ_SAID: the zone picked last, those words, and what there was to ask then
-function clockSaid(p, c, words, more = []) {
-  const all = words ? more : (c && c.offers) || [], say = words || (c && c.say) || "", key = JSON.stringify([say, all]);
-  if (p.said === key) return;   // read again and the same: the keyboard stays where it is
-  const here = p.contains(document.activeElement);
-  p.said = key; p.hidden = !(p.textContent = say);
-  all.forEach((o) => { const b = el("button", "textact", o.label); b.type = "button"; b.addEventListener("click", () => (o.go ? goBusinessHours("bizTz") : o.keep ? keepZone() : saveZone(o.zone))); p.append(" ", b); });
-  if (here) (p.querySelector("button") || $("bizTz")).focus();   // the answer pressed is gone with its question
-}
+const clockSaid = (p, c) => sayLine(p, (c && c.say) || "", ...((c && c.offers) || []).map((o) => [o.label, () => (o.keep ? keepZone() : saveZone(o.zone))]));
 function drawClock() {
   const c = HB_BOOK && HB_BOOK.clock, z = (S.location && S.location.timezone) || (c && c.zone) || BK_TZS[0], sel = $("bizTz");
   if (![...sel.options].some((o) => o.value === z)) sel.replaceChildren(...[...new Set([...BK_TZS, z])].map((v) => { const o = el("option", null, bkTzWords(v)); o.value = v; return o; }));
   if (sel.value !== z) sel.value = z;
-  clockSaid($("bizTzSay"), c, TZ_SAID && TZ_SAID[0] === z && c && TZ_SAID[2] === c.say && TZ_SAID[1]);
+  if (TZ_SAID && TZ_SAID[1] && TZ_SAID[0] === z && c && TZ_SAID[2] === c.say) sayLine($("bizTzSay"), TZ_SAID[1]); else clockSaid($("bizTzSay"), c);
 }
 async function saveZone(z) {
   saveLanded("location:timezone");
@@ -4519,9 +4518,9 @@ function readHoursBooking() {
 }
 const bkHealthSays = (s) => !s.health_practice ? "" : (s.health_practice === "live" ? "Your live site is still a health practice’s, so until you publish" : "Your site is a health practice’s, so") + " visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.";
 // Bookings' own two lines, as the settings now stand
-function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); closedSaid("bkClosed", s, "Change it in Business details", () => goBusinessHours("closedSwitch"));
-  const p = $("bkClock"), c = s.clock; if (!p || !c) return;   // item 998
-  clockSaid(p, c, c.say ? "" : "These times are " + c.words + ".", [{ label: "Change it in Business details", go: true }]); }
+function bkSaid(s) { sayLine($("bkHoursNote"), s.hours_note || ""); sayLine($("bkHealthLine"), bkHealthSays(s)); closedSaid("bkClosed", s, "Change it in Business details", () => goBusinessHours("closedSwitch"));
+  const p = $("bkClock"), c = s.clock;   // item 998
+  if (c && c.say) clockSaid(p, c); else if (c) sayLine(p, "These times are " + c.words + ".", ["Change it in Business details", () => goBusinessHours("bizTz")]); }
 // Bookings, at one of its cards: its first control has the keyboard, or the card itself
 function goBookings(id) {
   go("bookings");
@@ -4540,20 +4539,13 @@ function renderHoursBooking() {
   const s = HB_BOOK;
   $("closedKeepRow").hidden = !(s && s.enabled && "keep_when_closed" in s && S.location && S.location.temporarily_closed); $("closedKeep").checked = !!(s && s.keep_when_closed);
   closedSaid("closedBook", s, "Open Bookings", () => goBookings("bkComing"));
-  p.textContent = "";
-  if (!s || !s.enabled) { p.hidden = true; return; }   // online booking off: nothing follows these hours yet
+  if (!s || !s.enabled) return sayLine(p, "");   // online booking off: nothing follows these hours yet
   const own = s.hours_from === "own" || (Array.isArray(s.weekly) && s.hours_from !== "business" && s.weekly.some((d) => Array.isArray(d) && d.length));
-  if (own) {
-    const line = bkHoursLine(s.weekly);
-    p.appendChild(document.createTextNode("Online booking uses its own hours" + (line ? ": " + line.replace(/\.$/, "") + ". " : ". ") + "A change here doesn’t move them. "));
-    const b = el("button", "textact", "Change them in Bookings"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b);
-  } else {
-    const mode = (S.location && S.location.hours_mode) || "";
-    p.appendChild(document.createTextNode(mode === "always" ? "Online booking follows these hours: any hour, every day. " : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment. " : "Online booking follows these hours. "));
-    if (mode === "appointment") { const b = el("button", "textact", "Give bookings their own hours"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b); }
-  }
-  p.append(" " + (s.hours_note || "") + (s.health_practice === "live" ? " Bookings name no service and take no note until you publish, as your live site is a health practice’s." : ""));
-  p.hidden = false;
+  const mode = (S.location && S.location.hours_mode) || "", week = own ? bkHoursLine(s.weekly) : "";
+  const say = own ? "Online booking uses its own hours" + (week ? ": " + week.replace(/\.$/, "") : "") + ". A change here doesn’t move them."
+    : mode === "always" ? "Online booking follows these hours: any hour, every day." : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment." : "Online booking follows these hours.";
+  sayLine(p, [say, s.hours_note, s.health_practice === "live" && "Bookings name no service and take no note until you publish, as your live site is a health practice’s."].filter(Boolean).join(" "),
+    ...(own || mode === "appointment" ? [[own ? "Change them in Bookings" : "Give bookings their own hours", goBookingHours]] : []));
 }
 function bkGatherSettings(root) {
   const g = (sel) => root.querySelector(sel);
@@ -4627,7 +4619,7 @@ function renderBookings(wrap, appts, more = 0) {
   const bizNote = el("p", "hint bk-biz-hours", bizMode === "always" ? "Your business is open 24 hours, so bookings can be taken at any hour. "
     : bizLine ? (bizMode === "appointment" ? "Your site shows By appointment. Bookings take the weekly hours saved in Business details: " + bizLine + " " : bizLine + " Bookings follow your business hours. ")
     : "Your business hours aren’t set yet. Add them in Business details, or choose different hours for bookings. ");
-  const hoursNote = el("p", "hint"); hoursNote.id = "bkHoursNote";   // item 978: bkSaid fills it; it goes under the days
+  const hoursNote = el("p", "hint"); hoursNote.id = "bkHoursNote"; hoursNote.setAttribute("aria-live", "polite");   // item 978: bkSaid fills it; it goes under the days
   [bizNote, hoursNote].forEach((p) => { p.style.margin = "0 0 12px"; });
   { const go3 = el("button", "textact", "Change them in Business details"); go3.type = "button"; go3.id = "bkBizHoursGo"; go3.addEventListener("click", goBusinessHours); bizNote.appendChild(go3); }
   c2.appendChild(bizNote);

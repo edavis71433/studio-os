@@ -1,6 +1,6 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 
 // Builder item 978: the hours online booking goes by, as the owner reads them. The server hands the hours over in times a
 // time box can hold, so an end at midnight comes as 00:00 and a day open around the clock as 00:00 to 00:00: Bookings and
@@ -40,6 +40,14 @@ test.describe('hours that reach midnight, in words (builder item 978)', () => {
     await open(page, '#business', { hours_from: 'own', weekly: [[], [], [], [], [], [{ start: '18:00', end: '02:00' }], [{ start: '12:00', end: '00:00' }]] });
     await expect(page.locator('#hoursBooking')).toContainText('Online booking uses its own hours: Friday, 6 PM to 2 AM. Saturday, 12 PM to midnight. A change here doesn’t move them.');
   });
+});
+
+/** How far from one line a day's row is: its name with its first opening, the two times of each opening, and on a day with one opening its Closed box too. */
+const offLine = (row: Locator) => row.evaluate((r) => {
+  const mid = (e: Element) => { const b = e.getBoundingClientRect(); return (b.top + b.bottom) / 2; }, spread = (a: number[]) => Math.max(...a) - Math.min(...a);
+  const lines = [...r.querySelectorAll('.hrow-iv')].map((l) => [...l.querySelectorAll('input')].map(mid));
+  lines[0].push(mid(r.querySelector('.day')!)); if (lines.length === 1) lines[0].push(mid(r.querySelector('.closedlab')!));
+  return Math.max(...lines.map(spread));
 });
 
 const RULE = 'A day you close stops taking bookings at once. A day you open starts when you publish.';
@@ -87,6 +95,37 @@ test.describe('what waits for a publish, said where the hours are typed (builder
     expect(seen.violations.map((v) => v.id)).toEqual([]);
     await pressPublish(page);
     await expect(line).toHaveText(`Online booking follows these hours. ${RULE}`);
+  });
+
+  test('a screen reader hears the new sentence once, and not the same one again (builder item 1095)', async ({ page }) => {
+    await openLive(page, '#business');
+    const line = page.locator('#hoursBooking');
+    await expect(line).toHaveText(`Online booking follows these hours. ${RULE}`);
+    await expect(line).toHaveAttribute('aria-live', 'polite');
+    await line.evaluate((p) => { const w = window as unknown as { told: string[] }; w.told = []; new MutationObserver(() => w.told.push(p.textContent || '')).observe(p, { childList: true, characterData: true, subtree: true }); });
+    const closed = page.locator('#hoursGrid').getByRole('checkbox', { name: 'Closed' });
+    await closed.first().check();
+    await expect(line).toHaveText(`Online booking follows these hours. ${CLOSED}`);
+    const again = page.waitForResponse((r) => r.url().endsWith('/bookings/settings'));
+    await closed.nth(1).check();   // the server's sentence is the same after this one
+    await again;
+    await settled(page);
+    expect(await page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual([`Online booking follows these hours. ${CLOSED}`]);
+  });
+
+  test('missed when the page opened, it is asked for again with the next save (builder item 1095)', async ({ page }) => {
+    const { reads } = await openLive(page, '#business');
+    let down = true;
+    await page.route('**/functions/v1/presence/bookings/settings', (route) => (down ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }) : route.fallback()));
+    await page.reload();
+    await expect(page.locator('#hoursGrid .hrow')).toHaveCount(7);
+    await settled(page);
+    await expect(page.locator('#hoursBooking')).toBeHidden();
+    down = false;
+    const before = reads();
+    await page.locator('#hoursGrid').getByRole('checkbox', { name: 'Closed' }).first().check();
+    await expect(page.locator('#hoursBooking')).toHaveText(`Online booking follows these hours. ${CLOSED}`);
+    expect(reads()).toBeGreaterThan(before);
   });
 
   test('Bookings says it under its hours, whichever hours it takes, and again after a save there', async ({ page }) => {
@@ -248,13 +287,12 @@ test.describe('Bookings’ own hours lose nothing (builder item 1093)', () => {
   const shown = (page: Page, day: string) => row(page, day).locator('input[type=time]').evaluateAll((a) => a.map((i) => (i as HTMLInputElement).value));
   const last = async (page: Page, sent: Array<Record<string, any>>, n: number) => { await expect.poll(() => sent.length).toBe(n); await expect(page.locator('#topWhisper')).toHaveText('Saved just now'); return sent[n - 1]; };
 
-  test('a day kept with a lunch closure shows both openings, and a save of something else keeps them @layout', async ({ page }) => {
+  test('a day kept with a lunch closure shows both openings, and a save of something else keeps them @layout', async ({ page, browserName }) => {
     const sent = await hours(page, { weekly: [[], NINE, LUNCH, [], [], [], []] });
     expect(await shown(page, 'tue')).toEqual(['09:00', '12:00', '14:00', '18:00']);
-    // on one line each, name first and Closed last, on a phone too
-    const at = (sel: string) => row(page, 'tue').locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
-    const [name, opens, closes, closed] = [await at('.day'), await at('.hrow-iv input:nth-of-type(1)'), await at('.hrow-iv input:nth-of-type(2)'), await at('.closedlab')];
-    expect(Math.max(name, opens, closes, closed) - Math.min(name, opens, closes, closed), 'one line').toBeLessThan(8);
+    // Safari on an iPhone draws a time box 78 wide here (measured in the iPhone 17 Simulator, iOS 27); this WebKit, like a line of text
+    if (browserName === 'webkit') await page.addStyleTag({ content: '#bkHoursCard input[type=time]{width:78px}' });
+    for (const day of ['mon', 'tue']) expect(await offLine(row(page, day)), `${day}, one line for each opening`).toBeLessThan(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits the screen').toBe(true);
     expect((await new AxeBuilder({ page }).include('#bkHoursCard').analyze()).violations.map((v) => v.id)).toEqual([]);
     await page.locator('.bk-buffer').fill('15');

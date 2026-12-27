@@ -28,7 +28,7 @@ import { UUID_RE } from './uuid.ts';   // pure, like this file
 import { isWallTime, tzOffsetMin, wallEnd, wallString } from './zoned_time.ts';   // builder item 978; pure too
 import { DATE_RE, dayOfWeek, LOCAL_DT_RE } from './booking_words.ts';
 // the words, the hold and the reminder rules have a small file of their own (item 978); the same names from here still
-export { dayOfWeek, dueReminderBand, HOLD_MINUTES, humanSlot, noShowNudgeDue, planReminder, priceText, REMINDER_DAY_HRS, REMINDER_SAMEDAY_HRS, zoneWords } from './booking_words.ts';
+export { clockWords, dayOfWeek, dueReminderBand, HOLD_MINUTES, humanSlot, noShowNudgeDue, planReminder, priceText, REMINDER_DAY_HRS, REMINDER_SAMEDAY_HRS, zoneWords } from './booking_words.ts';
 export type { ReminderBand, ReminderPlanInput } from './booking_words.ts';
 
 // ── appointment types ────────────────────────────────────────────────────────
@@ -181,14 +181,27 @@ const weekOnly = (c: BookingConfig): BookingConfig => ({ ...c, closed_dates: [],
 /** What waits for a publish. `more`: the days with hours typed that the live site doesn't have. `less`: the days with hours
  *  the live site still shows, that nobody can book. The week first, then the special dates from `from` to `to`. */
 export function hoursApart(typed: BookingConfig, live: BookingConfig, from: string, to: string): { more: HoursDay[]; less: HoursDay[] } {
-  const dates = [...new Set([typed, live].flatMap((c) => [...c.closed_dates, ...Object.keys(c.date_hours || {})]))].filter((d) => d >= from && d <= to).sort();
-  // a date's own openings in the one, any of them not wholly inside an opening of the other
-  const lacks = (one: BookingConfig, other: BookingConfig, date: string) => {
-    const there = openAround(other, date);
-    return openingsOn(one, date).some(([a, z]) => !there.some(([b, w]) => b <= a && z <= w));
+  const within = (d: string) => d >= from && d <= to, uniq = (x: string[]) => [...new Set(x)];
+  const dates = uniq([typed, live].flatMap((c) => [...c.closed_dates, ...Object.keys(c.date_hours || {})])).filter(within);
+  // builder item 1095: an evening past midnight ends in the next day, so a special date reaches the days on both its sides
+  const near = uniq(dates.flatMap((d) => [addDays(d, -1), addDays(d, 1)])).filter((d) => within(d) && !dates.includes(d));
+  const minus = (x: Span[], [b, w]: Span): Span[] => x.flatMap(([a, z]): Span[] => [[a, Math.min(z, b)], [Math.max(a, w), z]]).filter(([a, z]) => a < z);
+  // a date marked closed takes nothing after midnight either
+  const cut = (c: BookingConfig, date: string, x: Span[]) => [-1, 0, 1].filter((n) => c.closed_dates.includes(addDays(date, n))).reduce((l, n) => minus(l, [n * DAY_MIN, (n + 1) * DAY_MIN]), x);
+  /** A date's own openings in the one that aren't wholly inside an opening of the other: the day to name for each. It is the
+   *  date itself, or the one after it for hours past midnight that only fall away because that one is marked closed. */
+  const lacks = (one: BookingConfig, other: BookingConfig, date: string): string[] => {
+    const there = cut(other, date, openAround(other, date));
+    return cut(one, date, openingsOn(one, date)).filter(([a, z]) => !there.some(([b, w]) => b <= a && z <= w)).flatMap((x) => {
+      const gone = there.reduce(minus, [x]);
+      return gone.length && gone.every(([a]) => a >= DAY_MIN) && other.closed_dates.includes(addDays(date, 1)) ? [addDays(date, 1)] : [date];
+    });
   };
-  const apart = (one: BookingConfig, other: BookingConfig): HoursDay[] => [
-    ...WEEK.flatMap((d, i) => lacks(weekOnly(one), weekOnly(other), d) ? [i] : []), ...dates.filter((d) => lacks(one, other, d))];
+  const apart = (one: BookingConfig, other: BookingConfig): HoursDay[] => {
+    const week = WEEK.flatMap((d, i) => lacks(weekOnly(one), weekOnly(other), d).length ? [i] : []);
+    // a day beside a special date is named only when its weekday isn't
+    return [...week, ...uniq([...dates, ...near].flatMap((d) => lacks(one, other, d))).filter((d) => within(d) && (dates.includes(d) || !week.includes(dayOfWeek(d)!))).sort()];
+  };
   return { more: apart(typed, live), less: apart(live, typed) };
 }
 /** The days whose hours run past midnight, each with its end; a special date only when its weekday doesn't say the same. */
