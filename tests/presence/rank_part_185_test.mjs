@@ -7,7 +7,8 @@
 //   • every name it takes, or writes, is the core's or the browser's;
 //   • nothing outside it uses a name of its own, and the core holds none of its lines still, as a join that kept both would;
 //   • it is asked for by the address the public pages serve, only by a press, and the size budget counts it.
-// (What a slow file does, and one that doesn't come, on a real page: tests/e2e/map-rank-grid-185.spec.ts.)
+// Then it runs the core's own door, ddsBox, against a pretend page: a file that is in, slow, refused, hanging, or too late.
+// (The same on a real page, with the keyboard and on a phone: tests/e2e/map-rank-grid-185.spec.ts.)
 //   deno run --allow-read --allow-env --allow-net tests/presence/rank_part_185_test.mjs
 import * as acorn from 'https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.mjs';
 import * as walk from 'https://cdn.jsdelivr.net/npm/acorn-walk@8.3.4/dist/walk.mjs';
@@ -80,7 +81,7 @@ ok('the size budget counts it on a line of its own', counted === 1, String(count
 // every place in the core that wants the part: a press, and the box it opens is one the part gives
 const doors = [];
 walk.ancestor(C, { CallExpression(x, _s, anc) {
-  if (!/^dds(With|Box|Part)$/.test(x.callee.name || '') || !x.arguments[0] || x.arguments[0].value !== 'rank') return;
+  if (x.callee.name !== 'ddsBox' || !x.arguments[0] || x.arguments[0].value !== 'rank') return;
   const text = core.slice(x.start, x.end), box = (/ddsRank\.(\w+)\(/.exec(text) || [])[1];
   // called from a listener's own function, or from the one door that the three settings buttons share
   const fns = anc.filter((a) => /Function/.test(a.type)), own = fns[fns.length - 1], decl = anc.find((a) => a.type === 'VariableDeclaration');
@@ -95,6 +96,46 @@ if (shared.length === 1) walk.ancestor(C, { Identifier(n, _s, anc) {
   uses.push((p.type === 'CallExpression' && p.arguments[1] === n && p.callee.property.name === 'addEventListener') || (p.type === 'AssignmentExpression' && p.right === n && p.left.property.name === 'onclick'));
 } });
 ok('only a press asks for it: the card draws, and scans, without it', doors.length === 3 && doors.every((d) => d.press || d.shared) && uses.length === 3 && uses.every(Boolean), JSON.stringify([doors, uses]));
+
+// ═══ the door, run against a pretend page ═══
+const nodeText = (n) => (n ? core.slice(n.start, n.end) : '');
+const theDoor = nodeText(C.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'ddsBox'));
+const itsLine = nodeText(C.body.find((s) => s.type === 'VariableDeclaration' && s.declarations.some((d) => d.id.name === 'DDS_BOX_FOR')));
+const turn = () => new Promise((r) => setTimeout(r, 0));
+function pretend({ isIn = false } = {}) {
+  const w = { isIn, box: false, now: 0, timers: new Map(), asked: [], said: [], opened: [] };
+  let n = 0, going = null;
+  const button = (name) => ({ name, offsetParent: {}, marks: {}, disabled: false, setAttribute(k, v) { this.marks[k] = v; }, removeAttribute(k) { delete this.marks[k]; } });
+  w.a = button('a'); w.b = button('b');
+  const door = theDoor && itsLine ? new Function('ddsPartIn', 'ddsPart', 'toast', 'document', 'setTimeout', 'clearTimeout', `${itsLine}\n${theDoor}\nreturn ddsBox;`)(
+    () => w.isIn,
+    // as the loader does: one promise for everybody until it answers, and a load that failed is forgotten
+    () => (going || (going = new Promise((yes, no) => { w.asked.push({ yes: () => { w.isIn = true; yes(); }, no: () => { going = null; no(new Error('no answer')); } }); }))),
+    (words, bad) => w.said.push({ words, bad }), { querySelector: () => (w.box ? {} : null) },
+    (f, ms) => { w.timers.set(++n, { f, at: w.now + ms }); return n; }, (id) => w.timers.delete(id)) : () => {};
+  w.press = (b) => door('rank', b, () => w.opened.push(b.name));
+  w.pass = async (ms) => { w.now += ms; for (const [id, t] of [...w.timers]) if (t.at <= w.now) { w.timers.delete(id); t.f(); } await turn(); };
+  w.comes = async () => { w.asked[w.asked.length - 1].yes(); await turn(); };
+  w.fails = async () => { w.asked[w.asked.length - 1].no(); await turn(); };
+  return w;
+}
+const busy = (b) => b.marks['aria-busy'] === 'true', quiet = (w) => !busy(w.a) && !busy(w.b);
+const told = (w) => w.said.length === 1 && /didn’t load/.test(w.said[0].words) && w.said[0].bad === true;
+const run = async (name, how) => { try { const [good, note] = await how(); ok(name, good, JSON.stringify(note)); } catch (e) { ok(name, false, String(e)); } };
+ok('the core has the door', !!theDoor && !!itsLine);
+await run('the file is in: the box opens with the press itself, and nothing is asked for', () => { const w = pretend({ isIn: true }); w.press(w.a); return [w.opened.join() === 'a' && quiet(w) && !w.asked.length && !w.timers.size, w.opened]; });
+await run('a slow file: the button says it is at work, and is never switched off, which would lose the keyboard’s place', () => { const w = pretend(); w.press(w.a); return [busy(w.a) && !w.a.disabled && !w.opened.length && w.asked.length === 1 && !w.said.length, [w.a.marks, w.opened]]; });
+await run('…pressed twice more, it opens one box as the file comes, and the mark goes', async () => { const w = pretend(); w.press(w.a); w.press(w.a); w.press(w.a); await w.comes(); return [w.opened.join() === 'a' && quiet(w) && !w.said.length, w.opened]; });
+await run('…and no word about it ten seconds later', async () => { const w = pretend(); w.press(w.a); await w.comes(); await w.pass(11000); return [w.opened.join() === 'a' && !w.said.length, w.said]; });
+await run('two buttons pressed while it loads: the last one’s box opens, that one only, and neither stays marked', async () => { const w = pretend(); w.press(w.a); w.press(w.b); const one = !busy(w.a) && busy(w.b); await w.comes(); return [one && w.opened.join() === 'b' && quiet(w), [one, w.opened]]; });
+await run('…also when the first is pressed again last', async () => { const w = pretend(); w.press(w.a); w.press(w.b); w.press(w.a); await w.comes(); return [w.opened.join() === 'a' && quiet(w), w.opened]; });
+await run('a file that is refused: the editor says so once, nothing opens, the mark goes', async () => { const w = pretend(); w.press(w.a); await w.fails(); return [told(w) && !w.opened.length && quiet(w) && !w.timers.size, w.said]; });
+await run('…and the next press asks again and opens the box', async () => { const w = pretend(); w.press(w.a); await w.fails(); w.press(w.a); const again = w.asked.length === 2 && busy(w.a); await w.comes(); return [again && w.opened.join() === 'a' && told(w), [w.asked.length, w.opened]]; });
+await run('a file that hangs: nothing is said for ten seconds, then the editor says so', async () => { const w = pretend(); w.press(w.a); await w.pass(9900); const still = busy(w.a) && !w.said.length; await w.pass(100); return [still && told(w) && quiet(w) && !w.opened.length, [still, w.said]]; });
+await run('…a box never opens by itself after that, and the next press opens it at once', async () => { const w = pretend(); w.press(w.a); await w.pass(10000); await w.comes(); const none = !w.opened.length; w.press(w.a); return [none && w.opened.join() === 'a' && told(w), [none, w.opened]]; });
+await run('…a press after it waits ten seconds of its own', async () => { const w = pretend(); w.press(w.a); await w.pass(10000); w.press(w.a); await w.pass(9900); const still = busy(w.a) && w.said.length === 1; await w.pass(100); return [still && w.said.length === 2 && quiet(w), [still, w.said.length]]; });
+await run('the button is gone, or on a tab that was left, by the time the file comes: no box opens by itself', async () => { const w = pretend(); w.press(w.a); w.a.offsetParent = null; await w.comes(); return [!w.opened.length && quiet(w) && !w.said.length, w.opened]; });
+await run('another box is open by then: this one doesn’t open over it', async () => { const w = pretend(); w.press(w.a); w.box = true; await w.comes(); return [!w.opened.length && quiet(w) && !w.said.length, w.opened]; });
 
 console.log(`\nrank_part_185_test: ${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
