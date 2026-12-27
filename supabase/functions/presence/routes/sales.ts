@@ -92,12 +92,14 @@ import { letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { phoneDigits } from '../lib/record_search.ts';   // sales item 192: a phone number by its digits in the Contacts box
 import { cleanNoteText, GOOD_TO_KNOW_MAX } from '../lib/sales_ai.ts';   // sales item 211: Good to know about them
 import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds, keepIds, type ListFilters } from '../lib/list_filters.ts';   // item 90: field filters
-import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   // item 86: imports that update and can be undone
+import { lazyRoutes } from '../lib/lazy.ts';
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
-import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import { publicBase } from '../../_shared/public_base.ts';
 import { nextStep, planShort, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
+// item 86: imports that update and can be undone. They load with the first row that carries an import's id, before anything is
+// written (builder item 761): the 15-minute job reads this file for its repeat invoices, and no chore imports anybody.
+const { liveImport, importUpdate, noteImportRow } = lazyRoutes(() => import('./contacts_more.ts'));
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -710,7 +712,7 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
         if (!imp && b.same_email === 'ask') return json({ error: 'email_taken', match: hit, message: `This email belongs to ${hit.name || hit.email}.` }, 409, cors);
         if (!imp && b.same_email === 'add') {
           const full = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,email,phone,company,found_via,${CONTACT_MORE_COLS.join(',')}&limit=1`))[0] || hit;
-          const { patch, added, kept } = addDetails(full, importIncoming(c));
+          const { patch, added, kept } = (await import('../lib/contact_merge.ts')).addDetails(full, importIncoming(c));   // builder item 761: loads when asked for
           if (!Object.keys(patch).length) return json({ data: hit, deduped: true, added, kept }, 200, cors);
           const up = await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
           if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);

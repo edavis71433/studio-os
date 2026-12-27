@@ -170,6 +170,9 @@ call('the 15-minute job, with only what runs every time and nothing to do', due(
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
+// Dec 27: the repeat invoices need routes/sales.ts, and it loaded the whole import of contacts with it, 62 kB with the rules for
+// broken letters (sales item 420), for the one route that takes a row of a file. It asks for them there now: 3.86 MB, 3.92 before.
+for (const m of ['routes/contacts_more.ts', 'lib/contact_merge.ts', 'lib/broken_letters.ts']) ok(`…nor, for its repeat invoices, the import of contacts (${m})`, exists(presence(m).href) && staticClosure(presence('routes/contacts_more.ts')).has(presence(m).href) && !due(['tick', 'hour', 'day']).has(presence(m).href));
 // Dec 22, builder item 984: once the seven engines and that scan loaded late, 36 of their files, 471 kB, were in no figure
 // above and could grow unseen. What they load over the everyday routes has a figure of its own: 0.51 MB in 42 files today,
 // 0.52 with the branches waiting to merge.
