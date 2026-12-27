@@ -58,7 +58,7 @@ export function dialNumber(raw: unknown): string {
   const one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#]|\b(?:ext|extn|extension)\b|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
   let d = '';
   for (const part of one.split(/[\s().\-\/]+/).filter(Boolean)) {
-    const max = plus || d.startsWith('0') ? 15 : d.startsWith('1') ? 11 : 10;
+    const first = (d || part)[0], max = plus || first === '0' ? 15 : first === '1' ? 11 : 10;   // by the first digit, which may stand in this very piece
     if (/^\d+$/.test(part)) d += part;
     else if (/^[A-Z\d]+$/.test(part) && d.length >= 3) d += [...part].map((ch) => KEYPAD[ch] || ch).join('');   // 1-800-GO-PLUMB
     else break;   // words after the number

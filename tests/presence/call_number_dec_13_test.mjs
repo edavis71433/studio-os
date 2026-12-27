@@ -37,6 +37,12 @@ const CASES = [
   ['818\u2014555\u20140147', '8185550147', '…and an em dash'],
   ['818\u2011555\u20110147', '8185550147', '…and a non-breaking hyphen'],
   ['818\u2212555\u22120147', '8185550147', '…and a minus sign'],
+  // Dec 26: how long a number may be was asked before its first digits were read, so one typed in a single piece was cut at
+  // ten: 18185550147 dialled 1818555014, somebody else's number, from every Call link of the site
+  ['18185550147', '18185550147', 'eleven digits in one piece, the 1 in front, are all dialled'],
+  ['18185550147 ext 4', '18185550147', '…with an extension after them too'],
+  ['81855501479', '8185550147', '…while ten without the 1 stop at ten'],
+  ['02079460958', '02079460958', 'a number that starts with 0 is dialled whole, in one piece too'],
   ['1800', '', 'fewer than 7 digits is no number'],
   ['call us', '', 'words alone are no number'],
 ];
