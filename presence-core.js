@@ -6126,8 +6126,9 @@ function pgOpenSettings(startRef) {
       const name = pgInput(pg.title, 60), addr = pgInput(slug, 40);
       name.addEventListener("change", async () => { if (name.value.trim() && name.value.trim() !== pg.title) { await dcSavePageName(slug, name.value.trim().slice(0, 60), slug); paint(); } });
       addr.addEventListener("change", async () => {
-        const to = await dcSavePageName(slug, pg.title, addr.value);
+        const typed = addr.value, to = await dcSavePageName(slug, pg.title, typed);
         if (to) ref = { href: "/" + to + "/", parent: ref.parent };
+        if (to && addr.value === typed) addr.value = addr.__pgDrawn = to;   // builder item 970: the box says the address the page has, not what was typed for it
         paint();
       });
       box.appendChild(pgField("Page name", name));

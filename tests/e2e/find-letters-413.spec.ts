@@ -95,7 +95,7 @@ test.describe('the studio’s searches find a name with or without its accents (
     await expect(page.locator('#ilist')).toContainText('José Núñez');
     await page.goto('/customers.html');
     await expect(page.getByText('Marcus Bell').first()).toBeVisible();
-    await page.getByRole('searchbox').first().fill('nunez');
+    await page.getByLabel('Search customers').fill('nunez');
     await expect(page.getByText('Marcus Bell')).toHaveCount(0);
     await expect(page.getByText('José Núñez').first()).toBeVisible();
   });

@@ -2071,13 +2071,14 @@ async function dcRenamePage(slug) {
   if (addr === null) return;
   await dcSavePageName(slug, title, addr);
 }
-// Gives back the page's address after the save, or null if nothing was saved.
+// Gives back the page's address: the new one, or the one it keeps. Null if it couldn't be saved.
 async function dcSavePageName(slug, title, addr) {
   if (!(await dcSavePendingEdits())) return null;   // this list is built from the saved pages
   const old = dcPageObj(slug); if (!old) return null;
   // builder item 970: the address it has stays to the letter; a new one is folded as a post's is, never dropped without a word
-  const newSlug = addr === slug || !String(addr || "").trim() ? slug : apSlug(addr);
-  if (!newSlug) { toast("A page’s address needs letters from a to z, or numbers. This page keeps the one it has.", true); return null; }
+  const made = addr === slug || !String(addr || "").trim() ? slug : apSlug(addr), newSlug = made || slug;
+  const kept = made ? "" : "A page’s address needs letters from a to z, or numbers. This page keeps the one it has.";
+  if (newSlug === slug && title === (old.title || slug)) { if (kept) toast(kept, true); return slug; }
   const renamed = newSlug !== slug;
   if (renamed) {
     const taken = new Set(dcPagesArr().filter((x) => x.slug !== slug).map((x) => x.slug));
@@ -2108,7 +2109,7 @@ async function dcSavePageName(slug, title, addr) {
   try {
     await settingsPut(build, () => { if (renamed && DC_PAGE === slug) DC_PAGE = newSlug; });   // the next write finds this page under its new address
     dcPagesDone();
-    toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site");
+    toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site" + (kept && ". " + kept), !!kept);
     return newSlug;
   } catch (err) { toast(nice(err), true); return null; }
 }

@@ -2124,7 +2124,7 @@ test.describe('the offerings editor speaks the business’s own words (item 93)'
     const writes = await mount(page, '/presence.html#offerings', { '/settings': { data: { industry_key: 'plumber' } }, '/offerings': { data: [] } });
     const view = page.locator('#view-offerings');
     await expect(view.locator('h1.doc')).toHaveText('Services');
-    await expect(view.locator('.estate')).toContainText('Leak repair');
+    await expect(view.locator('.estate')).toContainText('Repair visit');
     await expect(view.locator('.estate')).toContainText('Your services are waiting for the first one.');
     await view.getByRole('button', { name: 'Add the first service' }).click();
     const ed = view.locator('.editor.adding');

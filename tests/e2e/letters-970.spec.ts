@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
-import { addBlankPage, lastPut, mountPages, onPill, openPages, OWN_PAGES } from './helpers/editor';
+import { addBlankPage, lastPut, mountPages, onPill, openPages, OWN_PAGES, pageMenu } from './helpers/editor';
 
 // Builder item 970, by hand in the website editor: what somebody types keeps its letters.
 // · ＋ Add page: a name with accents makes its address without them (/ninos-y-pinatas/); a name with no
@@ -81,6 +81,24 @@ test.describe('a page’s address (builder item 970)', () => {
     await address.blur();
     await expect.poll(() => lastPut(puts)?.pages?.find((p) => p.title === 'Gallery')).toMatchObject({ slug: 'cafe-fotos', prev_slug: 'gallery' });
     await expect(address).toHaveValue('cafe-fotos');
+    // emptied: the page keeps the one it has, the box says it, and there is nothing to save
+    const saved = puts.length;
+    await address.fill('');
+    await address.blur();
+    await expect(address).toHaveValue('cafe-fotos');
+    expect(puts.length).toBe(saved);
+  });
+
+  test('Rename in a page’s menu: an address it can’t use stays as it was, and the new name is still saved', async ({ page }) => {
+    const { puts } = await mountPages(page, '', OWN_PAGES);
+    await pageMenu(page, 'Gallery', 'Rename');
+    await page.locator('dialog input').fill('Պատկերասրահ');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.locator('dialog input').fill('Պատկերասրահ');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => lastPut(puts)?.pages?.find((p) => p.slug === 'gallery')?.title).toBe('Պատկերասրահ');
+    await expect(toast(page)).toContainText('Renamed');
+    await expect(toast(page)).toContainText('This page keeps the one it has');
   });
 });
 
