@@ -140,7 +140,7 @@ let CODES = [];
 const CAPTION = 'Two minutes in the workshop';
 const WATCH = [
   { type: 'video', title: 'See us at work', url: YT, poster_id: id(1), caption: CAPTION },
-  { type: 'stack', look: { background: 'dark' }, items: [{ kind: 'heading', text: 'How we make them' }, { kind: 'video', url: VIMEO, poster_id: id(2), caption: 'From drawing to door' }] },
+  { type: 'stack', look: { background: 'dark' }, items: [{ kind: 'heading', text: 'How we make them' }, { kind: 'video', url: VIMEO, thumb: { of: 'vimeo:76979871', id: id(2) }, caption: 'From drawing to door' }] },
   { type: 'video', title: 'In a hurry', url: `https://www.youtube.com/shorts/${BUNNY}`, poster_id: id(3), look: { align: 'center' } },
   { type: 'stack', items: [{ kind: 'text', body: 'No picture for this one yet.' }, { kind: 'video', url: `https://youtu.be/${BUNNY}?t=90` }] },
   { type: 'video', title: 'On another site', url: 'https://videos.example.org/watch/9', poster_id: id(4), caption: 'Held somewhere else' },
@@ -171,10 +171,13 @@ const OUTSIDE = /youtube\.com|youtube-nocookie|youtu\.be|ytimg|vimeo\.com|vimeoc
   ok('nothing of another company is in a page but the links to press: no frame, no script, no picture, no early connection', !leaks.length && pages.every(([, v]) => !/<iframe|preconnect|dns-prefetch/i.test(v)), leaks.join(', '));
   ok('…nor in the stylesheet', !OUTSIDE.test(Object.entries(files).filter(([k]) => k.endsWith('.css')).map(([, v]) => v).join('')));
   ok('the picture the owner chose is the cover, with a play mark that is drawn, not a letter an iPhone turns into a sticker', watch.includes('/img/s0001-800.webp') && watch.includes('<span class="v-play" aria-hidden="true"><svg') && !watch.includes('▶'));
-  ok('…cut to the player’s shape around the point the owner marked on it', count(watch, 'style="object-position:50% 20%"') === 1);
+  // a page nobody touched must not lose the top and bottom of a square cover at its next publish: only a picture we fetched
+  // ourselves (`thumb`) is cut to the player's shape
+  const css = Object.entries(files).filter(([k]) => k.endsWith('.css')).map(([, v]) => v).join(''), fits = [...css.matchAll(/([^{}]+)\{[^}]*object-fit:cover[^}]*\}/g)].map((m) => m[1]).filter((s) => s.includes('.v-poster'));
+  ok('…whole, whatever its shape: only the video’s own picture, fetched by us, is cut to the player’s shape', [...watch.matchAll(/class="v-link([^"]*)"/g)].map((m) => m[1].trim()).join('|') === '|vid-pic|vid-tall||' && fits.length > 0 && fits.every((s) => s.includes('.vid-pic ')) && !/(?:^|[},\n])\.vid-tall\{[^}]*max-width/.test(css), JSON.stringify([[...watch.matchAll(/class="v-link([^"]*)"/g)].map((m) => m[1]), fits]));
   ok('with scripts off each cover still opens the video on its own site', [YT, VIMEO, `https://www.youtube.com/shorts/${BUNNY}`, `https://youtu.be/${BUNNY}?t=90`, 'https://videos.example.org/watch/9'].every((u) => watch.includes(`href="${u}"`)));
   ok('…and the address its press opens rides beside it', [ytPlayer(), viPlayer(), ytPlayer('&start=90')].every((u) => watch.includes(`data-open="${u.replace(/&/g, '&amp;')}"`)));
-  ok('a video held anywhere else stays a link out: no press', count(watch, 'class="v-link"') === 1 && count(watch, ' data-open="') === 4 && !/videos\.example\.org[^>]*data-open/.test(watch));
+  ok('a video held anywhere else stays a link out: no press', count(watch, 'class="v-link') === 5 && count(watch, ' data-open="') === 4 && !/videos\.example\.org[^>]*data-open/.test(watch));
   const seen = watch.replace(/<[^>]*>/g, ' ');
   ok('a caption shows once', count(seen, CAPTION) === 1 && count(seen, 'From drawing to door') === 1 && count(seen, 'Held somewhere else') === 1);
   ok('a screen reader hears which video each cover plays', ['Watch: Two minutes in the workshop', 'Watch: From drawing to door', 'Watch: In a hurry', 'Watch: Held somewhere else'].every((n) => watch.includes(`aria-label="${n}"`)));

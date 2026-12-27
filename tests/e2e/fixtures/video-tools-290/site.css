@@ -95,10 +95,10 @@ footer.site table.hours th{color:#b4bdb9}
 .v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center}
 .v-textlink{display:inline-block;font-weight:700;color:var(--accent-dark,var(--accent));border:2px solid var(--accent);border-radius:999px;padding:10px 20px}
 .v-textlink svg{vertical-align:-3px;margin-right:6px}
-.vid-in .v-poster img{aspect-ratio:16/9;min-height:200px;object-fit:cover}
+.vid-pic .v-poster img{aspect-ratio:16/9;min-height:200px;object-fit:cover}
 .vid-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;min-height:200px;margin-top:6px;border:0;border-radius:12px;background:#000}
-.vid-tall{max-width:360px}
-.vid-tall .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}
+.vid-tall.vid-pic,.vid-frame.vid-tall{max-width:360px}
+.vid-tall.vid-pic .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}
 .block--align-center .vid-tall{margin-left:auto;margin-right:auto}
 .way-out{display:inline-block;padding:10px 0;font-size:.95rem;color:var(--accent-dark,var(--accent))}
 .v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}

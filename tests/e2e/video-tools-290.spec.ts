@@ -102,6 +102,21 @@ test.describe('a video on a published page', () => {
     expect(new Set(outside.map((u) => new URL(u).host))).toEqual(new Set(['player.vimeo.com', 'www.youtube-nocookie.com']));
   });
 
+  // decided Dec 27: a client who touched nothing must not find their cover cut at the next publish. What the owner chose is
+  // shown whole, as it always was; the video's own picture, which we fetched, is cut to the player's shape
+  test('a cover the owner chose shows whole, whatever its shape; a picture we fetched is cut to the player’s @touch', async ({ page }) => {
+    await visit(page, '/watch/');
+    const shape = async (at: Locator) => { await at.scrollIntoViewIfNeeded(); const b = await box(at); return b.width / b.height; };
+    const own = cover(page, 'Two minutes in the workshop'), tall = cover(page, 'In a hurry'), fetched = cover(page, 'From drawing to door'), narrow = (await box(fetched)).width < 356;   // the player is never lower than 200 pixels
+    expect(await shape(own.locator('img'))).toBeCloseTo(800 / 600, 1);
+    expect(await shape(tall.locator('img'))).toBeCloseTo(800 / 600, 1);
+    expect(Math.abs((await box(tall)).width - (await box(own)).width), 'a cover of theirs on a tall video is as wide as any').toBeLessThanOrEqual(1);
+    if (!narrow) expect(await shape(fetched.locator('img'))).toBeCloseTo(16 / 9, 1);
+    // the player of a tall video is tall, on any cover
+    await press(tall);
+    expect(await shape(page.locator('iframe'))).toBeCloseTo(9 / 16, 1);
+  });
+
   test('one video plays at a time: a second press puts the first cover back, and it can be pressed again @touch', async ({ page }) => {
     await visit(page, '/watch/');
     const first = cover(page, 'Two minutes in the workshop'), second = cover(page, 'In a hurry');

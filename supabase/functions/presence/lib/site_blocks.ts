@@ -1798,7 +1798,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
   // it's the site's own picture (or a line, with none) and a link to the video, and on a published page a press
   // plays it right there (PRESS_JS, lib/outside_tools.ts, which reads the player's address off the link). With
   // scripts off, or a video held anywhere else, the link opens it on its own site. The caption shows once, under it.
-  const videoHtml = (v: { url: string; title?: string; caption?: string; poster?: MediaRef | null }, sizes: string, capAt: string): string => {
+  const videoHtml = (v: { url: string; title?: string; caption?: string; poster?: VideoCover | null }, sizes: string, capAt: string): string => {
     const play = playableVideo(v.url), href = v.url ? safeHref(play?.page || v.url) : null;
     if (!href) return '';
     const what = v.caption || v.title || '';
@@ -1807,7 +1807,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       : `<span class="v-textlink">${PLAY_MARK(18)}Watch the video</span>`;
     // its name for a screen reader starts with the words on it, when it has any
     const name = !what ? (v.poster ? 'Watch the video' : '') : `Watch${v.poster ? '' : ' the video'}: ${what}`;
-    return `<a class="v-link${play ? ` vid-in${play.tall ? ' vid-tall' : ''}` : ''}" href="${attr(href)}" rel="noopener"${name ? ` aria-label="${attr(name)}"` : ''}${play ? ` data-open="${attr(play.player)}" data-from="${play.name}"` : ''}>${inner}</a>`
+    return `<a class="v-link${play && v.poster?.video ? ' vid-pic' : ''}${play?.tall ? ' vid-tall' : ''}" href="${attr(href)}" rel="noopener"${name ? ` aria-label="${attr(name)}"` : ''}${play ? ` data-open="${attr(play.player)}" data-from="${play.name}"` : ''}>${inner}</a>`
       + (v.caption ? `<p class="v-cap"${dds(capAt)}>${esc(v.caption)}</p>` : '');
   };
   // Item 57: one block of a Blocks section. Its root carries its place in the section
@@ -2634,11 +2634,12 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center}
 .v-textlink{display:inline-block;font-weight:700;color:var(--accent-dark,var(--accent));border:2px solid var(--accent);border-radius:999px;padding:10px 20px}
 .v-textlink svg{vertical-align:-3px;margin-right:6px}
-/* item 290: the cover and the player that takes its place are the same shape, so nothing on the page moves.
+/* item 290: the cover and the player that takes its place are the same shape, so nothing on the page moves. The video's
+   own picture, fetched by us, is cut to the player's; what the owner chose shows whole, and the player takes its shape (PRESS_JS).
    (vid-, not v-: v-frame and the like are the section layouts' own names) */
-.vid-in .v-poster img{aspect-ratio:16/9;min-height:200px;object-fit:cover}
+.vid-pic .v-poster img{aspect-ratio:16/9;min-height:200px;object-fit:cover}
 .vid-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;min-height:200px;margin-top:6px;border:0;border-radius:12px;background:#000}
-.vid-tall{max-width:360px}.vid-tall .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}.block--align-center .vid-tall,.stk-ac .vid-tall{margin-left:auto;margin-right:auto}
+.vid-tall.vid-pic,.vid-frame.vid-tall{max-width:360px}.vid-tall.vid-pic .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}.block--align-center .vid-tall,.stk-ac .vid-tall{margin-left:auto;margin-right:auto}
 .way-out{display:inline-block;padding:10px 0;font-size:.95rem;color:var(--accent-dark,var(--accent))}
 .v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}
 .block-newsletter{text-align:center;--mark-l:auto;--mark-r:auto}
