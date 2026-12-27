@@ -18,8 +18,8 @@
 # part             bytes  files
 
 # The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle. What the Pages
-# card's lower rows open (builder item 979) loads as that card opens, an Outside tool section's options as the first of
-# those sections is opened (builder items 554 and 290), and the box for an old website when it's opened (builder item 878).
+# card's lower rows open (builder item 979) loads as that card opens, an Outside tool section's options with a page that
+# has such a section (builder items 554 and 290), and the box for an old website when it's opened (builder item 878).
 editor-page        58172  presence.html
 editor-core       179259  presence-core.js
 # The Reviews page, which the core loads the first time it's opened.
