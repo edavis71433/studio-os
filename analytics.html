@@ -459,8 +459,8 @@ const ico=(k,tone)=>`<span class="ico ${tone||''}"><svg viewBox="0 0 24 24" aria
 // opens one plain line under the name saying what the number counts; a press anywhere else,
 // or Escape, closes it. One open at a time (the listeners are at the end of this script).
 const EXPLAIN={
-  pipeline:'Every open deal added up, at the value you gave it: everything not yet won or marked not a fit.',
-  won:'Deals moved to Won since the 1st of this month, at their expected value, the same number Home and Pipeline show. A monthly or yearly plan counts its first full year, on the day it’s accepted. Money actually paid is Money in.',
+  pipeline:'Every open deal added up, at the value you gave it, or its invoices when you gave it none: everything not yet won or marked not a fit.',
+  won:'Deals moved to Won since the 1st of this month, at their expected value (its invoices, for a deal without one), the same number Home and Pipeline show. A monthly or yearly plan counts its first full year, on the day it’s accepted. Money actually paid is Money in.',
   enquiries:'Messages sent through the website’s forms in these dates, with spam left out. “Not yet answered” counts the ones still marked new.',
   support:'Support requests open or in progress right now, and how long the oldest one has waited.',
   visits:'Our counter’s count for these dates. A person counts once a day: someone who comes back on three days is three visits. Page views count every page opened.',
@@ -475,7 +475,7 @@ const EXPLAIN={
   revenue:'Money in: invoices paid and retainer payments this month, by the day they were paid. It is not Won this month, which counts deals on the day they are won, before they are paid, so the two can move in different directions. The chip compares with last month; the line is the last 12 months.',
   winrate:'Of the deals closed in the last 12 months, the share you won. Not a fit counts as not won.',
   days:'The middle number of days from a deal being added to it being won, across your six latest wins. The chip compares with the six before.',
-  expected:'Each open deal’s value times its stage’s chance of closing, added up.',
+  expected:'Each open deal’s value times its stage’s chance of closing, added up. A deal with no value counts at its invoices.',
   overdue:'Invoices past their due date and not paid yet.',
 };
 let QX_N=0;

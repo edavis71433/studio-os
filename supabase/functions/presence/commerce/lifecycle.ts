@@ -442,7 +442,7 @@ export async function runWeeklyDigest(nowMs = Date.now()): Promise<{ sent: numbe
         svc(`presence_invoices?site_id=eq.${ownSite}&status=eq.paid&paid_at=gt.${since}&deleted_at=is.null&select=amount_cents&limit=500`),
         // sales item 120: a retainer charge is a payment too, though only ever a deal event
         svc(`presence_deal_events?site_id=eq.${ownSite}&kind=eq.invoice_paid&detail->>retainer=eq.true&created_at=gt.${since}&select=kind,detail,created_at&limit=500`),
-        svc(`presence_deals?site_id=eq.${ownSite}&deleted_at=is.null&select=stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=2000`),
+        svc(`presence_deals?site_id=eq.${ownSite}&deleted_at=is.null&select=id,stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=2000`),
         // sales items 126, 127: a refund made in Stripe or a dispute lost this week comes off what was collected
         svc(`presence_money_returns?site_id=eq.${ownSite}&counted_cents=gt.0&counted_at=gt.${since}&select=${RETURNED_SELECT}&limit=500`),
       ]);
@@ -453,7 +453,8 @@ export async function runWeeklyDigest(nowMs = Date.now()): Promise<{ sent: numbe
       const gross = paid.reduce((a, r) => a + (Number(r.amount_cents) || 0), 0);
       const back = returnedPayments(backRows.json).reduce((a, r) => a + r.amount_cents, 0);
       const collected = gross - back;
-      const summary = summarizePipeline(Array.isArray(dealRows.json) ? dealRows.json : [], new Date().toISOString());
+      const { dealsAtWorth } = await import('../lib/deal_worth.ts');   // sales item 493: the open pipeline as Pipeline gives it
+      const summary = summarizePipeline(await dealsAtWorth(Array.isArray(dealRows.json) ? dealRows.json : [], `site_id=eq.${ownSite}`), new Date().toISOString());
       const nLeads = n(newLeads), nWon = n(wonCount);
       numbersHtml = `<p style="margin-top:22px"><strong>Your business this week</strong></p><ul>
 <li>${nLeads ? `<strong>${nLeads}</strong> new website ${nLeads === 1 ? 'enquiry' : 'enquiries'}.` : 'No new website enquiries this week.'}</li>

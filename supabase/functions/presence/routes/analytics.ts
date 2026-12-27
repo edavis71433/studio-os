@@ -22,6 +22,7 @@ import { readSitesVisitors, readVisitStats, statsFromDb } from '../lib/visit_sta
 import { agencySearchState, type GscMetrics } from '../analytics/search_perf.ts';
 import { summarizePipeline, callerOffsetMinutes } from '../lib/sales_lifecycle.ts';
 import { readCloseDates } from '../lib/deal_closes.ts';
+import { dealsAtWorth } from '../lib/deal_worth.ts';   // sales item 493
 import { UUID_RE } from '../lib/uuid.ts';
 import { dealsOfCustomer } from '../lib/customer_invoices.ts';   // sales item 395
 import {
@@ -479,7 +480,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   const extConn = needsExt ? (arr(extR || {})[0] || null) : null;
   const externalDomain = extConn?.domain ? String(extConn.domain) : null;
   const okRows = (r: unknown): any[] | null => (r && (r as { ok?: boolean }).ok ? arr(r as { json?: unknown }) : null);
-  const deals = okRows(dealsR);
+  const dealRows = okRows(dealsR);
   const gscConnected = !!connState?.gsc;
   const readiness = searchReadinessState({
     hosted, lastPublishedAt: site.last_published_at || null, externalDomain,
@@ -487,13 +488,14 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   });
 
   // What the first batch's answers lead to, side by side (H7): when each closed deal closed
-  // (H1), the search terms and pages, and the Google Analytics numbers.
-  const dealSites = [...new Set((deals || []).map((d) => String(d.site_id || '')).filter((x) => UUID_RE.test(x)))];
+  // (H1) and what each is worth (sales item 493), the search terms and pages, and the Google Analytics numbers.
+  const dealSites = [...new Set((dealRows || []).map((d) => String(d.site_id || '')).filter((x) => UUID_RE.test(x)))];
   const wantTerms = !!gsc && gsc.ok && readiness !== 'no_domain' && readiness !== 'draft' && readiness !== 'waiting' && gsc.hasData;
-  const [closes, termsAndPages, g4] = await Promise.all([
-    deals && dealSites.length
-      ? readCloseDates(deals, `site_id=in.(${dealSites.join(',')})`)   // builder item 411: paged, newest first
+  const [closes, deals, termsAndPages, g4] = await Promise.all([
+    dealRows && dealSites.length
+      ? readCloseDates(dealRows, `site_id=in.(${dealSites.join(',')})`)   // builder item 411: paged, newest first
       : Promise.resolve({ closedAt: {} as Record<string, string>, partial: false }),
+    dealRows && dealSites.length ? dealsAtWorth(dealRows, `site_id=in.(${dealSites.join(',')})`) : Promise.resolve(dealRows),
     wantTerms ? Promise.all([safe(readSearchTerms(site.client_id || '', gsc!.period)), safe(readSearchPages(site.client_id || '', gsc!.period))]) : Promise.resolve(null),
     connState?.ga ? safe(readGa4Signals(site.client_id)) : Promise.resolve(null),
   ]);

@@ -340,6 +340,12 @@ test.describe('Today — Lightning Home (slice 10)', () => {
     expect(dealReads.every((u) => new URL(u).searchParams.get('limit') === '100')).toBe(true);
   });
 
+  test('sales 493: Key deals gives a deal with no value typed what its invoices come to', async ({ page }) => {
+    await installApp(page, { api: { '/sales/deals': { data: [{ id: 'd1', title: 'Small job', stage: 'lead', expected_value_cents: 50000, invoiced_cents: 0 }, { id: 'd2', title: 'Harbor Labs contract', stage: 'lead', expected_value_cents: 0, invoiced_cents: 275000 }] } } });
+    await page.goto('/today.html');
+    await expect(page.locator('#rail-deals .rrows a')).toHaveText([/Harbor Labs contract\s*\$2,750/, /Small job\s*\$500/]);
+  });
+
   test('Key deals rows carry the ?client= scope for a drilled-in operator', async ({ page }) => {
     const CLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
     await installApp(page, { api: { '/sales/deals': SALES_DEALS } });

@@ -62,7 +62,7 @@ import {
   canTransition, undoLostAllowed, isStage, normalizeLineItems, canDecideProposal, contractHash,
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
-  summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, dealWorth, DEAL_WORTH_INVOICES,
+  summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, DEAL_WORTH_INVOICES,
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
@@ -87,6 +87,7 @@ import { emailConfirmed } from '../../_shared/auth.ts';   // builder item 487: t
 import { UUID_RE } from '../lib/uuid.ts';
 import { teamOf, isMine, mineFilter, ownerToSet, type Team } from '../lib/team_owner.ts';   // item 37: owners and Mine
 import { readCloseDates, isWonDeal, closedLately, wonByMonth, recentWins } from '../lib/deal_closes.ts';
+import { dealsAtWorth } from '../lib/deal_worth.ts';   // sales item 493
 import { cleanRounds, roundsUsed, roundsLine } from '../lib/revision_rounds.ts';   // sales item 179
 import { reopenEnquiry } from '../lib/enquiry_state.ts';
 import { agreementOut, agreementTakenBack, agreementWentOut, saysItIsOut } from '../lib/accepted_notice.ts';   // sales item 399
@@ -1212,9 +1213,6 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   // fabricated whole-set sum.
   const CAP = 2000;
   const moneyInP = readMoneyIn(site, nowIso()).catch(() => null);   // sales item 215: side by side with the reads below; a failed read sends none
-  const invoicedP = readAll(`presence_invoices?site_id=eq.${site.id}&deal_id=not.is.null&${DEAL_WORTH_INVOICES}&select=deal_id,amount_cents`, { order: 'created_at.asc', what: 'invoices' })
-    .then((x) => x.rows.reduce((m: Map<string, number>, i: any) => m.set(String(i.deal_id), (m.get(String(i.deal_id)) || 0) + (Number(i.amount_cents) || 0)), new Map<string, number>()))
-    .catch(() => null);   // builder item 812, used below
   const [r, invR] = await Promise.all([
     svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=${CAP}`),
     // AR rollup — "who owes me money" across every deal, in one place (a Salesforce
@@ -1223,10 +1221,6 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
     (async () => { let q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&${SENT_INVOICE_FILTER}&select=amount_cents,due_date,processing_since&limit=1000`); /* sales item 141: an invoice nobody sent is not owed yet; before APPLY-0188 the plain reads */ if (!q.ok) q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&select=amount_cents,due_date,processing_since&limit=1000`); if (!q.ok) q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&select=amount_cents,due_date&limit=1000`); return q; })(),
   ]);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t total your pipeline just now.' }, 502, cors);
-  // builder item 812: a deal with no value is worth its invoices (lib/sales_lifecycle.ts dealWorth), as the list and its
-  // cards say; when they can't be read the totals keep each deal's own value, as before
-  const invoiced = await invoicedP;
-  const deals = rows(r).map((d: any) => (invoiced ? { ...d, expected_value_cents: dealWorth(d.expected_value_cents, invoiced.get(String(d.id))).cents } : d));
   // item 65: overdue against the page's local day (?today=), the UTC day without it
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
   // Oct 2026 (item 2): the SAME formula as /sales/receivables' total — outstanding
@@ -1242,7 +1236,9 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   // six-month line and Recent wins come from here too. 215 days covers those six months; when the days can't be read
   // they aren't sent, and neither is the goal: the pages say so, or leave them out
   const at = nowIso(), tzo = callerOffsetMinutes(new URL(req.url).searchParams.get('tzo'));
-  const closes = await readCloseDates(closedLately(deals, Date.parse(at), 215), `site_id=eq.${site.id}`);
+  // builder item 812, sales item 493: a deal with no value is worth its invoices, as the list, its cards and Analytics say
+  const mine = `site_id=eq.${site.id}`;
+  const [closes, deals] = await Promise.all([readCloseDates(closedLately(rows(r), Date.parse(at), 215), mine), dealsAtWorth(rows(r), mine)]);
   const sum = summarizePipeline(deals, at, ALL_TIME_WINDOW_DAYS, { today, offsetMinutes: tzo }, closes.closedAt);
   const names = await namesP;   // item 38: the studio's own stage names
   if (names) sum.by_stage = sum.by_stage.map((s) => ({ ...s, label: names[s.stage] || s.label }));
@@ -1490,15 +1486,19 @@ export async function handleSalesReports(_req: Request, site: SiteRow, _principa
   // Won or Not a fit — so a later edit can't pull an old deal into the window.
   // Chunks run side by side; a failed read marks the report partial, never wrong.
   // Bug hunt H1: one reader, shared with the dashboard's tiles (lib/deal_closes.ts)
-  const { closedAt } = await readCloseDates(deals, `site_id=eq.${site.id}`, async (path) => { const r = await svcPages(path, 'created_at').catch(() => null); if (!r) { failed.add('closes'); return null; } return r.rows.reverse(); });
+  // sales item 493: each deal at what Pipeline says it is worth
+  const [{ closedAt }, worth] = await Promise.all([
+    readCloseDates(deals, `site_id=eq.${site.id}`, async (path) => { const r = await svcPages(path, 'created_at').catch(() => null); if (!r) { failed.add('closes'); return null; } return r.rows.reverse(); }),
+    dealsAtWorth(deals, `site_id=eq.${site.id}`),
+  ]);
   const becameDeal = new Set<string>(deals.map((d: any) => String(d.source_submission_id || '')).filter(Boolean));
   const dealsOff = failed.has('deals');   // the pipeline and won/lost reports both stand on the deals read
   return json({ data: {
     generated_at: now,
     // sales item 152: months are cut on the studio's own day (its location's zone, Pacific without one)
     revenue: failed.has('revenue') ? { unavailable: true } : revenueByMonth(paid, now, retainerPayments(retainerEvents), returnedPayments(returnedRows), await studioZone(site.id)),
-    pipeline: dealsOff ? { unavailable: true } : { ...dealsByStage(deals, lastMoveInto, now, await labelsP, await chancesP), partial: failed.has('stages') },
-    outcomes: dealsOff ? { unavailable: true } : { ...wonAndLost(deals, now, 365, closedAt), partial: failed.has('closes') },
+    pipeline: dealsOff ? { unavailable: true } : { ...dealsByStage(worth, lastMoveInto, now, await labelsP, await chancesP), partial: failed.has('stages') },
+    outcomes: dealsOff ? { unavailable: true } : { ...wonAndLost(worth, now, 365, closedAt), partial: failed.has('closes') },
     enquiries: failed.has('enquiries') ? { unavailable: true } : enquiriesBySource(subs, becameDeal, now),
     overdue: failed.has('overdue') || !rcv ? { unavailable: true } : overdueInvoices((rcv as any).items || [], callerToday(new URL(_req.url).searchParams.get('today'), now)),   // sales item 345
   } }, 200, cors);
