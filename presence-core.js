@@ -13,7 +13,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=14","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
