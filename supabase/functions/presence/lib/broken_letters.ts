@@ -74,19 +74,21 @@ const undone = (w: string, set: string[]) => { const r = utf8From(w, set); retur
 const wrongWord = (w: string) => /\p{Ll}[ÃÂ]/u.test(w) || !!(undone(w, WIN) || undone(w, MAC));
 /** …and in capitals, where the wrong signs can all stand where signs do ("MUÃ‘OZ", "ÃšRSULA"). There every letter that comes of it
  *  has to be one of ours, for "JOSÉ’S" gives one too; and "IRMÃ’S" is a name. */
-const wrongCaps = (w: string) => /[ÂÃÅÆ][^\x00-\x7f]/.test(w) && !/’S(?!\p{L})/u.test(w) && [...(undone(w, WIN) || '\ufffd')].every((c) => c < '\x80' || OLDER.has(c));
+const wrongCaps = (w: string) => /[ÂÃÅÆ][^\x00-\x7f]|Ëœ/.test(w) && !/’S(?!\p{L})/u.test(w) && [...(undone(w, WIN) || '\ufffd')].every((c) => c < '\x80' || OLDER.has(c));
 
-/** Whether a value reads well. It doesn't when a letter was lost, or when a sign stands where none does and the same bytes read
- *  the other way give words that do read well. `words`: a name or a street, where a "?" before a letter was one ("Nguy?n"). */
-export function readsWell(value: string, words = true): boolean {
+/** How a value reads: 2 well; 1 a sign stands where none does, and the same bytes read the other way give words that do read well,
+ *  as a few right names do too ("DeÁngelo"); 0 a letter was lost, or it is UTF-8 read wrongly. `words`: a name or a street, where a
+ *  "?" before a letter was one ("Nguy?n"). */
+function reads(value: string, words: boolean): number {
   const s = nfc(value);
-  if (s.includes('\ufffd') || (words && /\?(?=\p{L})|(?<![\p{L}?])\?\?/u.test(s))) return false;
-  if (!/[^\x00-\x7f]/.test(s)) return true;
+  if (s.includes('\ufffd') || (words && /\?(?=\p{L})|(?<![\p{L}?])\?\?/u.test(s))) return 0;
+  if (!/[^\x00-\x7f]/.test(s)) return 2;
   // word by word: one can be broken beside a right one
   const odd = s.split(/[ \n]+/).filter((w) => /[^\x00-\x7f]/.test(w)), out = odd.filter((w) => !stands(w));
-  if (odd.some((w) => (out.includes(w) ? wrongWord(w) : wrongCaps(w)))) return false;
-  return !out.map(plain).some((w) => [swap(w, MAC, WIN), swap(w, WIN, MAC)].some((r) => r !== w && !r.includes('?') && stands(r))) || stands(plain(s));
+  if (odd.some((w) => (out.includes(w) ? wrongWord(w) : wrongCaps(w)))) return 0;
+  return out.map(plain).some((w) => [swap(w, MAC, WIN), swap(w, WIN, MAC)].some((r) => r !== w && !r.includes('?') && stands(r))) && !stands(plain(s)) ? 1 : 2;
 }
+export const readsWell = (value: string, words = true): boolean => reads(value, words) === 2;
 
 /** What to do with the file's value beside the one here: 'same' (one text), 'file' or 'here'. `twin`: the two are surely one text,
  *  one of them with broken signs. Only an answer of 'here' is worth telling somebody. Pure. */
@@ -96,8 +98,8 @@ export function whichReads(here: string, file: string, words = true): { keep: 's
   if (!/[^\x00-\x7f]|\?/.test(h + f)) return { keep: 'file', twin: false };
   if (lost(h, f) || misread(h, f)) return { keep: 'here', twin: lost(h, f, true) || misread(h, f) };
   if (lost(f, h) || misread(f, h)) return { keep: 'file', twin: lost(f, h, true) || misread(f, h) };
-  const twin = swapped(h, f), a = readsWell(here, words), b = readsWell(file, words);
-  return { keep: a !== b ? (b ? 'file' : 'here') : twin ? 'here' : 'file', twin };
+  const twin = swapped(h, f), a = reads(here, words), b = reads(file, words);
+  return { keep: a !== b ? (b > a ? 'file' : 'here') : twin ? 'here' : 'file', twin };
 }
 
 /** Tells whether something to add (a tag, a note) is only a broken copy of `here`. Adding loses nothing, so only a sure copy counts.
