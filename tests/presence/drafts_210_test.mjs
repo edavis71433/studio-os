@@ -499,6 +499,17 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
   ok('B41 a bad answer is never called no answer: not on the card, nor on the deal, nor on the list after', s.message === 'We didn’t get a clear answer from the email service, so this may have gone. To be safe, it’s off this list now. Look for a reply before you write to them.'
     && kept.unsure === true && /\(The email service gave no clear answer, so this one may not have arrived\.\)$/.test(kept.body || '') && /may have gone on November 20\. We don’t have a clear answer from the email service\./.test(why), JSON.stringify([s.message, kept.body, why]));
 }
+// …and a long one says so on the deal, too: the sentence was at its end, and the deal keeps 2,000 characters
+{
+  start(); const d = of(await list(), 'invoice'), long = 'A line about the invoice. '.repeat(120).trim(); mail.mode = 'bad_answer'; mail.status = 502;
+  await send(d?.key, long); mail.mode = 'ok';
+  const kept = db.tables.presence_deal_events.find((e) => e.deal_id === DA)?.detail || {};
+  ok('B41 a long one that may have gone still ends with that sentence on the deal, inside what the deal keeps', long.length > 2000 && kept.unsure === true && String(kept.body).startsWith(`${d?.subject}\n\nA line about the invoice.`)
+    && /\(The email service gave no clear answer, so this one may not have arrived\.\)$/.test(kept.body) && kept.body.length <= 2000, JSON.stringify([long.length, String(kept.body).length, String(kept.body).slice(-90)]));
+  start(); const e = of(await list(), 'invoice'); await send(e?.key, long);
+  const went = db.tables.presence_deal_events.find((x) => x.deal_id === DA)?.detail || {};
+  ok('B41 …and one that surely went keeps its 2,000 characters, with nothing about arriving', went.unsure === undefined && went.body.length === 2000 && !/arrived/.test(went.body), JSON.stringify([went.body?.length, String(went.body).slice(-60)]));
+}
 // two windows, one press each, and the email service refuses: neither may be told that it went
 for (const kind of ['invoice', 'proposal', 'enquiry']) {
   start();
