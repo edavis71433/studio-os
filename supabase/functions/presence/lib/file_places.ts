@@ -10,6 +10,8 @@
 //   · one the studio can still change moves to the new file (movePlaces);
 //   · one that went out keeps the file it went out with: a message, an email some people have, a proposal the client
 //     was sent. That file stays stored and still opens for them (lib/media.ts STILL_OPENS) for as long as one names it.
+// What was taken off the site and can still be put back for 30 days (a post, a service, a deleted page; builder item 921)
+// moves like the first kind and is named to nobody. It comes back with the photo it had, not with a gap.
 // Agreements and invoices name no file. A sent proposal is never written here.
 //
 // Replace, its Undo and an approved replacement ask this list, and so do Delete, the file's own panel and the
@@ -19,6 +21,8 @@ import { svc, mustRows } from './db.ts';
 import { tableMissing } from './table_missing.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
 import { swapPostImage } from './blog.ts';
+import { mediaIdsIn, repointSettingsMedia } from './dam.ts';
+import { PAGE_KEEP_DAYS } from './site_trash.ts';
 
 export interface FilePlace {
   surface: string;    // what kind of place, for the link on the file's panel
@@ -61,8 +65,9 @@ async function find(siteId: string, id: string): Promise<Found[]> {
   const ask = async (path: string, what: string) => { const r = await svc(path); return !r.ok && tableMissing(r) ? [] : mustRows<any>(r, `where the file is used (${what})`); };
   // an email or a proposal not sent yet comes first, so many that were can't hide it. A message in Recently deleted comes last
   const first = '&order=deleted_at.asc.nullsfirst&limit=1';
+  const back = `deleted_at=gt.${enc(new Date(Date.now() - PAGE_KEEP_DAYS * 86_400_000).toISOString())}`;   // can still be put back (routes/deleted_pages.ts)
   const says = (text: unknown, what: string) => String(text ?? '').toLowerCase().includes(what);   // the row itself says it, not only the search that found it
-  const [emails, settings, proposals, costs, mailed, projectMsgs, supportMsgs] = await Promise.all([
+  const [emails, settings, proposals, costs, mailed, projectMsgs, supportMsgs, services, posts, pages] = await Promise.all([
     ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=sent_at.desc.nullsfirst&limit=500`, 'emails').then((r) => r.filter((b) => says(b.body, `media:${id}`))),
     ask(`presence_sales_templates?site_id=eq.${siteId}&body=ilike.*${id}*&deleted_at=is.null&select=id,name,body,updated_at&limit=100`, 'saved settings').then((r) => r.filter((t) => says(t.body, id))),
     ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,title,status,page,updated_at,deleted_at&order=sent_at.desc.nullsfirst&limit=500`, 'proposals'),
@@ -70,6 +75,9 @@ async function find(siteId: string, id: string): Promise<Found[]> {
     ask(`presence_sent_emails?site_id=eq.${siteId}&files=cs.${enc(JSON.stringify([{ media_id: id }]))}&select=id,subject,files&order=created_at.desc&limit=500`, 'files sent with an email').then((r) => r.filter((m) => says(JSON.stringify(m.files), id))),
     ask(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,project_id,deleted_at${first}`, 'project messages'),
     ask(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,request_id,deleted_at${first}`, 'support messages'),
+    ask(`presence_offerings?site_id=eq.${siteId}&media_id=eq.${id}&${back}&select=id&limit=1`, 'removed services'),
+    ask(`presence_posts?site_id=eq.${siteId}&or=(hero_media_id.eq.${id},body_md.ilike.*media:${id}*)&${back}&select=id,hero_media_id,body_md,updated_at&limit=500`, 'removed posts'),
+    ask(`presence_deleted_pages?site_id=eq.${siteId}&page->>blocks=ilike.*${id}*&${back}&select=id,page&limit=500`, 'deleted pages').then((r) => r.filter((p) => says(JSON.stringify(p.page), id))),
   ]);
   const out: Found[] = [];
   const add = (f: Partial<Found> & Pick<Found, 'key' | 'surface' | 'label'>) => out.push({ sent: false, site: false, holds: true, hidden: false, ...f });
@@ -117,6 +125,18 @@ async function find(siteId: string, id: string): Promise<Found[]> {
   for (const m of mailed) add({ key: `sent ${m.id}`, surface: 'sent_email', label: named('a file sent with the email', m.subject), sent: true, holds: false });
   for (const m of projectMsgs) add({ key: 'project messages', surface: 'message', at: m.project_id, label: 'an attachment in a project message', sent: true, hidden: !!m.deleted_at });
   for (const m of supportMsgs) add({ key: 'support messages', surface: 'request', at: m.request_id, label: 'an attachment in a support request', sent: true, hidden: !!m.deleted_at });
+
+  // taken off the site, and able to come back. Services in one write, whichever name it, so one put back just then moves too
+  if (services.length) add({ key: 'removed services', surface: 'removed', label: 'a removed service', hidden: true, move: (to) => ({ path: `presence_offerings?site_id=eq.${siteId}&media_id=eq.${id}`, patch: { media_id: to } }) });
+  for (const p of posts) {
+    add({ key: `removed post ${p.id}`, surface: 'removed', label: 'a removed post', hidden: true, move: (to) => ({
+      path: `presence_posts?id=eq.${p.id}&site_id=eq.${siteId}&updated_at=eq.${enc(String(p.updated_at))}`,
+      patch: { ...(says(p.hero_media_id, id) ? { hero_media_id: to } : {}), ...(says(p.body_md, `media:${id}`) ? { body_md: swapPostImage(p.body_md, id, to) } : {}) },
+    }) });
+  }
+  // the page's photos move as those of a page on the site do (lib/dam.ts); one it can't reach keeps the file
+  for (const p of pages) add({ key: `deleted page ${p.id}`, surface: 'removed', label: 'a deleted page', hidden: true,
+    ...(mediaIdsIn([p.page]).has(id) ? { move: (to: string) => ({ path: `presence_deleted_pages?id=eq.${p.id}&site_id=eq.${siteId}`, patch: { page: (repointSettingsMedia({ pages: [p.page] }, id, to).pages as unknown[])[0] } }) } : {}) });
   return out;
 }
 

@@ -13,7 +13,7 @@ Deno.env.set('APP_URL', 'https://app.example');
 Deno.env.set('RESEND_KEY', 're_test');
 const db = installFakePostgrest({ url: 'https://db.test' });
 const pg = globalThis.fetch;
-let gone = new Set(), storeBusy = false, before = null, refuse = null;
+let gone = new Set(), storeBusy = false, before = null, refuse = null, absent = null;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url)), method = (init.method || 'GET').toUpperCase();
   const say = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
@@ -24,6 +24,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (u.pathname === '/rest/v1/rpc/presence_media_usage') return say([{ files: 3, bytes: 3000 }]);
   if (u.hostname === 'api.resend.com') return say({ id: 'mail' });
+  if (absent && u.pathname === `/rest/v1/${absent}`) return say({ code: 'PGRST205', message: `Could not find the table 'public.${absent}' in the schema cache` }, 404);
   // a write the database turns down, or something that lands just before one
   if (refuse && refuse(method, u)) return say({ message: 'canceling statement due to statement timeout' }, 503);
   if (before && method === 'PATCH' && u.pathname === `/rest/v1/${before.table}`) { const f = before.run; before = null; f(); }
@@ -62,7 +63,7 @@ const world = (over = {}) => ({
   presence_offerings: [], presence_posts: [], presence_deliverables: [], presence_content_library: [], presence_change_events: [], presence_publishes: [], presence_snapshots: [], presence_service_links: [],
   presence_entitlements: [{ client_id: hex(9, 1), product: 'presence', plan: 'presence', status: 'active' }], presence_sites: [{ id: SITE, client_id: hex(9, 1), status: 'live' }],
   presence_customer_costs: [], presence_project_messages: [], presence_support_messages: [], presence_broadcasts: [], presence_broadcast_sends: [], presence_sales_templates: [], presence_proposals: [], presence_sent_emails: [], presence_contracts: [], presence_invoices: [], ...over });
-const start = (over) => { db.reset(world(over)); db.fail.clear(); db.failMethod.clear(); db.refusedOnPurpose = false; gone = new Set(); storeBusy = false; before = null; refuse = null; };
+const start = (over) => { db.reset(world(over)); db.fail.clear(); db.failMethod.clear(); db.refusedOnPurpose = false; gone = new Set(); storeBusy = false; before = null; refuse = null; absent = null; };
 const T = (t) => db.tables[t], row = (id) => T('presence_media').find((m) => m.id === id);
 const body = async (res) => ({ status: res.status, json: await res.json().catch(() => null) });
 const send = (x) => new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify(x) });
@@ -361,6 +362,80 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   says.push(await undo(NEW, true));
   start(seeds()); db.failMethod.set('presence_customer_costs', 'PATCH'); says.push(await replace(OLD, NEW, true));
   ok('1010: …and neither answer, Undo’s or one that didn’t finish names any of them', says.map((x) => x.status).join() === '200,200,502' && says.every((x) => !named.test(JSON.stringify(x.json)) && JSON.stringify(x.json).includes('something outside the website')), JSON.stringify(says));
+}
+
+// ═══ 7. what was taken off the site and can still come back for 30 days (builder item 921, and pages since item 154) ═══
+// A post, a service or a page that is put back names the photo it had. Replace looked at what is on the site now, so that
+// photo was put away under them and deleted for good eight days later, and each came back with a gap where it was.
+{
+  const { handleItemRestore, handleDeletedPageRestore } = await import(`${P}/routes/deleted_pages.ts`);
+  const { svc } = await import(`${P}/lib/db.ts`);
+  const POST = hex('b', 1), WORDS = hex('b', 2), LONG = hex('b', 3), SERVICE = hex('c', 1), PAGE = hex('d', 1), LONGPAGE = hex('d', 2);
+  const said = (id) => `We baked.\n\n![Our oven](media:${id})\n\n![The window](media:${OTHER})`;
+  const post = (id, n, over = {}) => ({ id, site_id: SITE, title: `Opening day ${n}`, slug: `opening-day-${n}`, body_md: 'We baked.', excerpt: '', hero_media_id: null, status: 'draft', published_at: null, noindex: false, tags: [], deleted_at: day(2), updated_at: day(2), created_at: day(40), ...over });
+  const pageOn = (id) => ({ slug: 'our-oven', title: 'Our oven', hideNav: true, blocks: [{ id: 'b1', type: 'gallery', title: 'The oven', items: [{ media_id: id, caption: 'Hot' }, { media_id: OTHER, caption: '' }] }] });
+  const kinds = {
+    presence_posts: () => [post(POST, 1, { hero_media_id: OLD, body_md: said(OLD.toUpperCase()) }), post(WORDS, 2, { hero_media_id: OTHER, body_md: said(OLD) })],
+    presence_offerings: () => [{ id: SERVICE, site_id: SITE, name: 'Rye loaf', category: '', description: 'Dark', price_text: '$6', media_id: OLD, is_visible: false, sort_order: 0, deleted_at: day(1), updated_at: day(1) }],
+    presence_deleted_pages: () => [{ id: PAGE, site_id: SITE, slug: 'our-oven', title: 'Our oven', page: pageOn(OLD), deleted_at: day(3) }],
+  };
+  const removed = () => Object.fromEntries(Object.entries(kinds).map(([t, rows]) => [t, rows()]));
+  const of = (t, id) => T(t).find((x) => x.id === id);
+  const shows = () => [of('presence_posts', POST).hero_media_id, of('presence_posts', POST).body_md, of('presence_posts', WORDS).hero_media_id, of('presence_posts', WORDS).body_md, of('presence_offerings', SERVICE).media_id, of('presence_deleted_pages', PAGE).page];
+  const withPhoto = (id) => [id, said(id), OTHER, said(id), id, pageOn(id)];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const press = (x) => quiet(async () => body(await x()));
+
+  start({ ...removed(), presence_posts: [...kinds.presence_posts(), post(LONG, 3, { hero_media_id: OLD, deleted_at: day(31) })] });
+  T('presence_deleted_pages').push({ id: LONGPAGE, site_id: SITE, slug: 'older', title: 'Older', page: pageOn(OLD), deleted_at: day(31) });
+  const r = await replace();
+  ok('1010 and 921: what was removed has the new photo too: a post’s cover and words, a service, a deleted page (was: the old one, so each came back with a gap)', r.status === 200 && same(shows(), withPhoto(NEW)), JSON.stringify([r, shows()]));
+  ok('1010 and 921: …each is still removed, and the answer names none of them and asks for no publish', !!of('presence_posts', POST).deleted_at && !!of('presence_offerings', SERVICE).deleted_at && !r.json?.data?.affects?.length && !r.json?.data?.keeps?.length && r.json?.data?.requires_publish === false, JSON.stringify(r.json?.data));
+  await eightDaysOn();
+  ok('1010 and 921: …the old photo goes after its eight days: one removed over 30 days ago can’t come back, and keeps nothing', gone.has(OLD) && !row(OLD));
+  const back = [await press(() => handleItemRestore(send({}), svc, site, owner, 'posts', POST, {})), await press(() => handleItemRestore(send({}), svc, site, owner, 'offerings', SERVICE, {})), await press(() => handleDeletedPageRestore(send({}), svc, site, owner, PAGE, {}))];
+  const photos = [back[0].json?.data?.hero_media_id, back[1].json?.data?.media_id, back[2].json?.data?.pages?.[0]?.blocks?.[0]?.items?.[0]?.media_id];
+  ok('1010 and 921: …put back, each shows a photo that is there', back.every((x) => x.status === 200) && photos.every((x) => x === NEW) && await opens(NEW), JSON.stringify([back, photos]));
+
+  start(removed()); await replace(); const u = await undo();
+  ok('1010 and 921: Undo replace gives them the earlier photo again', u.status === 200 && same(shows(), withPhoto(OLD)) && !row(OLD).deleted_at && !u.json?.data?.affects?.length, JSON.stringify([u, shows()]));
+
+  start(removed()); Object.assign(row(NEW), { asset_status: 'pending', metadata: { replaces: OLD, pending_replace: true } });
+  const yes = await quiet(async () => body(await A.handleAssetStatus(send({ action: 'approve' }), site, owner, NEW, {})));
+  ok('1010 and 921: so does approving a replacement', yes.status === 200 && same(shows(), withPhoto(NEW)), JSON.stringify([yes, shows()]));
+
+  start(removed()); const p = await panel(), d = await del();
+  ok('1010 and 921: the file’s own panel names none of them, and Delete still moves it to the Trash', !p.usage?.length && p.usage_complete === true && d.status === 200 && !!row(OLD).trashed_at, JSON.stringify([p.usage, d]));
+  const again = await press(() => handleItemRestore(send({}), svc, site, owner, 'posts', POST, {}));
+  ok('1010 and 921: …and a post put back brings that one out of the Trash with it, as before', again.status === 200 && again.json?.data?.hero_media_id === OLD && !row(OLD).trashed_at && !row(OLD).deleted_at, JSON.stringify(again));
+
+  // the clean-up asks them as well: one that names the old photo all the same keeps it stored while it can come back
+  const lost = [], stuck = [];
+  for (const [what, table, one] of [
+    ['a post’s cover', 'presence_posts', post(POST, 1, { hero_media_id: OLD })], ['a post’s words', 'presence_posts', post(WORDS, 2, { body_md: said(OLD) })],
+    ['a service', 'presence_offerings', kinds.presence_offerings()[0]], ['a page', 'presence_deleted_pages', kinds.presence_deleted_pages()[0]],
+  ]) {
+    start(); await replace(); (db.tables[table] ||= []).push(structuredClone(one)); await eightDaysOn();
+    if (gone.has(OLD) || !row(OLD)) lost.push(what);
+    of(table, one.id).deleted_at = day(31); await askAgain();
+    if (!gone.has(OLD) || row(OLD)) stuck.push(what);
+  }
+  ok('1010 and 921: the clean-up keeps a photo that something removed still names (was: deleted for good)', !lost.length, lost.join(', '));
+  ok('1010 and 921: …until it can’t come back any more', !stuck.length, stuck.join(', '));
+
+  const bad = [];
+  for (const t of Object.keys(kinds)) for (const m of ['GET', 'PATCH']) {
+    start({ [t]: kinds[t]() }); db.failMethod.set(t, m);
+    const x = await replace();   // a read of the posts or services that fails stops it earlier, where the draft's own uses are asked
+    if (x.status !== 502 || !['repoint_failed', 'usage_unknown'].includes(x.json?.error) || row(OLD).deleted_at) bad.push(`${m} ${t}: ${x.status} ${JSON.stringify(x.json)}`);
+  }
+  ok('1010 and 921: when one of them can’t be read or changed, the answer says so and both files stay', !bad.length, bad.join('\n'));
+  start({ presence_deleted_pages: [{ ...kinds.presence_deleted_pages()[0], page: { slug: 'notes', title: 'Notes', blocks: [{ id: 'b1', type: 'text', text: `Use media:${OLD} here` }] } }] });
+  const inWords = await replace(); await eightDaysOn();
+  ok('1010 and 921: a page that names it where Replace doesn’t reach keeps the file, and Replace goes through', inWords.status === 200 && !gone.has(OLD) && !!row(OLD), JSON.stringify(inWords));
+  start({ presence_posts: kinds.presence_posts(), presence_offerings: kinds.presence_offerings() }); absent = 'presence_deleted_pages';
+  const early = await replace();
+  ok('1010 and 921: a database that keeps no deleted pages yet stops nothing', early.status === 200 && of('presence_offerings', SERVICE).media_id === NEW, JSON.stringify(early));
 }
 
 const bad = results.filter((r) => !r.p);
