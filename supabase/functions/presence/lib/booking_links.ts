@@ -132,7 +132,7 @@ export async function bookingBits(siteId: string, known: { loc?: Known<unknown>;
 
 // ── the links ──
 export interface BookingLinks { google: string; outlook: string; ics: string; manage: string }
-interface ApptLike { id: string; type_name?: string; slot_start: string; slot_end?: string; duration_min?: number; status?: string; updated_at?: string }
+interface ApptLike { id: string; type_name?: string; slot_start: string; slot_end?: string; duration_min?: number; status?: string; updated_at?: string; customer_address?: string | null }
 /** The customer's links for a booking, and the calendar event they carry. The private
  *  link rides in the event while the owner lets customers change bookings at all. */
 export async function bookingLinks(a: ApptLike, biz: BookingBits, withManage: boolean, key = signingKey()): Promise<{ links: BookingLinks; event: BookingEvent | null }> {
@@ -144,7 +144,8 @@ export async function bookingLinks(a: ApptLike, biz: BookingBits, withManage: bo
   const timed = Number.isFinite(startMs) && Number.isFinite(endMs);   // no time, no calendar links (never so for a stored booking)
   const pending = a.status === 'pending';
   const event: BookingEvent = {
-    id: String(a.id), title: biz.name ? `${service} with ${biz.name}` : service, startMs, endMs, location: biz.location || undefined,
+    id: String(a.id), title: biz.name ? `${service} with ${biz.name}` : service, startMs, endMs,
+    location: a.customer_address ? undefined : biz.location || undefined,   // builder item 978: a booking they come to isn't at the shop
     details: [`Booked online${biz.name ? ` with ${biz.name}` : ''}.`, pending ? 'Waiting for them to confirm.' : '', manage ? `To change or cancel: ${manage}` : ''].filter(Boolean).join('\n'),
     url: manage || undefined, pending, sequence: Math.floor((Date.parse(String(a.updated_at || '')) || 0) / 60_000),
   };

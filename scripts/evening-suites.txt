@@ -37,6 +37,7 @@ booking_471_test.mjs
 booking_deposits_312_test.mjs
 booking_fixes_dec_13_test.mjs
 booking_hours_978_test.mjs
+booking_live_978_test.mjs
 booking_review_asks_494_test.mjs
 hours_472_test.mjs
 openings_476_test.mjs

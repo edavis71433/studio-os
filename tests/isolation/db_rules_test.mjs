@@ -91,6 +91,30 @@ for (const [kind, name] of [
   await rest(`clients?id=eq.${two.client.id}`, 'DELETE');
 }
 
+// ═══ builder item 978: the live site's hours and kind of business, asked for in one joined question ═══
+// What a visitor is offered goes by the live site's copy too (lib/live_hours.ts): the newest live publish, joined to its
+// saved version by the rule's own name (0016), with two parts taken out of the version. The pretend database acts that out.
+{
+  Deno.env.set('SUPABASE_URL', API); Deno.env.set('SERVICE_ROLE_KEY', SR);
+  const { liveCopy } = await import('../../supabase/functions/presence/lib/live_hours.ts');
+  const site_id = one.site.id, real = globalThis.fetch;
+  const version = async (status, hours_mode, industry) => {
+    const snap = await made('presence_snapshots', { site_id, content: { locations: [{ hours_mode }, { hours_mode: 'the second place' }], settings: { industry } }, template_slug: 'atelier', template_version: '1' }, `a version, ${status}`);
+    await made('presence_publishes', { site_id, snapshot_id: snap.id, status }, `its publish, ${status}`);
+    return snap.id;
+  };
+  const read = async () => {
+    let asks = 0; globalThis.fetch = (...a) => { asks++; return real(...a); };
+    try { const c = await liveCopy(site_id); return `${asks} asked: ${c ? `${c.place?.hours_mode}, ${c.kind}` : 'none'}`; } catch (e) { return `${asks} asked: ${e}`; } finally { globalThis.fetch = real; }
+  };
+  const up = await version('live', 'always', 'dental'); await version('queued', 'appointment', 'salon');
+  const said = await read();
+  ok('booking: the newest live version’s main location and kind of business come back in one question, one still going up aside', said === '1 asked: always, dental', said);
+  await rest(`presence_snapshots?id=eq.${up}`, 'DELETE');
+  const cleared = await read();
+  ok('booking: a live version whose copy was cleared reads as none, not as a failed read', cleared === '1 asked: none', cleared);
+}
+
 // ═══ 3. builder item 693 (0575): the old portal tables take no writes from a browser ═══
 // A studio owner's own sign-in (the seed's studio one) asks the database directly, as a page or a
 // script in a browser could. Every write is refused for want of a grant (42501), and their own

@@ -272,7 +272,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // builder item 602: a page with the booking form carries what it offers, so a view asks the server for nothing
   // until the visitor touches the form (a read that fails leaves the pages asking, as before)
   if (Object.entries(fileMap).some(([k, v]) => typeof v === 'string' && k.endsWith('.html') && v.includes('<div class="booking-widget" data-book='))) {
-    const offer = await (await import('./booking.ts')).bookingTypesData(site.id).catch(() => null);
+    const offer = await (await import('./booking.ts')).bookingTypesData(site.id, snapshotArg.snapshot?.content).catch(() => null);   // item 978: by this version, not the one before it
     if (offer) fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? withBookingData(v, offer) : v]));
   }
   try {

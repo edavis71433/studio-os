@@ -64,6 +64,8 @@ import { fetchPublic, type FetchLike } from '../../_shared/site_discovery.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
 import { hmacHex } from '../../_shared/hmac.ts';
 import { isHealthPractice, bookableTypes, visitName } from '../lib/health_practice.ts';   // builder item 555
+import { copyOf, liveCopy, type LiveCopy } from '../lib/live_hours.ts';   // builder item 978: the live site's half
+import { hoursNote } from '../lib/hours_note.ts';
 import { plainCents, BOOKING_MIN } from '../lib/one_services.ts';   // builder item 740
 import { PAST_PAGE, pastFrom, pastNext, pastQuery, depositWords } from '../lib/booking_past.ts';   // builder item 893
 
@@ -108,10 +110,11 @@ const endOf = (slot: string, minutes: number, tz: string) => onClock({ start: sl
 // still judged one at a time, in the order they always were, and a read that failed is a ReadFailed
 // (said as "couldn't check", or index.ts's "try again"), never an empty answer.
 // tests/presence/booking_trips_765_test.mjs counts the trips and fails when they creep back up.
-interface Settings { enabled: boolean; config: BookingConfig; intro: string; hoursFrom: 'business' | 'own'; goesOut: boolean; settingsRead: unknown; locRead: unknown }
-/** The booking settings and the main location's row, read together. Null before migration 0099.
+interface Settings { enabled: boolean; config: BookingConfig; own: BookingConfig; intro: string; hoursFrom: 'business' | 'own'; goesOut: boolean; settingsRead: unknown; locRead: unknown }
+/** The booking settings and the main location's row as they are typed, read together. Null before migration 0099.
  *  `goesOut` (builder item 471): the business goes to its customers (Business details, "We go to our
- *  customers"), so a booking says where to come. The two reads ride along for bookingBits. */
+ *  customers"), so a booking says where to come. `own` is Bookings' own card alone (item 978). The two reads
+ *  ride along for bookingBits. */
 async function loadSettings(siteId: string): Promise<Settings | null> {
   const [r, l] = await Promise.all([
     svc(`presence_booking_settings?site_id=eq.${siteId}&select=*&limit=1`),
@@ -122,24 +125,33 @@ async function loadSettings(siteId: string): Promise<Settings | null> {
   const row = mustRows(r, 'the booking settings')[0], loc = mustRows(l, 'the location')[0];
   const own = normalizeBookingConfig(row || {});
   const config = withHoursOf(loc, own);   // item 432: own booking hours keep the business's special dates too
-  return { enabled: !!(row && row.enabled), config, intro: String(row?.intro || ''), hoursFrom: followsBusinessHours(own.weekly) ? 'business' : 'own', goesOut: loc?.goes_to_customers === true, settingsRead: r, locRead: l };
+  return { enabled: !!(row && row.enabled), config, own, intro: String(row?.intro || ''), hoursFrom: followsBusinessHours(own.weekly) ? 'business' : 'own', goesOut: loc?.goes_to_customers === true, settingsRead: r, locRead: l };
 }
 /** Builder item 291: with no booking hours of their own set, bookings follow the business
  *  hours (the main location's week, its holidays closed or shorter). Item 432: with hours of
  *  their own, the business's special dates still close a date or narrow it (lib/booking.ts
- *  withSpecialDates). Exported for its test. */
-export async function withBusinessHours(siteId: string, config: BookingConfig): Promise<BookingConfig> {
-  // every column (*), so the read is the same before and after 0441 adds hours_mode
-  return withHoursOf(rows(await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0], config);
-}
-/** The same from the location's row, once read (item 765). Pure. */
-function withHoursOf(loc: any, config: BookingConfig): BookingConfig {
+ *  withSpecialDates). From the location's row, once read (item 765), or as the live site has it
+ *  (item 978). Pure; exported for its test. */
+export function withHoursOf(loc: any, config: BookingConfig): BookingConfig {
   if (!loc) return config;
   if (!followsBusinessHours(config.weekly)) return withSpecialDates(config, loc.holiday_exceptions);
   // builder item 472: open 24 hours takes bookings all day, every day (a closed special date still closes one)
   const week = loc.hours_mode === 'always' ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: [{ open: '00:00', close: '00:00' }] })) : loc.hours;
   const biz = bookingHoursFromBusiness(week, loc.holiday_exceptions);
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
+}
+/** Builder item 978: what a visitor is offered goes by the live site too. The hours typed since the last publish were
+ *  the ones booked, so a Sunday nobody had published was taken while the page still said Closed. Now a time is open only when
+ *  both have it open: a day closed stops at once, a day opened starts with the publish. The address is asked for while
+ *  either says the business goes to its customers. Never published (null): what is typed. */
+function openInBoth(st: Settings, live: LiveCopy | null): Settings {
+  return live ? { ...st, config: { ...st.config, also: withHoursOf(live.place, st.own) }, goesOut: st.goesOut || live.place?.goes_to_customers === true } : st;
+}
+/** The settings a visitor's request goes by. The live copy is judged only when booking is on: off is off. */
+async function visitorSettings(siteId: string, live: Promise<LiveCopy | null> = liveCopy(siteId)): Promise<Settings | null> {
+  live.catch(() => {});
+  const st = await loadSettings(siteId);
+  return st?.enabled ? openInBoth(st, await live) : st;
 }
 /** Builder item 555: is the site a health practice? Its bookings keep no service name and no note
  *  (lib/health_practice.ts). For a booking, a read that fails counts as yes, so a hiccup never ties a
@@ -148,6 +160,11 @@ async function healthSite(siteId: string, unread = true): Promise<boolean> {
   const r = await svc(`presence_settings?site_id=eq.${siteId}&select=industry_key&limit=1`).catch(() => null);
   if (!r || !r.ok) return unread;
   return isHealthPractice(rows(r)[0]?.industry_key);
+}
+/** Builder item 978: the same for a booking being made: while the live site or what is typed says so. */
+async function healthNow(siteId: string, live: Promise<LiveCopy | null> = liveCopy(siteId)): Promise<boolean> {
+  const [typed, up] = await Promise.all([healthSite(siteId), live.catch(() => undefined)]);
+  return typed || up === undefined || isHealthPractice(up?.kind);
 }
 async function loadActiveTypes(siteId: string): Promise<AppointmentType[] | null> {
   const r = await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=*&order=sort_order.asc,name.asc&limit=60`);
@@ -335,9 +352,11 @@ export async function handleBookingTypes(req: Request, siteId: string, cors: Rec
  *  how to ask (no note for a health practice, an address for a business that goes out). Builder item
  *  602: a publish writes the same into each page with the widget (lib/site_send.ts withBookingData); builder
  *  item 830: the widget still asks here first, so booking turned off since then shows as off. A read
- *  that fails throws (item 765): it once answered "booking is off", and a publish wrote that into the pages. */
-export async function bookingTypesData(siteId: string): Promise<Record<string, unknown>> {
-  const [settings, types, health] = await Promise.all([heard(loadSettings(siteId)), heard(loadActiveTypes(siteId)), healthSite(siteId)]);
+ *  that fails throws (item 765): it once answered "booking is off", and a publish wrote that into the pages.
+ *  Builder item 978: `going` is the content of the version a publish is sending up, the live site's from here on. */
+export async function bookingTypesData(siteId: string, going?: unknown): Promise<Record<string, unknown>> {
+  const live = going ? Promise.resolve(copyOf(going)) : liveCopy(siteId);
+  const [settings, types, health] = await Promise.all([heard(visitorSettings(siteId, live)), heard(loadActiveTypes(siteId)), healthNow(siteId, live)]);
   if (!settings || types === null || !settings.enabled) return { enabled: false, types: [], intro: '' };
   // item 312: a service's deposit, said up front, only while the business can take one
   const deposits = types.some((t) => t.deposit_cents) ? await depositsState(siteId) : null;
@@ -367,7 +386,7 @@ export async function handleBookingSlots(req: Request, siteId: string, cors: Rec
   return await openSlots(siteId, typeId, date, cors).catch(orCantCheck(cors));
 }
 async function openSlots(siteId: string, typeId: string, date: string, cors: Record<string, string>): Promise<Response> {
-  const reads = together({ settings: loadSettings(siteId), type: bookableType(siteId, typeId), booked: bookedRows(siteId, date), stored: storedFor(siteId) });
+  const reads = together({ settings: visitorSettings(siteId), type: bookableType(siteId, typeId), booked: bookedRows(siteId, date), stored: storedFor(siteId) });
   const settings = await reads.settings;
   if (!settings || !settings.enabled) return json({ data: { slots: [] } }, 200, cors);
   const type = await reads.type;
@@ -409,7 +428,7 @@ export async function handleBookingDays(req: Request, siteId: string, cors: Reco
   return await openDaysFor(siteId, typeId, from, to, none, cors).catch(orCantCheck(cors));   // the widget then offers the date box, whose times say the same
 }
 async function openDaysFor(siteId: string, typeId: string, from: string, to: string, none: { open: string[]; next: null }, cors: Record<string, string>): Promise<Response> {
-  const reads = together({ settings: loadSettings(siteId), type: bookableType(siteId, typeId), stored: storedFor(siteId) });
+  const reads = together({ settings: visitorSettings(siteId), type: bookableType(siteId, typeId), stored: storedFor(siteId) });
   const settings = await reads.settings;
   if (!settings || !settings.enabled) return json({ data: none }, 200, cors);
   const type = await reads.type;
@@ -592,10 +611,11 @@ const NOT_CHECKED = 'We couldn’t check that time just now, so nothing is booke
 /** Item 765: everything a visitor's booking is judged on, read together. Nothing here writes. Each is
  *  awaited where its answer is judged, so the guards stay in their order (handleBookingCreate). */
 function readForBooking(siteId: string, b: { type_id: string; slot_start: string; email: string; phone: string; name: string }, stored?: Map<string, unknown> | null) {
+  const live = liveCopy(siteId);   // builder item 978: read once, for the hours and the kind of business
   return together({
-    settings: loadSettings(siteId),
+    settings: visitorSettings(siteId, live),
     type: bookableType(siteId, b.type_id),
-    health: healthSite(siteId),
+    health: healthNow(siteId, live),
     booked: bookedRows(siteId, b.slot_start.split('T')[0]),
     stored: stored ? Promise.resolve(stored) : storedFor(siteId),
     contact: findBookingContact(siteId, b),
@@ -804,13 +824,31 @@ const notThere = (r: Answer) => tableMissing(r) || /42703|PGRST204/.test(String(
 const unavailable = (cors: Record<string, string>, r?: Answer) => notThere(r) ? needsStep(cors)
   : json({ error: 'try_again', message: 'We couldn’t reach your bookings just now. Try again in a moment.' }, 502, cors);
 
+/** Builder item 978: the main location as it is typed, and the live site's copy, for what the owner is told about the two.
+ *  Undefined when it couldn't be read; null when there is none. */
+const typedPlace = (siteId: string) => svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).then((r) => mustRows(r, 'the location')[0] ?? null).catch(() => undefined);
+const liveNow = (siteId: string) => liveCopy(siteId).catch(() => undefined);
+/** The line for the Hours card and Bookings (lib/hours_note.ts). `week` is Bookings' own week as it was typed; with none in
+ *  it, bookings follow the business hours. */
+function noteOf(on: boolean, own: BookingConfig, week: unknown, place: any, live: LiveCopy | null | undefined): string {
+  const typedOwn = Array.isArray(week) && week.some((d) => Array.isArray(d) && d.length);
+  return hoursNote({
+    on, own: !followsBusinessHours(own.weekly), week: typedOwn ? week : place?.hours_mode === 'always' ? [] : place?.hours,
+    typed: withHoursOf(place, own), live: place === undefined ? undefined : live && withHoursOf(live.place, own),
+    goes: { typed: place?.goes_to_customers === true, live: live?.place?.goes_to_customers === true }, today: nowLocal(own.timezone).slice(0, 10),
+  });
+}
 export async function handleBookingSettingsGet(site: SiteRow, cors: Record<string, string>): Promise<Response> {
-  const [r, opts] = await Promise.all([svc(`presence_booking_settings?site_id=eq.${site.id}&select=*&limit=1`), bookingOptions(site.id)]);
+  const [r, opts, place, live] = await Promise.all([svc(`presence_booking_settings?site_id=eq.${site.id}&select=*&limit=1`), bookingOptions(site.id), typedPlace(site.id), liveNow(site.id)]);
   if (!r.ok) return unavailable(cors, r);
   const row = rows(r)[0];
   const config = normalizeBookingConfig(row || {});
   // item 291: no booking hours of their own means the business hours, which the desk shows
-  const biz = followsBusinessHours(config.weekly) ? (await withBusinessHours(site.id, config)).weekly : null;
+  const follows = followsBusinessHours(config.weekly);
+  if (follows && place === undefined) return unavailable(cors);   // builder item 978: hours that couldn't be read were shown as "not set yet"
+  const biz = follows ? withHoursOf(place, config).weekly : null;
+  // builder item 978: what waits for a publish, in words; and a health practice on the live site alone, until then ('live')
+  Object.assign(config, { hours_note: noteOf(!!(row && row.enabled), config, row?.weekly, place, live), ...(isHealthPractice(live?.kind) ? { health_practice: 'live' } : {}) });
   // item 149: whether customers change or cancel themselves, and how the owner's own calendar stands
   // item 312: where deposits stand (Connect on, the business's Stripe connected and ready)
   // builder item 555: the Bookings view says what a health practice's visitors see (lib/health_practice.ts)
@@ -837,7 +875,9 @@ export async function handleBookingSettingsPut(req: Request, site: SiteRow, prin
     body: JSON.stringify(payload),
   });
   if (!up.ok) return unavailable(cors, up);
-  return json({ data: { ok: true, enabled, intro, ...config } }, 200, cors);
+  // builder item 978: what these hours do now, and what waits for a publish; the save is in whatever these two reads find
+  const [place, live] = await Promise.all([typedPlace(site.id), liveNow(site.id)]);
+  return json({ data: { ok: true, enabled, intro, ...config, hours_note: noteOf(enabled, config, b?.weekly, place, live) } }, 200, cors);
 }
 
 /** Item 149: let customers change or cancel (on or off), and the owner's own calendar:
@@ -1319,9 +1359,10 @@ export async function handleManageSlots(req: Request, cors: Record<string, strin
   if (!m) return noLink(cors);
   const date = String(u.searchParams.get('date') || '').trim();
   if (m.state !== 'open' || !m.settings?.enabled || !DATE_RE.test(date)) return json({ data: { date, slots: [] } }, 200, cors);
-  const cfg = m.settings.config;
-  const taken = await takenOn(String(m.appt.site_id), date, cfg, String(m.appt.id));
-  if (!taken) return cantCheck(cors);
+  const siteId = String(m.appt.site_id), cfg0 = m.settings.config;
+  const [taken, live] = await Promise.all([takenOn(siteId, date, cfg0, String(m.appt.id)), liveNow(siteId)]);
+  if (!taken || live === undefined) return cantCheck(cors);
+  const cfg = openInBoth(m.settings, live).config;   // builder item 978: only what is open on the live site too
   const slots = generateSlots({ date, config: cfg, duration_min: Number(m.appt.duration_min) || 30, now_local: nowLocal(cfg.timezone), booked: taken });
   return json({ data: { date, slots: slots.filter((x) => x !== m.appt.slot_start_local) } }, 200, cors);
 }
@@ -1377,10 +1418,11 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
   if (!m.settings?.enabled) return json({ error: 'disabled', message: 'Online booking is off just now, so the time can’t be changed here. You can still cancel, or get in touch with the business.' }, 409, cors);
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Please pick one of the open times.' }, 400, cors);
   if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time you have already.' }, 400, cors);
-  const cfg = m.settings.config, dur = Number(a.duration_min) || 30, date = slot.slice(0, 10);
-  // never trust the page: the time must be open right now, this booking's own time aside
-  const busy = await takenOn(siteId, date, cfg, String(a.id));
-  if (!busy) return cantCheck(cors, 'We couldn’t check that time just now, so your booking hasn’t moved. Please try again in a minute.');
+  const dur = Number(a.duration_min) || 30, date = slot.slice(0, 10);
+  // never trust the page: the time must be open right now, on the live site too (item 978), this booking's own time aside
+  const [busy, live] = await Promise.all([takenOn(siteId, date, m.settings.config, String(a.id)), liveNow(siteId)]);
+  const cfg = openInBoth(m.settings, live ?? null).config;
+  if (!busy || live === undefined) return cantCheck(cors, 'We couldn’t check that time just now, so your booking hasn’t moved. Please try again in a minute.');
   const open = generateSlots({ date, config: cfg, duration_min: dur, now_local: nowLocal(cfg.timezone), booked: busy });
   const taken = () => json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   if (!open.includes(slot)) return taken();
@@ -1487,7 +1529,7 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   // Review Dec 13, L11 #2: builder item 555's rule holds on every road that makes a booking. On a health
   // practice's site the booking is the visit by its length, with no treatment, price or note, so no
   // email, reminder or calendar file made from it ties a treatment to a patient (as the website's does)
-  const health = await healthSite(site.id);
+  const health = await healthNow(site.id);
   const type = health ? { ...stored, name: visitName(stored.duration_min), price_cents: null } : stored;
   const slot = String(b?.slot || '').trim();
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);

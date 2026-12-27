@@ -63,6 +63,8 @@ export interface BookingConfig {
    *  over the weekly ones. Item 432: with booking hours of their own, the part of that
    *  weekday's booking hours inside the business's special hours (withSpecialDates). */
   date_hours?: Record<string, TimeRange[]>;
+  /** Builder item 978: the same business as its live site has it. A time is open only when it is open in both. */
+  also?: BookingConfig;
 }
 
 // ═════════ builder item 291: booking hours that follow the business hours ═════════
@@ -170,6 +172,43 @@ function openAround(c: BookingConfig, date: string): Span[] {
 export function onClock<T extends { start: string; end: string }>(r: T, tz: string): T {
   const a = localToMin(r.start), z = localToMin(r.end);
   return a == null || z == null || z <= a ? r : { ...r, end: wallString(wallEnd(a * 60_000, (z - a) * 60_000, tz)) };
+}
+
+// What the owner is told about their hours (lib/hours_note.ts). A day is a weekday (0 Sunday) or a special date.
+export type HoursDay = number | string;
+const WEEK = [1, 2, 3, 4, 5, 6, 7].map((n) => `2023-01-0${n}`);   // a Sunday to a Saturday, to read a week's hours by
+const weekOnly = (c: BookingConfig): BookingConfig => ({ ...c, closed_dates: [], date_hours: {} });
+/** What waits for a publish. `more`: the days with hours typed that the live site doesn't have. `less`: the days with hours
+ *  the live site still shows, that nobody can book. The week first, then the special dates from `from` to `to`. */
+export function hoursApart(typed: BookingConfig, live: BookingConfig, from: string, to: string): { more: HoursDay[]; less: HoursDay[] } {
+  const dates = [...new Set([typed, live].flatMap((c) => [...c.closed_dates, ...Object.keys(c.date_hours || {})]))].filter((d) => d >= from && d <= to).sort();
+  // a date's own openings in the one, any of them not wholly inside an opening of the other
+  const lacks = (one: BookingConfig, other: BookingConfig, date: string) => {
+    const there = openAround(other, date);
+    return openingsOn(one, date).some(([a, z]) => !there.some(([b, w]) => b <= a && z <= w));
+  };
+  const apart = (one: BookingConfig, other: BookingConfig): HoursDay[] => [
+    ...WEEK.flatMap((d, i) => lacks(weekOnly(one), weekOnly(other), d) ? [i] : []), ...dates.filter((d) => lacks(one, other, d))];
+  return { more: apart(typed, live), less: apart(live, typed) };
+}
+/** The days whose hours run past midnight, each with its end; a special date only when its weekday doesn't say the same. */
+export function nightsIn(c: BookingConfig, from: string, to: string): Array<[HoursDay, string]> {
+  const end = (x: BookingConfig, date: string) => { const z = openingsOn(x, date).at(-1)?.[1] || 0; return z > DAY_MIN ? minToHHMM(z - DAY_MIN) : ''; };
+  const week = WEEK.map((d) => end(weekOnly(c), d));
+  const dates = Object.keys(c.date_hours || {}).filter((d) => d >= from && d <= to && end(c, d) !== week[dayOfWeek(d) ?? 0]).sort();
+  return [...week.map((z, i): [HoursDay, string] => [i, z]), ...dates.map((d): [HoursDay, string] => [d, end(c, d)])].filter(([, z]) => z);
+}
+/** The days with an opening that starts and ends at the same time, which opens nothing. Reads the week as it was typed: the
+ *  business hours' rows or the seven days of Bookings' own card. */
+export function slipsIn(week: unknown): Array<[HoursDay, string]> {
+  return (Array.isArray(week) ? week : []).slice(0, 7).flatMap((d, i): Array<[HoursDay, string]> => {
+    const own = Array.isArray(d), day = own ? i : d?.closed === true ? undefined : BIZ_DAY[String(d?.day || '')], list = own ? d : d?.intervals;
+    if (day == null || !Array.isArray(list)) return [];
+    return list.slice(0, MAX_RANGES_PER_DAY).flatMap((r: any): Array<[HoursDay, string]> => {
+      const a = hhmmToMin(s(own ? r?.start : r?.open, 5));
+      return a && a === hhmmToMin(s(own ? r?.end : r?.close, 5)) ? [[day, minToHHMM(a)]] : [];   // 12 AM to 12 AM is the whole day
+    });
+  });
 }
 
 // ── caps (bounded, never unbounded) ──────────────────────────────────────────
@@ -393,7 +432,7 @@ export function generateSlots(input: SlotGenInput): string[] {
   const long = Math.max(DUR_MIN, Math.trunc(duration_min || 0));
   const day = dateMin(date, 0);
   if (day == null) return [];
-  if (config.closed_dates.includes(date)) return [];   // nothing starts on it, the end of the evening before included
+  if ([config, config.also].some((c) => c?.closed_dates.includes(date))) return [];   // nothing starts on it, the end of the evening before included
 
   // window bounds — the requested date must sit in [todayLocal, todayLocal+maxDays].
   const nowMin = localToMin(input.now_local);
@@ -409,14 +448,17 @@ export function generateSlots(input: SlotGenInput): string[] {
     .filter((b): b is { a: number; z: number } => b.a != null && b.z != null);
 
   const out: string[] = [];
-  // builder item 978: the times step from each opening's own start: the date's, and past midnight the evening before's
-  const own = openingsOn(config, date), late = openingsOn(config, addDays(date, -1)).map(([a, z]): Span => [a - DAY_MIN, z - DAY_MIN]).filter(([, z]) => z > 0);
+  // builder item 978: the times step from each opening's own start: the date's, and past midnight the evening before's.
+  // Beside a live site (`also`) an opening is what both have of it
+  const seen = config.also ? openAround(config.also, date) : null, inBoth = (x: Span[]) => seen ? bothOpen(x, seen) : x;
+  const own = inBoth(openingsOn(config, date)), late = inBoth(openingsOn(config, addDays(date, -1)).map(([a, z]): Span => [a - DAY_MIN, z - DAY_MIN])).filter(([, z]) => z > 0);
   if (!own.length && !late.length) return out;
-  const doors = openAround(config, date), step = config.slot_interval_min, tz = config.timezone;
+  const doors = inBoth(openAround(config, date)), step = config.slot_interval_min, tz = config.timezone;
   const turns = tzOffsetMin(tz, (day - DAY_MIN) * 60_000) !== tzOffsetMin(tz, (day + 2 * DAY_MIN) * 60_000);   // the clocks change about now
-  for (const [rs, re] of [...late, ...own]) {
+  for (const opening of [...late, ...own]) {
+    const [rs, re] = opening;
     for (let m = rs < 0 ? ((rs % step) + step) % step : rs; m < Math.min(re, DAY_MIN); m += step) {
-      if (rs < 0 && own.some(([a, z]) => a <= m && m < z)) continue;   // a time the date's own opening gives
+      if (late.includes(opening) && own.some(([a, z]) => a <= m && m < z)) continue;   // a time the date's own opening gives
       const at = (day + m) * 60_000;
       if (turns && !isWallTime(at, tz)) continue;                      // the hour the clocks skip in March
       const dur = turns ? (wallEnd(at, long * 60_000, tz) - at) / 60_000 : long;

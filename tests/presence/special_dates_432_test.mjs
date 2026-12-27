@@ -259,14 +259,11 @@ const SHOWN_AT = '2026-11-23T18:00:00Z';
   eq('F2: …a date with its own hours offers only the booking hours inside them (Thursday’s 10 to 12 and 1 to 6, inside 9 to 2)', slots('2026-12-24'), ['10:00', '11:00', '13:00']);
   eq('F3: …a special opening on a day with no booking hours takes no bookings; other days are as they were', [slots('2026-12-27'), slots('2026-12-23', cfg), slots('2026-12-23', own)], [[], ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00'], ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00']]);
   const R = await import('../../supabase/functions/presence/routes/booking.ts');
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify([{ hours: [{ day: 'thu', closed: false, intervals: [{ open: '08:00', close: '20:00' }] }], holiday_exceptions: [THANKSGIVING, XMAS_EVE] }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  try {
-    const mine = await R.withBusinessHours('s1', own);
-    const follows = await R.withBusinessHours('s1', B.normalizeBookingConfig({ slot_interval_min: 60, max_days_ahead: 60, timezone: LA }));
-    eq('F4: the site’s bookings read the business’s special dates over its own booking hours', [slots('2026-11-26', mine), slots('2026-12-24', mine)], [[], ['10:00', '11:00', '13:00']]);
-    eq('F5: bookings that follow the business hours keep a date’s own hours, and close a closed one', [slots('2026-11-26', follows), slots('2026-12-24', follows), slots('2026-12-03', follows).length], [[], ['09:00', '10:00', '11:00', '12:00', '13:00'], 12]);
-  } finally { globalThis.fetch = realFetch; }
+  const place = { hours: [{ day: 'thu', closed: false, intervals: [{ open: '08:00', close: '20:00' }] }], holiday_exceptions: [THANKSGIVING, XMAS_EVE] };
+  const mine = R.withHoursOf(place, own);
+  const follows = R.withHoursOf(place, B.normalizeBookingConfig({ slot_interval_min: 60, max_days_ahead: 60, timezone: LA }));
+  eq('F4: the site’s bookings read the business’s special dates over its own booking hours', [slots('2026-11-26', mine), slots('2026-12-24', mine)], [[], ['10:00', '11:00', '13:00']]);
+  eq('F5: bookings that follow the business hours keep a date’s own hours, and close a closed one', [slots('2026-11-26', follows), slots('2026-12-24', follows), slots('2026-12-03', follows).length], [[], ['09:00', '10:00', '11:00', '12:00', '13:00'], 12]);
 }
 
 // ═══ F. the Do next holiday line ═══

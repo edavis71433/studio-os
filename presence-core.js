@@ -864,7 +864,7 @@ function go(view, early) {
   if (view === "styles") paintStylesView();
   if (view === "business" && !TAB_ASKED.monitor) { TAB_ASKED.monitor = true; renderMonitorCard(); }
   if (view === "business") voiceLoad();   // item 328
-  if (view === "business") readHoursBooking(true);   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
+  if (view === "business") readHoursBooking();   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
   // CP-2.5: the live proof warms on entry. Item 85: already on a drawn canvas (a section's
   // Edit, its cog, a double-click on a picture) nothing has changed, so nothing is drawn
   // again; that full redraw 350 ms later also left sections below a new one resolving one
@@ -4452,12 +4452,16 @@ function bkHoursLine(weekly) {
 // no word, and Bookings said "Change these in Business details" with no way there, even when Business details hides its
 // week (By appointment). Now the Hours card says what online booking does with these hours, with the way to its own,
 // and Bookings' hours card shows the business hours it follows, with the way to them.
-let HB_BOOK;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
-function readHoursBooking(force) {
-  if (HB_BOOK !== undefined && !force) { renderHoursBooking(); return; }
-  HB_BOOK = null;
-  api("GET", "/bookings/settings").then((r) => { HB_BOOK = (r && r.data) || null; renderHoursBooking(); }).catch(() => { HB_BOOK = null; renderHoursBooking(); });
+// Builder item 978: until a publish a time is offered only where the live site has it open too. The server says what waits
+// (`hours_note`, lib/hours_note.ts), and both places say it; read again when a change is in, or a publish.
+let HB_BOOK, HB_ASK = 0;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
+function readHoursBooking() {
+  const n = ++HB_ASK, got = (s) => { if (n !== HB_ASK) return; HB_BOOK = s; renderHoursBooking(); bkSaid(s || { ...BK.settings, hours_note: "" }); };
+  api("GET", "/bookings/settings").then((r) => got((r && r.data) || null), () => got(null));
 }
+const bkHealthSays = (s) => !s.health_practice ? "" : (s.health_practice === "live" ? "Your live site is still a health practice’s, so until you publish" : "Your site is a health practice’s, so") + " visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.";
+// Bookings' own two lines, as the settings now stand
+function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); }
 function goBookingHours() {
   go("bookings");
   let tries = 12;
@@ -4479,9 +4483,10 @@ function renderHoursBooking() {
     const b = el("button", "textact", "Change them in Bookings"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b);
   } else {
     const mode = (S.location && S.location.hours_mode) || "";
-    p.appendChild(document.createTextNode(mode === "always" ? "Online booking takes bookings at any hour, as the site says Open 24 hours." : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment. " : "Online booking follows these hours. "));
+    p.appendChild(document.createTextNode(mode === "always" ? "Online booking follows these hours: any hour, every day. " : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment. " : "Online booking follows these hours. "));
     if (mode === "appointment") { const b = el("button", "textact", "Give bookings their own hours"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b); }
   }
+  p.append(" " + (s.hours_note || "") + (s.health_practice === "live" ? " Bookings name no service and take no note until you publish, as your live site is a health practice’s." : ""));
   p.hidden = false;
 }
 function bkGatherSettings(root) {
@@ -4596,6 +4601,7 @@ function renderBookings(wrap, appts, more = 0) {
   });
   c2.appendChild(grid);
   showPick();
+  c2.appendChild(el("p", "hint")).id = "bkHoursNote"; c2.lastChild.style.margin = "0 0 12px";   // item 978: bkSaid fills it, below
   const opts = el("div"); opts.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px";
   const interval = el("select"); interval.className = "bk-interval"; BK_INTERVALS.forEach((m) => { const o = el("option", null, m + " min"); o.value = m; if (+m === +(s.slot_interval_min || 30)) o.selected = true; interval.appendChild(o); }); interval.style.cssText = BK_ICSS;
   const buffer = el("input"); buffer.type = "number"; buffer.className = "bk-buffer"; buffer.min = 0; buffer.max = 240; buffer.value = s.buffer_min || 0; buffer.style.cssText = BK_ICSS;
@@ -4626,7 +4632,7 @@ function renderBookings(wrap, appts, more = 0) {
     const payload = bkGatherSettings(wrap), sig = JSON.stringify(payload);
     if (sig === bkSaved) return;
     whisper("topWhisper", "saving");
-    try { await api("PUT", "/bookings/settings", payload); BK.settings = { ...BK.settings, ...payload }; bkSaved = sig; whisper("topWhisper", "saved"); }
+    try { const r = await api("PUT", "/bookings/settings", payload); BK.settings = { ...BK.settings, ...payload, hours_note: ((r && r.data) || {}).hours_note }; HB_ASK++; bkSaid(BK.settings); bkSaved = sig; whisper("topWhisper", "saved"); }
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns["bk-settings"]) debounceFns["bk-settings"] = bkSaveNow; }   // builder item 442: it waits for Try again
   };
   const bkSave = () => debounce("bk-settings", bkSaveNow, 500);
@@ -4635,12 +4641,13 @@ function renderBookings(wrap, appts, more = 0) {
   // ── 3. Services ─────────────────────────────────────────────────────────────
   const c3 = bkCard("Services", "What customers can book, and how long each takes. Add a price if you like.");
   // builder item 555: a health practice's visitors pick a visit by its length, and its bookings keep no service name or note
-  if (BK.settings && BK.settings.health_practice) c3.appendChild(el("p", "hint", "Your site is a health practice’s, so visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.")).id = "bkHealthLine";
+  if (s.health_practice) c3.appendChild(el("p", "hint")).id = "bkHealthLine";
   const list = el("div"); list.id = "bkTypes"; list.style.cssText = "display:grid;gap:8px;margin-bottom:12px";
   if (!BK.types.length) list.appendChild(bkNone());
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
   c3.append(list, ...bkFromSite(), bkServiceAdd());
   wrap.appendChild(c3);
+  bkSaid(s);
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
   // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
@@ -7262,6 +7269,7 @@ function scheduleChangesRefresh() {
     try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
+    if ($("view-bookings").classList.contains("on") || (HB_BOOK && HB_BOOK.enabled && $("view-business").classList.contains("on"))) readHoursBooking();   // item 978: a change to the hours, or a publish
   }, 1200);
 }
 // Builder item 625: pages changed outside this tab, in another tab, an import or by someone
