@@ -3926,6 +3926,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
   const cols = Array.isArray(blk.columns) ? blk.columns : [];
   cols.forEach((c, k) => {
     const row = el("div"); row.style.cssText = "border:1px dashed var(--line,#ddd);border-radius:10px;padding:8px;margin-bottom:8px";
+    row.setAttribute("role", "group"); row.setAttribute("aria-label", "Column " + (k + 1));
     row.appendChild(Object.assign(el("div", "hint", "Column " + (k + 1)), { style: "font-weight:600;margin-bottom:4px" }));
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
@@ -3941,7 +3942,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     [bl, bu].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
     capOn("columns", { "columns.0.body": bd, "columns.0.button.label": bl });
     // per-column WIDTH on the 12-unit grid (Adobe Layout Mode). "Auto" = equal share.
-    const wrap = el("div"); wrap.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
+    const wrap = el("label"); wrap.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     wrap.appendChild(Object.assign(el("span", "hint", "Width"), { style: "font-weight:600" }));
     const wsel = el("select"); wsel.style.cssText = "padding:6px 8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px";
     const WIDTHS = [[0, "Auto (equal)"], [3, "¼ — narrow"], [4, "⅓"], [6, "½ — half"], [8, "⅔"], [9, "¾ — wide"], [12, "Full row"]];
@@ -3961,13 +3962,26 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     const cLab = el("label", "hint", "Or drop a component here: "); cLab.style.fontWeight = "600";
     const cSel = el("select"); cSel.style.cssText = "padding:6px 8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-left:6px";
     [["", "— none (use the text above) —"], ["video", "Video"], ["features", "Feature list"], ["stats", "Stats / numbers"], ["pricing", "Pricing"], ["table", "Table"], ["title", "Heading"], ["richtext", "Rich text"], ["link_list", "Link list"], ["accordion", "Accordion"]].forEach(([v, lab]) => { const o = el("option", null, lab); o.value = v; if (((c.block && c.block.type) || "") === v) o.selected = true; cSel.appendChild(o); });
-    cSel.addEventListener("change", () => { commit(); const t = cSel.value; if (!t) { delete cur().columns[k].block; } else { const d = BLOCK_DEFS.find((x) => x.type === t); cur().columns[k].block = d ? emptyBlock(d) : { type: t }; } renderBlocksCard(); });
+    const fresh = (t) => { const d = BLOCK_DEFS.find((x) => x.type === t); return d ? emptyBlock(d) : { type: t }; };
+    cSel.addEventListener("change", async () => {
+      commit(); const b = cur(), t = cSel.value, had = b.columns[k].block;
+      // one nobody has touched has nothing to lose
+      if (had && had.type && JSON.stringify(had) !== JSON.stringify(fresh(had.type)) && !(await askYes(`Change column ${k + 1}? The component in it now will be removed.`, { ok: "Change it", danger: true }))) { cSel.value = had.type; return; }
+      if (cur() !== b) return;   // gone while the question was up
+      if (t) b.columns[k].block = fresh(t); else delete b.columns[k].block;
+      renderBlocksCard();
+    });
     cLab.appendChild(cSel); compRow.appendChild(cLab);
     if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; const now = () => cur().columns[k].block || c.block; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = { ...now(), ...nb }; }, host, now); compRow.appendChild(host); }
     row.appendChild(compRow);
     if (cols.length > 1) {
       const rm = el("button", null, "Remove column"); rm.type = "button"; rm.style.cssText = miniBtn;
-      rm.addEventListener("click", () => { commitTitle(); cur().columns.splice(k, 1); dcRebalanceSpans(BLOCKS_WORK[idx]); renderBlocksCard(); });
+      rm.addEventListener("click", async () => {
+        commitTitle(); const b = cur();
+        if (dcColHolds(b.columns[k]) && !(await askYes(`Remove column ${k + 1}? What is in it will be removed.`, { ok: "Remove column", danger: true }))) return;
+        if (cur() !== b) return;
+        b.columns.splice(k, 1); dcRebalanceSpans(b); renderBlocksCard();
+      });
       row.appendChild(rm);
     }
     sub.appendChild(row);
@@ -7396,11 +7410,12 @@ function dcLiveSpans(b, n) {
   const cols = Array.isArray(b.columns) ? b.columns : []; const eq = dcEqualSpans(n);
   return eq.map((e, i) => { const c = cols[i]; return (c && c.span >= 1 && c.span <= 12) ? c.span : e; });
 }
+// builder item 674: what a column holds, a table or a video too. It never goes without a question
+function dcColHolds(c) { return !!(c && (c.body || c.image_id || c.button || c.block)); }
 async function dcSetColumns(bi, n) {
   const b = BLOCKS_WORK[bi]; if (!b || b.type !== "columns") return;
-  n = dcClampColumns(n); const cur = Array.isArray(b.columns) ? b.columns : [];
-  if (n < cur.length && cur.slice(n).some((c) => c && (c.body || c.image_id || c.button || c.block)) &&   // builder item 674: a table or a video in it, too
-    !(await askYes("Show " + n + " column" + (n === 1 ? "" : "s") + "? The extra column’s content will be removed.", { ok: "Remove the extra content", danger: true }))) return;
+  n = dcClampColumns(n); const cur = Array.isArray(b.columns) ? b.columns : [], go = cur.slice(n).filter(dcColHolds).length;
+  if (go && !(await askYes("Show " + n + " column" + (n === 1 ? "" : "s") + "? The extra column" + (go > 1 ? "s’" : "’s") + " content will be removed.", { ok: "Remove the extra content", danger: true }))) return;
   if (BLOCKS_WORK.indexOf(b) < 0) return;   // gone while the question was up
   b.columns = dcResizeColumns(Array.isArray(b.columns) ? b.columns : [], n);
   dcRebalanceSpans(b);   // reset to even widths for the new count

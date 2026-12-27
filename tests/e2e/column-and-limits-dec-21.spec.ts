@@ -35,6 +35,8 @@ const card = (page: Page) => page.locator('#blocksCard');
 
 test.describe('builder 674: what a column holds stays in it', () => {
   const table = { type: 'table', headers: ['Job', 'Price'], rows: [['Leak', '$95'], ['Drain', '$40']] };
+  const question = (page: Page, title: string) => page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: title });
+  const column = (page: Page, n: number) => card(page).getByRole('group', { name: `Column ${n}`, exact: true });
   test('a table in a column is still there once its width is changed, and after a reload', async ({ page }) => {
     const kept = await open(page, [{ type: 'columns', id: 'columns', title: 'Side by side', columns: [{ body: '', block: table }, { body: 'Call us any day.' }] }]);
     await edit(page, 0);
@@ -60,6 +62,79 @@ test.describe('builder 674: what a column holds stays in it', () => {
     await ask.getByRole('button', { name: /^(Cancel|Keep|No)/ }).first().click();
     await settled(page);
     expect(JSON.stringify(kept.settings.blocks), 'left as it was').toBe(before);
+  });
+  test('and when more than one goes with something in it, the question says so', async ({ page }) => {
+    await open(page, [{ type: 'columns', id: 'columns', columns: [{ body: 'Call us any day.' }, { body: '', block: table }, { body: '' }, { body: 'Or write.' }] }]);
+    await page.evaluate(() => { void (window as any).dcSetColumns(0, 1); });
+    await expect(question(page, 'Show 1 column?')).toContainText('The extra columns’ content will be removed.');
+    await question(page, 'Show 1 column?').getByRole('button', { name: 'Cancel' }).click();
+    await page.evaluate(() => { void (window as any).dcSetColumns(0, 3); });
+    await expect(question(page, 'Show 3 columns?')).toContainText('The extra column’s content will be removed.');
+  });
+
+  // ── the two other ways to lose what a column holds asked nothing (review of Dec 22, 11) ──
+  test('Remove column asks first when something is in it, and not when nothing is', async ({ page }) => {
+    const kept = await open(page, [{ type: 'columns', id: 'columns', title: 'Side by side', columns: [{ body: 'Call us any day.' }, { body: '', block: table }, { body: '' }] }]);
+    const before = JSON.stringify(kept.settings.blocks), ask = question(page, 'Remove column 2?');
+    await edit(page, 0);
+    await column(page, 2).getByRole('button', { name: 'Remove column' }).click();
+    await expect(ask).toContainText('What is in it will be removed.');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toHaveCount(0);
+    await settled(page);
+    expect(JSON.stringify(kept.settings.blocks), 'left as it was').toBe(before);
+    await expect(column(page, 2).getByPlaceholder('Name | Price')).toHaveValue('Job | Price\nLeak | $95\nDrain | $40');
+    await column(page, 2).getByRole('button', { name: 'Remove column' }).click();
+    await ask.getByRole('button', { name: 'Remove column' }).click();
+    await expect(column(page, 3)).toHaveCount(0);
+    await expect(column(page, 2).getByPlaceholder('This column’s text…')).toHaveValue('');
+    // words typed a moment ago are in it too, though the box hasn't been left
+    await column(page, 2).getByPlaceholder('This column’s text…').fill('Open every day.');
+    await column(page, 2).getByRole('button', { name: 'Remove column' }).click();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toHaveCount(0);
+    await column(page, 2).getByPlaceholder('This column’s text…').fill('');
+    await column(page, 2).getByRole('button', { name: 'Remove column' }).click();
+    await expect(column(page, 2), 'an empty one goes at once').toHaveCount(0);
+    await expect(ask).toHaveCount(0);
+  });
+
+  test('another component over one with something in it asks first, and no puts the chooser back', async ({ page }) => {
+    const kept = await open(page, [{ type: 'columns', id: 'columns', title: 'Side by side', columns: [{ body: '', block: table }, { body: 'Call us any day.' }] }]);
+    const before = JSON.stringify(kept.settings.blocks), ask = question(page, 'Change column 1?');
+    await edit(page, 0);
+    const choose = column(page, 1).getByRole('combobox', { name: 'Or drop a component here:' });
+    await expect(choose).toHaveValue('table');
+    for (const pick of ['video', '']) {
+      await choose.focus();
+      await choose.selectOption(pick);
+      await expect(ask).toContainText('The component in it now will be removed.');
+      await ask.getByRole('button', { name: 'Cancel' }).click();
+      await expect(ask).toHaveCount(0);
+      await expect(choose, 'the chooser says what is there').toHaveValue('table');
+      await expect(choose).toBeFocused();
+    }
+    await settled(page);
+    expect(JSON.stringify(kept.settings.blocks), 'left as it was').toBe(before);
+    await choose.selectOption('video');
+    await ask.getByRole('button', { name: 'Change it' }).click();
+    await expect(column(page, 1).getByRole('textbox', { name: 'Video link' })).toBeVisible();
+    // a new one that nobody touched has nothing to lose
+    await choose.selectOption('features');
+    await expect(choose).toHaveValue('features');
+    await choose.selectOption('');
+    await expect(choose).toHaveValue('');
+    await expect(ask).toHaveCount(0);
+    await choose.selectOption('stats');
+    await settled(page);
+    expect(kept.settings.blocks[0].columns[0].block.type).toBe('stats');
+  });
+
+  test('each column is a group with its number, and its Width chooser has a name', async ({ page }) => {
+    await open(page, [{ type: 'columns', id: 'columns', columns: [{ body: 'One' }, { body: 'Two', span: 8 }] }]);
+    await edit(page, 0);
+    await expect(column(page, 2).getByRole('combobox', { name: 'Width' })).toHaveValue('8');
+    await expect(column(page, 1).getByRole('combobox', { name: 'Width' })).toHaveValue('0');
   });
 });
 
