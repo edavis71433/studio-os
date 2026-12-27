@@ -454,7 +454,7 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   let links = await studioLinks(site.id, clientId);
   if (!links.length) return notYours(cors);
   // sales item 262: a customer whose portal is promised open for their hand-over pack waits until then
-  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, await (await import('../lib/studio_clock.ts')).studioDay(site.id)).catch(() => null);
+  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, await (await import('../lib/studio_clock.ts')).studioDay(site.id));
   if (waits) return json({ error: 'portal_open', message: waits }, 409, cors);
   const [ws, before] = await Promise.all([
     siteOfClient(clientId),

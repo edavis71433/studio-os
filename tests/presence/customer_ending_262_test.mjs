@@ -42,6 +42,7 @@ const outside = { mails: [], stripe: [] };
 const PERIOD_END = Math.floor(Date.parse('2027-01-05T00:00:00Z') / 1000);
 let stripeDown = false;
 let dealUnread = '';   // sales item 410: one read of this deal fails in the middle of the press
+let unreadable = '';   // one read whose address holds this is refused
 const refuseSub = new Set();   // subscriptions Stripe won't change just now (Dec 13 2026 review, L12 #4)
 const inner = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -58,6 +59,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (u.pathname.startsWith('/v1/payment_links/')) return ok({ id: u.pathname.split('/').pop(), active: false });
     return ok({});
   }
+  if (unreadable && method === 'GET' && decodeURIComponent(u.pathname + u.search).includes(unreadable)) return ok({ message: 'boom' }, 503);
   if (dealUnread && method === 'GET' && u.pathname.endsWith('/presence_deals') && u.searchParams.get('id') === `eq.${dealUnread}`) return ok({ message: 'boom' }, 500);
   return inner(url, init);
 };
@@ -460,6 +462,76 @@ let r0;
   const listed = await res(await handleStudioCustomers(req('GET', '/studio/customers'), 'jwt-owner', site, owner, cors));
   ok('909: on the evening of their last day they still read Leaving on Customers', (listed.body?.data || []).find((c) => c.client_id === C1)?.ending?.key === 'leaving', JSON.stringify((listed.body?.data || []).find((c) => c.client_id === C1)?.ending));
   back();
+}
+
+// ═══ 14. One read that fails ticks nothing, saves nothing and sends nothing ═══
+// The list of a customer who has gone, opened while one read of their workspace failed: the report, the pack, the
+// website and the portal ticked themselves, the status said Past client, and Customers went on saying so.
+{
+  const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');
+  const { dealNextJob } = await import('../../supabase/functions/presence/routes/sales.ts');
+  const UNREAD = 'We couldn’t read this just now, so we can’t say if it’s done. Refresh to check again.';
+  const start = async () => {
+    unreadable = ''; forgetAgencyMembers(); db.reset(base()); outside.mails.length = 0;
+    await route('POST', `/sales/customers/${C1}/ending`, { last_day: LAST, today: TODAY });
+    const row = T().presence_customer_endings[0];
+    row.last_day = day(-2); row.steps = { invoice: { at: row.started_at, how: 'nothing' } };
+    T().presence_deals[0].retainer = null; T().presence_recurring_invoices[0].status = 'stopped';   // nothing is charged any more
+    return row;
+  };
+  const list = async () => { forgetAgencyMembers(); return route('GET', `/sales/customers/${C1}/ending`); };
+  const card = async () => { forgetAgencyMembers(); const j = await dealNextJob(site, owner, T().presence_deals.find((d) => d.id === D1), { proposals: [], contracts: [], invoices: [], recurring: [], last_contacted_at: null }); return j ? `${j.title} ${j.words}` : ''; };
+  const four = ['report', 'pack', 'site', 'portal'];
+  await start();
+  const open = await list();
+  ok('one lost read: at first four chores are left', open.body?.data?.left === 4 && four.every((k) => !stepOf(open, k).done && stepOf(open, k).words !== UNREAD), JSON.stringify((open.body?.data?.steps || []).map((x) => [x.key, x.done])));
+  for (const [name, address, chores] of [
+    ['their workspace', `/presence_sites?client_id=eq.${C1}&select=id,client_id,edition`, four],
+    ['their place on Sites', `/presence_agency_clients?site_id=eq.${WS1}&agency_id=eq.${AG}&select=status,leaving_until`, ['site']],
+    ['who is asking', '/presence_agency_members?', ['site']],
+    ['the report’s switch', 'name=eq.__monthly_report__', ['report']],
+    ['the reminders’ switch', 'name=eq.__portal_settings__', ['report']],
+    ['whether the pack went', 'name=eq.__handover_pack__', ['pack']],
+    ['their email', `/clients?id=eq.${C1}&select=id,email,contact_email`, ['pack']],
+  ]) {
+    const row = await start(); unreadable = address;
+    const got = await list(), d = got.body?.data;
+    ok(`${name} unreadable: ${chores.join(', ')} can’t be told, and the rest reads as before`, got.status === 200 && four.every((k) => !stepOf(got, k).done && (stepOf(got, k).words === UNREAD) === chores.includes(k)) && chores.every((k) => !stepOf(got, k).buttons.length), JSON.stringify((d?.steps || []).filter((x) => four.includes(x.key)).map((x) => [x.key, x.done, x.words])));
+    ok(`${name} unreadable: nobody is a past client, on the list or on their row`, d?.status?.key === 'ended' && d?.left === 4 && !row.done_at, JSON.stringify([d?.status, row.done_at]));
+    const said = await card();
+    ok(`${name} unreadable: their deal doesn’t say everything is done`, !!said && !/Everything on their leaving list is done/.test(said), said);
+    for (const k of chores) {
+      forgetAgencyMembers();
+      const press = await route('POST', `/sales/customers/${C1}/ending/${k}`, { how: 'email' });
+      ok(`${name} unreadable: pressing ${k} does nothing and says so`, press.status === 502 && /nothing changed\. Try again in a moment\./.test(press.body?.message || '') && !row.steps[k] && outside.mails.length === 0, JSON.stringify(press.body));
+    }
+  }
+  // a list that was all done keeps its mark while one read fails
+  {
+    const row = await start();
+    await route('POST', `/sales/customers/${C1}/ending/report`, {});
+    await route('POST', `/sales/customers/${C1}/ending/pack`, { how: 'by_hand' });
+    T().presence_agency_clients[0].leaving_until = row.last_day; row.portal_until = E.addDays(row.last_day, 30);
+    await list();
+    const was = row.done_at; unreadable = `/presence_sites?client_id=eq.${C1}&select=id,client_id,edition`;
+    await list();
+    ok('all done, then one lost read: Customers still says Past client', !!was && row.done_at === was, JSON.stringify([was, row.done_at]));
+  }
+  // They're staying, while the website's row can't be read: the last day may still stand on Sites, so it says so
+  {
+    const row = await start();
+    T().presence_agency_clients[0].leaving_until = row.last_day; unreadable = `/presence_agency_clients?site_id=eq.${WS1}&agency_id=eq.${AG}&select=status,leaving_until`;
+    forgetAgencyMembers();
+    const stay = await route('DELETE', `/sales/customers/${C1}/ending`);
+    ok('They’re staying, with Sites unreadable: it says the last day may still stand there', stay.status === 200 && (stay.body?.data?.notes || []).some((n) => /last day on Sites/.test(n)), JSON.stringify(stay.body?.data?.notes));
+  }
+  // Delete customer, while the promise about their portal can't be read
+  {
+    const row = await start(); row.portal_until = day(20); unreadable = '/presence_customer_endings?';
+    let ans; try { ans = await route('POST', `/sales/customers/${C1}/delete`, { site: 'keep' }); } catch (e) { ans = { status: e?.name === 'ReadFailed' ? 502 : 500, body: null }; }
+    ok('delete: when we can’t read whether their portal is promised open, nothing is deleted and it asks again', ans.status === 502 && T().presence_service_links.find((l) => l.customer_client_id === C1).status === 'active' && !(T().presence_deleted_customers || []).length, JSON.stringify(ans));
+  }
+  unreadable = '';
 }
 
 restoreClock();

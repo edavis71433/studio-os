@@ -26,12 +26,12 @@
 // Before migration 0395 there's nowhere to keep it, and it says so.
 import { json } from '../../_shared/http.ts';
 import { dealsOfCustomer } from '../lib/customer_invoices.ts';
-import { mustRows, svc } from '../lib/db.ts';
+import { mustRows, ReadFailed, svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { tableMissing as missingTable } from '../lib/table_missing.ts';   // builder item 868
 import { can, studioMember } from '../agency/auth.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
-import { readPortalSettings, normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
+import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { shortDay, longDay } from '../lib/client_leaving.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
@@ -86,8 +86,8 @@ export interface EndingFacts {
   report_on: boolean | null;
   reminders_on: boolean | null;
   pack: { sent_at: string | null; can_email: boolean } | null;
-  /** the money steps whose read failed: they are never ticked, or pressed, on a guess (sales item 388) */
-  unread?: Partial<Record<'invoice' | 'retainer' | 'recurring', true>>;
+  /** the steps whose read failed: they are never ticked, or pressed, on a guess (sales item 388) */
+  unread?: Partial<Record<EndingStepKey, true>>;
 }
 export interface StepButton { how: string; label: string; href?: string; confirm?: string }
 export interface StepView { key: EndingStepKey; title: string; done: boolean; none: boolean; words: string; buttons: StepButton[] }
@@ -175,8 +175,10 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     }]));
   }
 
-  // ── the monthly report and the reminders ──
-  if (!f.workspace) out.push(view('report', true, true, 'They have no website or portal here, so there’s no report and no reminders.'));
+  // ── the monthly report and the reminders ── (the portal's step is unread only when their workspace is)
+  const nothingHere = !f.workspace && !unread.portal;
+  if (nothingHere) out.push(view('report', true, true, 'They have no website or portal here, so there’s no report and no reminders.'));
+  else if (unread.report) out.push(view('report', false, false, UNREAD));
   else {
     const off = f.report_on === false && f.reminders_on === false;
     const words = `Their monthly report is ${f.report_on ? 'on' : 'off'}, and reminders about what waits for them are ${f.reminders_on ? 'on' : 'off'}.`;
@@ -184,7 +186,8 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   }
 
   // ── the hand-over pack ──
-  if (!f.workspace || !f.pack) out.push(view('pack', true, true, 'No website or portal here, so there’s no pack.'));
+  if (nothingHere) out.push(view('pack', true, true, 'No website or portal here, so there’s no pack.'));
+  else if (unread.pack || !f.workspace || !f.pack) out.push(view('pack', false, false, UNREAD));
   else {
     const sent = f.pack.sent_at && String(f.pack.sent_at) >= String(e.started_at) ? String(f.pack.sent_at) : '';
     if (sent) out.push(view('pack', true, false, `Emailed ${dayWords(sent, f.tz)}. They download it from Account in their portal.`));   // builder 803: the pack moved to the portal's Account page
@@ -198,14 +201,16 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   }
 
   // ── the website stays up until the day (builder item 534) ──
-  if (!f.workspace || !f.workspace.hosted) out.push(view('site', true, true, 'No website of yours to keep up.'));
+  if (nothingHere || f.workspace?.hosted === false) out.push(view('site', true, true, 'No website of yours to keep up.'));
+  else if (unread.site) out.push(view('site', false, false, UNREAD));
   else if (!f.on_list) out.push(view('site', true, true, 'Their website isn’t on your Sites list, so there’s nothing to keep up from here.'));
   else if (f.on_list.status === 'trashed') out.push(view('site', true, true, 'Their website is already in the Trash.'));
   else if (f.on_list.leaving_until === e.last_day) out.push(view('site', true, false, `It stays up until ${when}. Sites says so, and tells you when their domain moves to its new host.`));
   else out.push(view('site', false, false, f.on_list.leaving_until ? `Sites has ${shortDay(f.on_list.leaving_until)} as its last day.` : 'Sites doesn’t know their last day yet, so nothing keeps it up for them.', [{ how: 'keep', label: `Keep it up until ${when}` }]));
 
   // ── their portal, open for the pack ──
-  if (!f.workspace) out.push(view('portal', true, true, 'They have no portal.'));
+  if (nothingHere) out.push(view('portal', true, true, 'They have no portal.'));
+  else if (unread.portal) out.push(view('portal', false, false, UNREAD));
   else {
     const want = addDays(e.last_day, PORTAL_MORE_DAYS);
     if (e.portal_until && e.portal_until >= want) out.push(view('portal', true, false, `Open until ${shortDay(e.portal_until)} for their pack. Delete customer waits until then.`));
@@ -243,17 +248,23 @@ export async function openEnding(studioSiteId: string, clientId: string): Promis
   return { row: one(q) as EndingRow | null, missing: false, failed: false };
 }
 
-/** Everything the list asks about one customer, read side by side. Best-effort: a failed read
- *  leaves that step showing what it can. The money steps say they couldn't be read: "none" would tell the
- *  studio there is nothing to stop while a monthly invoice keeps going out (sales item 388). */
+/** Everything the list asks about one customer, read side by side. A step whose read failed says so: "none" would tell
+ *  the studio there is nothing to stop while a monthly invoice keeps going out (sales item 388), and four chores ticked
+ *  themselves on one lost read of their workspace, "Past client", with the pack not sent and their reminders on. */
 export async function endingFacts(studioSiteId: string, clientId: string, principal: Principal): Promise<EndingFacts> {
-  const [theirDeals, ws, client, am] = await Promise.all([
+  const first = (path: string) => svc(path).then((r) => mustRows(r, 'their list')[0] || null).catch(() => undefined);   // undefined: not read
+  const [theirDeals, wsRead, client, am] = await Promise.all([
     dealsOfCustomer(clientId, { siteId: studioSiteId, select: 'title,retainer,updated_at' }),
-    svc(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`).then(one).catch(() => null),
-    svc(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`).then(one).catch(() => null),
-    principal.jwt ? studioMember(principal).catch(() => null) : Promise.resolve(null),
+    first(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`),
+    first(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`),
+    principal.jwt ? studioMember(principal, { stopOnFail: true }).catch(() => undefined) : Promise.resolve(null),
   ]);
-  const deals = theirDeals || [], unread: EndingFacts['unread'] = theirDeals ? {} : { invoice: true, retainer: true, recurring: true };
+  const deals = theirDeals || [], ws = wsRead || null, unread: NonNullable<EndingFacts['unread']> = {};
+  const lose = (...steps: EndingStepKey[]): null => { for (const s of steps) unread[s] = true; return null; };
+  if (!theirDeals) lose('invoice', 'retainer', 'recurring');
+  if (wsRead === undefined) lose('report', 'pack', 'site', 'portal');
+  if (ws && client === undefined) lose('pack');
+  if (ws && am === undefined) lose('site');
   const read = (step: 'invoice' | 'recurring') => (r: { ok?: boolean; json?: unknown } | null) => { if (!r || !r.ok || !Array.isArray(r.json)) unread[step] = true; return rows(r); };
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
   const zone = studioZone(studioSiteId).catch(() => '');   // read beside the rest
@@ -261,10 +272,10 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
   const [invoices, recurring, onList, report, portal, pack, invoice_reminders, in_trash] = await Promise.all([
     svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice')),
     dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=1000`).catch(() => null).then(read('recurring')) : Promise.resolve([] as any[]),
-    ws && am ? svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status,leaving_until&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
-    ws ? import('../ops/monthly_report.ts').then((m) => m.readReportSetting(String(ws.id))).then((s) => s.enabled === true).catch(() => null) : Promise.resolve(null),
-    ws ? readPortalSettings(studioSiteId).then((p) => !p.reminders_off.includes(String(ws.id).toLowerCase())).catch(() => null) : Promise.resolve(null),
-    ws ? readReservedJson(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => null) : Promise.resolve(null),
+    ws && am ? first(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status,leaving_until&limit=1`).then((r) => (r === undefined ? lose('site') : r)) : Promise.resolve(null),
+    ws ? Promise.all([import('../ops/monthly_report.ts'), readReservedJsonOrThrow(String(ws.id), RESERVED_NAMES.monthlyReport)]).then(([m, kept]) => m.normalizeReportSetting(kept).enabled).catch(() => lose('report')) : Promise.resolve(null),
+    ws ? readReservedJsonOrThrow(studioSiteId, RESERVED_NAMES.portalSettings).then((kept) => !normalizePortal(kept).reminders_off.includes(String(ws.id).toLowerCase())).catch(() => lose('report')) : Promise.resolve(null),
+    ws ? readReservedJsonOrThrow(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => lose('pack')) : Promise.resolve(null),
     remindersOn(studioSiteId), customerInTrash(clientId),
   ]);
   return {
@@ -376,6 +387,7 @@ async function stop(site: SiteRow, principal: Principal, clientId: string, row: 
   if (!up.ok || !rows(up).length) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   const notes: string[] = [];
   const facts = await endingFacts(site.id, clientId, principal).catch(() => null);
+  if (!facts || facts.unread?.site) notes.push('We couldn’t read their website’s last day on Sites just now. If it still stands there, clear it with They’re staying.');
   if (facts?.workspace && facts.on_list && facts.on_list.leaving_until === row.last_day) {
     const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
     if (am && can(am.role, 'manage_clients')) {
@@ -406,7 +418,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
   const kept = async (next: EndingRow | null, said: string) => next ? answer(next, { said }) : refused(cors, 502, 'write_failed', 'It was done, but the list didn’t save that. Refresh to see it.');
 
   // a step whose read failed is never marked done: it would say "none was still running"
-  if (facts.unread?.[key as 'invoice' | 'retainer' | 'recurring']) return refused(cors, 502, 'read_failed', 'We couldn’t read what’s still running just now, so nothing changed. Try again in a moment.');
+  if (facts.unread?.[key]) return refused(cors, 502, 'read_failed', `We couldn’t read ${['invoice', 'retainer', 'recurring'].includes(key) ? 'what’s still running' : 'this'} just now, so nothing changed. Try again in a moment.`);
 
   if (key === 'invoice') {
     if (how !== 'nothing') return refused(cors, 400, 'bad_request', 'Make the final invoice on their deal; this button says there’s nothing more to bill.');
@@ -522,9 +534,11 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
 }
 
 /** Builder item 241's Delete customer waits while a customer's portal is promised open for their
- *  pack. The words to refuse with, or null when Delete may go ahead. */
+ *  pack. The words to refuse with, or null when Delete may go ahead. A list that couldn't be read throws: on
+ *  one lost read the customer was deleted, and their website sent to the Trash, before the day they were promised. */
 export async function deleteWaitsFor(studioSiteId: string, clientId: string, today: string): Promise<string | null> {
-  const { row } = await openEnding(studioSiteId, clientId).catch(() => ({ row: null }));
+  const { row, failed } = await openEnding(studioSiteId, clientId);
+  if (failed) throw new ReadFailed('their leaving list', 0, 'We couldn’t check whether their portal is promised open just now, so nothing was deleted. Try again in a moment.');
   if (!row || !row.portal_until || row.portal_until < today) return null;
   return `Their portal stays open for their hand-over pack until ${shortDay(row.portal_until)}, as their list promises. Delete them after that, or press They’re staying first.`;
 }
