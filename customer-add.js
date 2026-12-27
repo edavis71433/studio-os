@@ -374,7 +374,7 @@
     css();
     o = o || {};
     var unknown = o.has === null && o.mode !== 'deal';   // review S8: their read failed, so what they have is not known
-    var has = o.has || {}, deal = o.mode === 'deal';
+    var has = o.has || {}, deal = o.mode === 'deal', does = deal ? 'Start building' : 'Do it';
     var who = String(o.name || '').trim() || 'them';
     var old = $('startDlg'); if (old) old.remove();
     var d = document.createElement('dialog'); d.id = 'startDlg'; d.setAttribute('aria-labelledby', 'st-title');
@@ -388,7 +388,7 @@
       + '<div id="st-em-wrap" hidden><label class="st-em" for="st-email">Their email</label><input id="st-email" type="email" maxlength="160" autocomplete="off" value="' + esc(em) + '"></div>'
       + (deal ? '<div id="st-date-wrap"><label class="st-em" for="st-date">Target date (optional)</label><input id="st-date" type="date"></div>' : '')   // builder item 954
       + '<p class="st-err" id="st-err" role="alert" hidden></p>'
-      + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + (deal ? 'Start building' : 'Do it') + '</button></div>'
+      + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + does + '</button></div>'
       + '<div id="st-done" hidden></div>'
       + '</form>';
     document.body.appendChild(d);
@@ -401,7 +401,7 @@
     var showEm = function () {
       emWrap.hidden = !$('st-inv').checked || !!em;
       var w = $('st-when'), on = $('st-inv').checked && !$('st-t-inv').hidden;
-      w.hidden = !on; w.textContent = on ? 'The invite email goes ' + (em ? 'to ' + em + ' ' : '') + 'when you press ' + (deal ? 'Start building' : 'Do it') + '.' : '';
+      w.hidden = !on; w.textContent = on ? 'The invite email goes ' + (em ? 'to ' + em + ' ' : '') + 'when you press ' + does + '.' : '';
     };
     $('st-inv').addEventListener('change', showEm); showEm();
     $('st-email').addEventListener('input', function () { inviteTick('st', false, true); });
@@ -413,7 +413,8 @@
       e.preventDefault();
       var go = $('st-go'), err = $('st-err');
       var ticks = { web: !$('st-t-web').hidden && $('st-web').checked, inv: !$('st-t-inv').hidden && $('st-inv').checked };
-      var email = String($('st-email').value || '').trim(), when = deal ? $('st-date').value : '';
+      var email = $('st-email').value.trim(), when = !deal ? '' : window.ddsAmount ? ddsAmount.read($('st-date'), { date: true }) : $('st-date').value;
+      if (when === undefined) return;   // builder item 1064: a year of three digits is said beside the box, not dropped
       if (ticks.inv && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Type their email for the invite, or untick it.'; err.hidden = false; emWrap.hidden = false; $('st-email').focus(); return; }
       if (!deal && !ticks.web && !ticks.inv) { d.close(); return; }
       go.disabled = true; go.textContent = deal ? 'Starting…' : 'Working…'; err.hidden = true;
@@ -438,7 +439,7 @@
         else items.push('<li>Nobody was emailed.</li>');
         items.push(res.web ? '<li>Next, their website: New site opens for them, to pick how it starts.</li>' : '<li>No website was made.</li>');
         $('st-ticks').hidden = true; emWrap.hidden = true; go.parentNode.hidden = true;
-        ['st-date-wrap', 'st-when'].forEach(function (id) { if ($(id)) $(id).hidden = true; });   // nothing left to fill in, or to say about the press
+        $('st-when').hidden = true; if (deal) $('st-date-wrap').hidden = true;   // nothing left to fill in, or to say about the press
         var lead = d.querySelector('.st-lead'); if (lead) lead.hidden = true;
         var done = $('st-done');
         done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><ul class="cu-done-list">' + items.join('') + '</ul></div>'
@@ -449,7 +450,7 @@
         RES = res;
         if (o.onDone) try { o.onDone(res); } catch (_) { /* the page's own refresh never undoes what was done */ }
       }).catch(function (x) {
-        go.disabled = false; go.textContent = deal ? 'Start building' : 'Do it';
+        go.disabled = false; go.textContent = does;
         err.textContent = (x && x.message) || 'That didn’t go through. Nothing changed.'; err.hidden = false;
       });
     };

@@ -199,6 +199,10 @@ const CASES: Case[] = [
   { name: '+ Create: a new project’s Target date', where: '/pipeline.html#create:project', api: STUDIO, date: '01152027', how: 'POST /projects', want: { name: 'Sunrise Yoga website', target_date: '2027-01-15' },
     open: async (page) => { const d = await inCreate(page, '#cr-pjname'); await d.locator('#cr-pjname').fill('Sunrise Yoga website'); return { box: d.locator('#cr-target'), go: d.locator('.cr-go') }; } },
 
+  // ── Start building, on a deal and on their record: one sheet (customer-add.js, builder item 1064) ──
+  { name: 'Start building: the target date', where: BILLING, over: { deal: { ...DEAL_ROW, stage: 'won' } }, date: '01152027', how: 'POST /sales/deals/:id/convert', want: { target_date: '2027-01-15' }, own: true,
+    open: async (page) => { await page.locator('#convert').click(); return { box: page.locator('#st-date'), go: page.locator('#st-go') }; } },
+
   // ── the Invoices page: each of its forms is a <form> ──
   { name: 'Invoices: a sent invoice’s Due', where: '/invoices.html', date: '02012027', how: 'PATCH /sales/invoices/:id', want: { due_date: '2027-02-01' }, own: true,
     open: async (page) => { await invoiceMenu(page, '#0013', 'Change it'); return { box: page.locator('#editDue'), go: page.locator('#editGo') }; } },

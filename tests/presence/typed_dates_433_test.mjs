@@ -3,7 +3,7 @@
 // A new invoice with Due typed as 01/15 went out with no due date and the form said nothing: a date box answers "no date"
 // until its year is whole. Now a form reads its date boxes as it reads its amounts (amount.js, ddsAmount.read with
 // { date: true }) before it saves: on Customers, Pipeline, Invoices, Projects, To-dos, Prospects and Domains, in + Create,
-// and where a logged line is changed. This holds:
+// in Start building, and where a logged line is changed. This holds:
 //   A  the question itself: which boxes it stops at, what it says, and where the keyboard goes
 //   B  the date rule every page has (shell-kit.js): a year left half typed is remembered on its box, a whole one isn't
 //   C  every date box of those places has a browser test that types half a date into its form and sees nothing saved
@@ -15,7 +15,7 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT = new URL('../../', import.meta.url);
 const read = (f) => Deno.readTextFile(new URL(f, ROOT));
-const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js', 'presence-core.js', 'popup-card.js', 'domains.html', 'prospects.html'].map(async (f) => [f, await read(f)])));
+const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js', 'customer-add.js', 'presence-core.js', 'popup-card.js', 'domains.html', 'prospects.html'].map(async (f) => [f, await read(f)])));
 
 // ═══ A. the question ═══
 // The real amount.js on a page of stand-in boxes, each on a line of its own.
@@ -96,6 +96,7 @@ const BOXES = {
   'todos.html': { addDue: 'To-dos: a new to-do’s Due', 'te-d': 'To-dos: a to-do’s Due' },
   'create.js': { 'cr-target': '+ Create: a new project’s Target date', 'cr-when': '+ Create: the day of a call' },
   'shell.js': { 'le-day-*': 'Pipeline: the day of a logged call' },
+  'customer-add.js': { 'st-date': 'Start building: the target date' },
   'invoices.html': {
     backOn: 'Invoices: the day money was given back', editDue: 'Invoices: a sent invoice’s Due', expFrom: 'Invoices: the bookkeeper’s own days', expTo: 'Invoices: the bookkeeper’s own days', payOn: 'Invoices: the day a payment came',
   },
