@@ -92,7 +92,7 @@ const erase = (more = {}) => ask('POST', '/people/erase', { email: PAT, confirm:
 const PLACES = [
   ['Recently deleted', /\/presence_deleted_rows\?/, 'Recently deleted'],
   ['the list of deleted customers', /\/presence_deleted_customers\?/, 'your list of deleted customers'],
-  ['the older records merged into theirs', /\/presence_contacts\?.*merged_into=eq\./, 'their older records'],
+  ['the older records merged into theirs', /\/presence_contacts\?.*merged_into=in\.\(/, 'their older records'],
   ['the AI summaries', /\/presence_sales_ai\?/, 'the AI summaries'],
   ['the agreements', /\/presence_contracts\?/, 'their agreements'],
   ['the testimonials', /\/presence_testimonials\?/, 'your testimonials and Google reviews'],

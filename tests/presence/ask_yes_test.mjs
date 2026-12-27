@@ -40,12 +40,12 @@ ok('every delete, remove, replace or take-offline question is marked danger', ['
   // the page runs on while a question is up
   ok('a save that comes along during the contrast question shares its answer', /if \(!OV_ACK_ASKING\) OV_ACK_ASKING = askYes\(/.test(html) && /if \(BLOCKS_SAVING\) \{ blocksSaveSoon\(\); return true; \}   \/\/ a save that shared the question went first/.test(html));
   ok('…and reads the list again before marking it', /ovContrastFailing\(\)\.failing\.forEach\(/.test(html));
-  ok('a section delete finds its section again after the question', /bi = blockAt\(b\); if \(bi < 0\) return;/.test(html));
-  ok('…and so do fewer columns, Remove column and another component', (html.match(/b = BLOCKS_WORK\[blockAt\(b\)\]; if \(!b\) return;/g) || []).length === 3);
+  // Delete a section, fewer columns, Remove column and another component find their section again after the question:
+  // tests/e2e/column-and-limits-dec-21.spec.ts presses each of them while a save lands. The rule they share is run below.
   ok('a saved section replaces the one there now, not the one there before', /const now = BLOCKS_WORK\.findIndex\(\(b\) => b\.type === block\.type\);/.test(html));
   ok('a form is removed by itself, not by its old place in the list', /const f = FORMS_WORK\[fi\]; if \(await askYes\("Remove this form\?"/.test(html) && /const at = FORMS_WORK\.findIndex\(\(x\) => x\.id === f\.id\); if \(at >= 0\) FORMS_WORK\.splice\(at, 1\);/.test(html));
   // A save that lands meanwhile puts fresh copies of the sections in the list, so the one the question was about isn't in it
-  // any more: the answer went nowhere, without a word (Dec 26 2026; the browser's part is column-and-limits-dec-21.spec.ts)
+  // any more: the answer went nowhere, without a word (Dec 26 2026)
   const rule = /const BLOCK_NOW = new WeakMap\(\);\nfunction freshBlocks\(list\) \{[\s\S]*?\n\}\n[^\n]*\nfunction blockAt\(b\) \{[^\n]*\}\n/.exec(html);
   const run = rule && new Function(`let BLOCKS_WORK = null; ${rule[0]} return { fresh: freshBlocks, at: blockAt, put: (l) => { BLOCKS_WORK = l; }, list: () => BLOCKS_WORK };`)();
   const copy = (l) => JSON.parse(JSON.stringify(l)), cols = (n) => ({ type: 'columns', columns: Array.from({ length: n }, () => ({ body: 'x' })) });

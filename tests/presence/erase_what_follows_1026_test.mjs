@@ -210,11 +210,7 @@ const twice = (over = {}) => world({
   db.reset(v);
   eq('D9: with that record gone, the visit is the address’s own again', (await look({ email: 'home@example.com' })).goes?.includes('1 booking'), true);
 }
-{
-  // Settings says it too, in the line under the box
-  const page = await Deno.readTextFile(new URL('../../settings.html', import.meta.url));
-  ok('D10: Settings’ look-up never says “Nothing is kept” over what stays', /if \(d\.nothing\) \{[^\n]*d\.stays/.test(page));
-}
+// Settings says it too, in the line under the box: tests/e2e/person-data-794.spec.ts looks up old@example.com
 
 // ═══ E. nobody has a record with the number: who signed is said ═══
 {
