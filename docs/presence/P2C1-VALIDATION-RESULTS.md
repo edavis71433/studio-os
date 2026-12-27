@@ -27,15 +27,8 @@ Workspace A created a contact + deal; workspace **B (different account) could NO
 ## Setup fix baked into the runbook (so it can't recur)
 The first live run failed 3/16 — a **test-setup** error, not a product defect: `SALES_E2E_SITE` was set to the workspace's own `site_id`. Sending `x-dds-scope-site` for your **own** site triggers the **agency drill-in** path (`resolveScopedSite`), which a solo owner isn't authorized for → the request is denied. **For a solo owner the scope header must be BLANK** (then `resolveSite(jwt)` finds their own site). With it blanked, the gate went 16/16 + 8/8. The runbook now states this explicitly. *(Product note, not a defect: the scope header is by design the agency operator's drill-in mechanism; a solo owner simply omits it.)*
 
-## Human QA (step 4) — prepared accounts + URLs
-Two real, provisioned **Business OS** (relationship-enabled) trial workspaces on staging (created during validation; keep them for QA):
-
-| | Studio A | Studio B |
-|---|---|---|
-| Email | `e2e-a-1783662060@example.com` | `e2e-b-1783662060@example.com` |
-| Password | `Valid1234pass` | `Valid1234pass` |
-| Site id | `f2f812a8-d9df-4538-96e7-ec1e9ce98f19` | `30ba9361-6808-434b-a039-292e253c3c99` |
-| Function | `https://wjlpursnwbmlcdwbeowv.functions.supabase.co/presence` | same |
+## Human QA (step 4)
+It needs two made-up **Business OS** (relationship-enabled) workspaces on staging, made for the round and ended after it.
 
 **⚠️ Serving caveat (honest):** the app pages (`pipeline.html`, `leads.html`, `crm.html`) hardcode the **prod** Supabase URL + anon key and are **committed-local (unpushed) per the fence** — so opening them in a browser talks to **prod**, which does **not** have `0074`. To do the human QA against the validated staging schema, either:
 1. **Local serve pointed at staging** — serve the repo locally and temporarily swap the hardcoded `SUPABASE_URL`/anon in those three pages to the staging values (revert after), **or**
@@ -44,7 +37,7 @@ Two real, provisioned **Business OS** (relationship-enabled) trial workspaces on
 Until one of those is done, the human browser/mobile/AT checklist (runbook §Step 4) **cannot be executed**, and **must not be marked passed.**
 
 ## Human QA — RELOCATED to Phase 6 Gold Master (decision Jul 9 2026)
-The browser/mobile/keyboard/screen-reader validation was **moved out of P2-C1's completion criteria into the consolidated Phase 6 — Gold Master QA**, on the reasoning that it validates the *finished, integrated product experience*, not the CRM architecture — and those pages keep changing through P2-C2/D/E/F. It runs **once** against the fully-integrated app rather than repeatedly after each milestone. It is **carried forward, not waived:** Phase 6 explicitly owns the sales surfaces (`pipeline.html`, `leads.html`, `crm.html`) via `P2C1-HUMAN-QA-PACKAGE.md` (checklist + staging-serve harness + test accounts, all verified ready to execute).
+The browser/mobile/keyboard/screen-reader validation was **moved out of P2-C1's completion criteria into the consolidated Phase 6 — Gold Master QA**, on the reasoning that it validates the *finished, integrated product experience*, not the CRM architecture — and those pages keep changing through P2-C2/D/E/F. It runs **once** against the fully-integrated app rather than repeatedly after each milestone. It is **carried forward, not waived:** Phase 6 explicitly owns the sales surfaces (`pipeline.html`, `leads.html`, `crm.html`) via `P2C1-HUMAN-QA-PACKAGE.md` (checklist + staging-serve harness).
 
 **P2-C1 completion criteria (all met, staging, Jul 9):** runtime validation ✅ (16/16) · live tenant isolation ✅ (8/8) · automated regression ✅ (33/33 + 44/44) · **architecture confirmed stable** ✅ (no schema/route/index change needed after live testing).
 

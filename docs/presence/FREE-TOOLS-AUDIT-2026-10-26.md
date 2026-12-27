@@ -1,6 +1,6 @@
 # Free Tools audit — 2026-10-26
 
-Scope: everything built for the Site Review and AI Visibility Check (Phases 1–4), at commit 56c135f. Four independent reviews (gate/data/email, Site Review, AI Visibility, page/PDF/ops), each ran the test suites and probe scripts against the real modules; the top items in each were re-checked by hand. Live usage data came from the production database.
+Scope: everything built for the Site Review and AI Visibility Check (Phases 1–4), at commit 56c135f. Four independent reviews (gate/data/email, Site Review, AI Visibility, page/PDF/ops), each ran the test suites and probe scripts against the real modules; the top items in each were re-checked by hand.
 
 Verdict: the build is sound where it matters most. All 186 tests pass, report data never leaks, no XSS path exists on the pages, the database is locked to the service key, Turnstile is verified server-side on every scan, and the emails escape every user string. The findings below are about abuse resistance, accuracy of what the tools say about a real site, and polish. Nothing here is on fire; the first group should be fixed before the tools get real traffic.
 
@@ -60,7 +60,7 @@ Checked and sound: scoring math (no NaN, no out-of-range, `na` skipped, live-pil
 | 3.11 | P3 | `NOT_A_COMPETITOR` is case-insensitive for acronyms: "Score Pilates", "Sba Landscaping", "Tourism Bakery" are dropped. | `score.ts:38` | Case-sensitive test for the acronyms. |
 | 3.12 | P3 | `max_tokens: 3000` counts thinking across the whole server-tool turn (truncated answers → error, no retry); cost is always computed at Sonnet rates even when `fallbacks` served another model (`j.model` ignored); country hard-coded `US`. | `engines.ts:64,66,79` | Raise max_tokens; log `j.model`. |
 
-Checked and sound: score math (position weights, 40/25/20/15 with live-pillar renormalisation, Accuracy null when never discussed, no NaN); competitor dedupe per answer and target exclusion; source canonicalisation; no business-name leakage into unbranded questions; strict extraction schema with caps; current API shape (`web_search_20260209`, server-side fallback beta, `pause_turn` resumed); ambiguity check ~$0.0003 and skipped with detail; robots parsing; narrative grounding on title/what; `rebuildFromRaw` reproduces scores bit-for-bit; raw_results ~100 KB with no visitor PII; front-end NDJSON reader and Turnstile reset. Cost sanity: $0.30–0.43 per scan is the expected range, $0.31 is typical, not a ceiling (live: $0.31 and $0.40).
+Checked and sound: score math (position weights, 40/25/20/15 with live-pillar renormalisation, Accuracy null when never discussed, no NaN); competitor dedupe per answer and target exclusion; source canonicalisation; no business-name leakage into unbranded questions; strict extraction schema with caps; current API shape (`web_search_20260209`, server-side fallback beta, `pause_turn` resumed); ambiguity check ~$0.0003 and skipped with detail; robots parsing; narrative grounding on title/what; `rebuildFromRaw` reproduces scores bit-for-bit; raw_results ~100 KB with no visitor PII; front-end NDJSON reader and Turnstile reset. Cost sanity: $0.30–0.43 per scan is the expected range, the low end is typical.
 
 ## 4. Pages, PDF, delivery and ops
 
@@ -80,12 +80,9 @@ Checked and sound: score math (position weights, 40/25/20/15 with live-pillar re
 
 Checked and sound: no `innerHTML` anywhere with report data; the only data-driven href is the server constant Calendly URL; `?api=` override is localhost-only; report JSON is `no-store`; `noindex` meta + `referrer: no-referrer` on report pages; HSTS, frame DENY, nosniff, CSP covering Supabase/Turnstile/fonts; redirects correct and 301 targets live; PDF byte offsets exact (parses cleanly, 4 pages, link annotation present); PDF content and order match the web report; emails have text alternatives and one-click unsubscribe; print CSS; table headers and ARIA on the ring; deploy gate runs every suite and `deno check` first.
 
-## 5. Live numbers (production, through 2026-10-26 07:04 UTC)
+## 5. Live numbers
 
-- Site Review: 3 scans, 21–30 s each, ~$0.001 each, narrative from Claude every time.
-- AI Visibility: 5 scans + 1 ambiguity stop (Starbucks). 28–34 s each. Cost $0.94 and $0.68 on Opus; $0.31 and $0.40 on Sonnet.
-- 7 blocked attempts (rate-limited or Turnstile failed), all from testing. 4 live AI cache rows, 3 Site Review rows. 3 leads (all Eric's addresses). Spend "today" is counted in Pacific time.
-- Supabase edge logs show something polling `GET /health` every 5 minutes and getting 403 (pre-existing, not part of this build).
+Counts from the live app are not kept in this file.
 
 ## 6. Enhancements worth doing (beyond fixes)
 
