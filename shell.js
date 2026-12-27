@@ -445,7 +445,7 @@
     // ── the import sheet Contacts, Customers and Pipeline share: a file of its own (builder item 1048), fetched the first
     // time somebody opens it, so no visit carries it. o is what the page brings; import-sheet.js says what is in it.
     // Its ?v= is its own (scripts/ask-help/stamp.ts) ──
-    var SHEET_AT = '/import-sheet.js?v=5e02adfb', sheetLoad = null;
+    var SHEET_AT = '/import-sheet.js?v=063bcf1a', sheetLoad = null;
     function loadSheet() {
       if (!sheetLoad) {
         sheetLoad = new Promise(function (ok, no) {
@@ -996,14 +996,14 @@
             var all = got.files, showOthers = false, MOST = 40, whom = d.business || to.name || '';
             if (!all.length) { pick.innerHTML = '<p class="dm-say">Nothing in Files yet. Add one from your computer instead.</p>'; return; }
             pick.innerHTML = '<input type="search" placeholder="Find a file" aria-label="Find a file in Files"><div class="dm-pl"></div>';
-            var q = pick.querySelector('input'), box = pick.querySelector('.dm-pl');
+            var q = pick.querySelector('input'), box = pick.querySelector('.dm-pl'); letters();
             var part = function (title, rows) {
               return rows.length ? '<p class="dm-ph">' + esc3(title) + '</p><ul>' + rows.slice(0, MOST).map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + (a.customer ? '<span class="dm-whose">' + esc3(theirFile(a.customer)) + '</span>' : '') + '</button></li>'; }).join('') + '</ul>'
                 + (rows.length > MOST ? '<p class="dm-say">' + MOST + ' of ' + rows.length + ' shown. Type part of a name to find the rest.</p>' : '') : '';
             };
             var draw = function () {
               var t = q.value.trim().toLowerCase();
-              var hit = all.filter(function (a) { return !t || String(a.name || '').toLowerCase().indexOf(t) >= 0; });
+              var hit = all.filter(function (a) { return !t || finds(a.name, t); });
               var of = function (w) { return hit.filter(function (a) { return a.whose === w; }); };
               var theirs = of('theirs'), ours = of('studio'), others = hit.filter(function (a) { return a.whose !== 'theirs' && a.whose !== 'studio'; });
               box.innerHTML = (part(whom ? whom + '’s files' : 'Their files', theirs) + part('Your own files', ours) || '<p class="dm-say">' + (t ? 'Nothing of theirs or yours by that name.' : 'No files of theirs or your own yet.') + '</p>')
@@ -1376,8 +1376,10 @@
     if (!CTX || !CTX.is_agency || isReviewerCtx()) return false;
     return (CTX.nav || []).some(function (s) { return s.key === 'pipeline' || (s.items || []).some(function (i) { return i && i.key === 'pipeline'; }); });
   }
-  // amount.js reads its boxes for money (builder item 996): it comes first, so Create is never there without it
+  // amount.js reads its boxes for money (builder item 996) and letters.js finds its names (sales item 413): they come first,
+  // so Create is never there without them
   var createP = null;
+  window.ddsScript = addScript;   // a page's own small file, fetched when it is wanted: ddsScript('/csv-reader.js', 'ddsCsv')
   function addScript(src, name) {
     return window[name] ? Promise.resolve(window[name]) : new Promise(function (resolve, reject) {
       var sc = document.createElement('script');
@@ -1387,9 +1389,18 @@
       document.head.appendChild(sc);
     });
   }
+  // The shell's own searches find a name with or without its accents too (sales item 413). letters.js is fetched as one opens;
+  // until it is in, the letters as typed are compared, and what was typed by then is looked for again
+  function letters() {
+    if (!window.ddsFinds) addScript('/letters.js', 'ddsFinds').then(function () {
+      var q = document.activeElement;
+      if (q && q.type === 'search' && q.value) q.dispatchEvent(new Event('input'));
+    }, function () { /* the letters as typed it is */ });
+  }
+  function finds(text, q) { return window.ddsFinds ? window.ddsFinds(text, q) : String(text || '').toLowerCase().indexOf(q) >= 0; }
   function loadCreate() {
     if (!createP) {
-      createP = addScript('/amount.js', 'ddsAmount').then(function () { return addScript('/create.js', 'ddsCreate'); });
+      createP = Promise.all([addScript('/amount.js', 'ddsAmount'), addScript('/letters.js', 'ddsFinds')]).then(function () { return addScript('/create.js', 'ddsCreate'); });
       createP.catch(function () { createP = null; });
     }
     return createP;
@@ -1689,12 +1700,12 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); (rows[i + 1] || rows[0] || q).focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? rows[i - 1] : (q || rows[rows.length - 1])).focus(); }
     });
-    if (q) q.addEventListener('input', function () { paintBizRows(pop, q.value); });
+    if (q) { letters(); q.addEventListener('input', function () { paintBizRows(pop, q.value); }); }
   }
   function paintBizRows(pop, query) {
     var box = pop.querySelector('#dds-biz-list'); if (!box) return;
     var q = String(query || '').trim().toLowerCase();
-    var rows = (CTX.businesses || []).filter(function (b) { return !q || String(b.name || '').toLowerCase().indexOf(q) >= 0; });
+    var rows = (CTX.businesses || []).filter(function (b) { return !q || finds(b.name, q); });
     if (!rows.length) { box.innerHTML = '<div class="muted">No business matches that.</div>'; return; }
     box.innerHTML = rows.map(function (b) {
       // builder item 201: each row is a link inside a list item, so it is read as a link
@@ -1764,7 +1775,7 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); (rows[i + 1] || rows[0] || q).focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? rows[i - 1] : q).focus(); }
     });
-    q.addEventListener('input', function () { paintSiteRows(pop, q.value); });
+    letters(); q.addEventListener('input', function () { paintSiteRows(pop, q.value); });
     siteRows().then(function (rows) {
       if (!siteSwitchPop()) return;
       if (rows === null) { pop.querySelector('#dds-sites-list').innerHTML = '<div class="muted">Couldn’t load your sites just now.</div>'; return; }
@@ -1786,7 +1797,7 @@
     var host = function (u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); };
     var rows = (SWITCH_ROWS || []).filter(function (x) {
       if (!q) return true;
-      return [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return String(v || '').toLowerCase().indexOf(q) >= 0; });
+      return [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return finds(v, q); });
     });
     if (!rows.length) { list.innerHTML = '<div class="muted">' + (SWITCH_ROWS && SWITCH_ROWS.length ? 'No site matches that.' : 'No client sites yet.') + '</div>'; return; }
     list.innerHTML = rows.map(function (x) {
@@ -1854,7 +1865,7 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); (rows[i + 1] || rows[0] || q).focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? rows[i - 1] : q).focus(); }
     });
-    q.addEventListener('input', function () { paintWhichRows(pop, href, q.value); });
+    letters(); q.addEventListener('input', function () { paintWhichRows(pop, href, q.value); });
     siteRows().then(function (rows) {
       if (whichPop() !== pop) return;
       if (rows === null) { pop.querySelector('#dds-which-list').innerHTML = '<div class="muted">Couldn’t load your clients’ sites just now.</div>'; return; }
@@ -1866,7 +1877,7 @@
     var q = String(query || '').trim().toLowerCase();
     var host = function (u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); };
     var rows = (SWITCH_ROWS || []).filter(function (x) {
-      return !q || [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return String(v || '').toLowerCase().indexOf(q) >= 0; });
+      return !q || [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return finds(v, q); });
     });
     if (!rows.length) { list.innerHTML = '<div class="muted">' + (SWITCH_ROWS && SWITCH_ROWS.length ? 'No client matches that.' : 'No client sites yet. + New site makes the first.') + '</div>'; return; }
     list.innerHTML = rows.map(function (x) {
@@ -2132,7 +2143,7 @@
         }
       });
     }
-    pal.classList.add('open'); var inp = pal.querySelector('input'); inp.value = ''; paintResults(''); setTimeout(function () { inp.focus(); }, 20);
+    letters(); pal.classList.add('open'); var inp = pal.querySelector('input'); inp.value = ''; paintResults(''); setTimeout(function () { inp.focus(); }, 20);
   }
   function closePalette() {
     if (!pal || !pal.classList.contains('open')) return;
@@ -2153,7 +2164,8 @@
     // the typed words in bold (escaped first); a phone typed as digits marks its digits in a written number
     var t = String(text == null ? '' : text), qq = String(q || '').trim();
     if (!qq) return esc(t);
-    var at = t.toLowerCase().indexOf(qq.toLowerCase());
+    var at = t.toLowerCase().indexOf(qq.toLowerCase()), bare = window.ddsBare;
+    if (at < 0 && bare && bare(t).length === t.length) at = bare(t).indexOf(bare(qq));   // sales item 413: José, for "jose"
     if (at >= 0) return esc(t.slice(0, at)) + '<b>' + esc(t.slice(at, at + qq.length)) + '</b>' + esc(t.slice(at + qq.length));
     var d = qq.replace(/\D/g, '');
     if (d.length >= 4 && /^[\d\s().+\-]+$/.test(qq)) {

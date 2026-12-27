@@ -93,16 +93,19 @@ import { agreementOut, agreementTakenBack, agreementWentOut, saysItIsOut } from 
 import { workDoneAt } from '../lib/parts_later.ts';   // sales item 400
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';   // item 110 (K1): one person, one email, whatever its capitals
 import { contactMoreFrom, cleanTag, CONTACT_MORE_COLS } from '../lib/contact_fields.ts';   // item 89: address, job title, second phone, tags
+import { letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { phoneDigits } from '../lib/record_search.ts';   // sales item 192: a phone number by its digits in the Contacts box
 import { cleanNoteText, GOOD_TO_KNOW_MAX } from '../lib/sales_ai.ts';   // sales item 211: Good to know about them
 import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds, keepIds, type ListFilters } from '../lib/list_filters.ts';   // item 90: field filters
-import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   // item 86: imports that update and can be undone
+import { lazyRoutes } from '../lib/lazy.ts';
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
-import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import { publicBase } from '../../_shared/public_base.ts';
 import { asKept } from '../../_shared/half_emoji.ts';
 import { nextStep, planShort, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
+// item 86: imports that update and can be undone. They load with the first row that carries an import's id, before anything is
+// written (builder item 761): the 15-minute job reads this file for its repeat invoices, and no chore imports anybody.
+const { liveImport, importUpdate, noteImportRow } = lazyRoutes(() => import('./contacts_more.ts'));
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -241,11 +244,11 @@ async function flowDocuments(siteId: string, dealId: string, linkedId?: string, 
  *  inside it) and saved as PDF via the browser. 90-day exp: an emailed copy is a
  *  keepable record, so it outlives the 30-day accept/sign links. Null when no
  *  signing secret is configured. */
-async function docLink(kind: DocKind, id: string, siteId: string): Promise<string | null> {
+async function docLink(kind: DocKind, id: string, siteId: string, emailed = true): Promise<string | null> {
   const secret = linkSecret();
   if (!secret) return null;
   // e: 1 = this copy went out in an email, so opening it is the client opening it (item 69)
-  const token = await signDocToken({ t: 'doc', k: kind, id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + 90 * 86400, e: 1 }, secret);
+  const token = await signDocToken({ t: 'doc', k: kind, id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + 90 * 86400, ...(emailed ? { e: 1 } : {}) }, secret);
   return docViewerUrl(token);
 }
 /** The same emailed-copy link, for the receipt a recorded payment sends (routes/invoice_payments.ts). */
@@ -593,7 +596,8 @@ export function contactSearchFilter(q: string): string {
   const like = `ilike.*${encodeURIComponent(q)}*`;
   const tag = cleanTag(q), digits = phoneDigits(q);
   const run = digits ? encodeURIComponent(digits.split('').join('[^0-9]*')) : '';
-  return `&or=(name.${like},email.${like},company.${like},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
+  const near = encodeURIComponent(letterPattern(q));   // sales item 413: José, for "jose"
+  return `&or=(name.${like},email.${like},company.${like}${near ? `,name.imatch.${near},company.imatch.${near}` : ''},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
 }
 /** Builder item 503: the page size a picker's read (fields=pick: ids and names only) may ask for. */
 export const PICK_PAGE = 1000;
@@ -715,7 +719,7 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
         if (!imp && b.same_email === 'ask') return json({ error: 'email_taken', match: hit, message: `This email belongs to ${hit.name || hit.email}.` }, 409, cors);
         if (!imp && b.same_email === 'add') {
           const full = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,email,phone,company,found_via,${CONTACT_MORE_COLS.join(',')}&limit=1`))[0] || hit;
-          const { patch, added, kept } = addDetails(full, importIncoming(c));
+          const { patch, added, kept } = (await import('../lib/contact_merge.ts')).addDetails(full, importIncoming(c));   // builder item 761: loads when asked for
           if (!Object.keys(patch).length) return json({ data: hit, deduped: true, added, kept }, 200, cors);
           const up = await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
           if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);
@@ -1574,13 +1578,14 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     // sales item 188: people=1 (Pipeline's search box) finds a deal by its person's name, email or
     // company too, the way the page's own filter matches what is loaded. Removed people count: their deals are still theirs.
     let who = '';
+    // sales item 413: "jose" finds José's deals, and "cafe luna" the deal called Café Luna
+    const like = encodeURIComponent(`*${q}*`), near = mine ? '' : encodeURIComponent(letterPattern(q)), titled = `title.ilike.${like}${near ? `,title.imatch.${near}` : ''}`;
     if (q && u.searchParams.get('people') === '1' && !mine) {
-      const like = encodeURIComponent(`*${q}*`);
-      const found = await svc(`presence_contacts?site_id=eq.${site.id}&or=(name.ilike.${like},email.ilike.${like},company.ilike.${like})&select=id&limit=200`).catch(() => null);
+      const found = await svc(`presence_contacts?site_id=eq.${site.id}&or=(name.ilike.${like},email.ilike.${like},company.ilike.${like}${near ? `,name.imatch.${near},company.imatch.${near}` : ''})&select=id&limit=200`).catch(() => null);
       const ids = (found ? rows(found) : []).map((c: any) => String(c.id)).filter((x: string) => UUID_RE.test(x));
-      if (ids.length) who = `&or=(title.ilike.${like},contact_id.in.(${ids.join(',')}))`;
+      if (ids.length) who = `&or=(${ids.length > 100 ? `title.ilike.${like}` : titled},contact_id.in.(${ids.join(',')}))`;   // an address has only so much room
     }
-    const filters = `${openOnly ? `&stage=in.(${REPORT_OPEN_STAGES.join(',')})&converted_client_id=is.null` : stage && isStage(stage) ? `&stage=eq.${stage}` : ''}${who || (q ? `&title=ilike.*${encodeURIComponent(q)}*` : '')}${mine}`;
+    const filters = `${openOnly ? `&stage=in.(${REPORT_OPEN_STAGES.join(',')})&converted_client_id=is.null` : stage && isStage(stage) ? `&stage=eq.${stage}` : ''}${who || (q ? near ? `&or=(${titled})` : `&title=ilike.*${encodeURIComponent(q)}*` : '')}${mine}`;
     // id breaks ties in the order, so offset pages never repeat or skip a deal (item 66's rule for contacts)
     const order = 'updated_at.desc,id.desc';
     // item 105: found_via (APPLY-0143) rides along for the list's "Where they came from" chart, then the same read without it.
@@ -4384,7 +4389,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
   const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
-  const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
+  const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, pageUrl: docViewerUrl(token), ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
     return new Response(documentPdf(tok.k, data, brand, ctx), { status: 200, headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pdfName}"`, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });

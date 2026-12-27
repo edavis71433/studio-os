@@ -119,6 +119,23 @@ const noLiveMarkup = (html) => {
   ok('un-escaping the address lets no handler, tag or scheme through', noLiveMarkup(evil).length === 0 && !/href="[^"]*"[^>]*onmouseover/.test(evil), evil);
 }
 
+// === 8. Builder item 920: the stars in a link's address are the address's own ===
+// Bold and italics are looked for once the links are made, and two stars in an address were read as italics: the
+// link on the site led to "https://web.archive.org/web/<em>/shop.example/</em>".
+{
+  const old = renderMarkdown('[the old page](https://web.archive.org/web/*/shop.example/*)');
+  ok('two stars in an address stay in it', old === '<p><a href="https://web.archive.org/web/*/shop.example/*" rel="noopener">the old page</a></p>', old);
+  const four = renderMarkdown('[the folder](https://files.example/**/menus/**)');
+  ok('so do two pairs of them, which read as bold', four === '<p><a href="https://files.example/**/menus/**" rel="noopener">the folder</a></p>', four);
+  const beside = renderMarkdown('[a](https://x.example/*/b) and *more*, **bold**');
+  ok('one star in an address doesn\'t pair with a star in the words after it',
+    beside === '<p><a href="https://x.example/*/b" rel="noopener">a</a> and <em>more</em>, <strong>bold</strong></p>', beside);
+  const both = renderMarkdown('**[the old page](https://web.archive.org/web/*/shop.example/*)** and *[again](https://x.example/*/b)*, [the *first* one](https://x.example/*)');
+  ok('a link with stars in its address can be bold or italic, and its words can be',
+    both === '<p><strong><a href="https://web.archive.org/web/*/shop.example/*" rel="noopener">the old page</a></strong> and <em><a href="https://x.example/*/b" rel="noopener">again</a></em>, <a href="https://x.example/*" rel="noopener">the <em>first</em> one</a></p>', both);
+  ok('an address that is refused leaves its words alone, stars and all', renderMarkdown('[x](javascript:*/a/*) and *b*') === '<p>x and <em>b</em></p>');
+}
+
 const fails = results.filter((r) => !r.p);
 console.log(`\n==== MARKDOWN SAFETY SUITE: ${results.length - fails.length}/${results.length} PASSED ====`);
 if (fails.length) { for (const f of fails) console.log(' FAIL:', f.n); Deno.exit(1); }

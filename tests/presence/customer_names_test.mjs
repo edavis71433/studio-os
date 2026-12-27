@@ -31,7 +31,7 @@ const cd = read('supabase/functions/presence/routes/client_delivery.ts');
 // item 49 moved the reads into lib/customer_names.ts (loadCustomerNames) — see sales_batch11_test.mjs
 ok('Customers reads the names through the shared reader and serves both', /loadCustomerNames\(String\(site\.id\)/.test(cd) && /business_name: clean\(names\.business_name, 200\),\s*person_name: clean\(names\.person_name, 200\),/.test(cd));
 ok('the record header leads with the business and names the person', /header = \{ \.\.\.header, name: nm\.name \|\| header\.name, company: nm\.business_name, person: nm\.person_name/.test(read('supabase/functions/presence/routes/crm.ts')) && /if\(hd\.person\)bits\.push\(esc\(hd\.person\)\);/.test(read('crm.html')));
-ok('Customers shows the person under the business, and search finds either', /c\.person_name\?`<span class="pn">/.test(read('customers.html')) && /String\(c\.person_name\|\|''\)\.toLowerCase\(\)\.includes\(q\)/.test(read('customers.html')));
+ok('Customers shows the person under the business, and search finds either', /c\.person_name\?`<span class="pn">/.test(read('customers.html')) && /ddsFinds\(c\.person_name,q\)/.test(read('customers.html')));
 
 // ── sales item 285: one name per customer site, for Changes and Monthly reports ──
 // Live: one customer was "msp" on Changes and "f" on Home; another "Claud Beltran" and "Bacchus

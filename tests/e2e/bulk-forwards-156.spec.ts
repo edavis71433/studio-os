@@ -137,6 +137,26 @@ test.describe('item 156 — a whole list of old addresses at once', () => {
     await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
     await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'old-addresses.csv', mimeType: 'text/csv', buffer: Buffer.from('Old URL,New URL\n/about-us,/about/\n/menus,/menu/\n') });
     await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('Old URL,New URL\n/about-us,/about/\n/menus,/menu/\n');
+    // sales item 420: Excel's plain CSV writes the older Windows letters, one byte each; they came in as "�"
+    await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'viejas.csv', mimeType: 'text/csv', buffer: Buffer.from('/menú-de-niños;/ninos/\n', 'latin1') });
+    await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('/menú-de-niños;/ninos/\n');
+    // a file that isn't words, and a reader that couldn't be fetched, are each said; the list stays as it was
+    await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'photo.csv', mimeType: 'text/csv', buffer: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.alloc(200, 7)]) });
+    await expect(page.getByText('That file isn’t a list of addresses, so save it as CSV and choose it again.')).toBeVisible();
+    await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('/menú-de-niños;/ninos/\n');
+  });
+
+  test('a spreadsheet picked while the connection is down is said, and read the next time', async ({ page }) => {
+    const { dlg } = await openForwards(page), box = dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' });
+    const pick = () => dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'old-addresses.csv', mimeType: 'text/csv', buffer: Buffer.from('/about-us,/about/\n') });
+    await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
+    await page.route('**/csv-reader.js', (r) => r.abort());
+    await pick();
+    await expect(page.getByText('That file couldn’t be read just now. Check your connection and choose it again.')).toBeVisible();
+    await expect(box).toHaveValue('');
+    await page.unroute('**/csv-reader.js');
+    await pick();
+    await expect(box).toHaveValue('/about-us,/about/\n');
   });
 
   test('a long list of forwards shows twenty, then Show all', async ({ page }) => {

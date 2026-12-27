@@ -443,7 +443,7 @@
     <div class="row2"><button type="button" id="ne-cancel">Not now</button><button type="submit" class="primary" id="ne-go">Log enquiry</button></div>
   </form>
 </dialog>
-<script src="/shell-kit.js"></script><script src="/customer-add.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script><script src="/customer-add.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // ── The studio Inbox — a split-view console (Salesforce Split View anatomy,  ──
 // dds skin; redesign slice 2). LEFT: one list pane of every conversation that
@@ -973,7 +973,7 @@ function rowMatch(r){
   // an enquiry also answers to its email and phone (the old Enquiries search)
   const l=r.lead||{};
   const hay=r.sys?((r.label||'')+' '+(r.tag||'')):((r.name||'')+' '+(r.preview||'')+' '+rowChip(r)+' '+(l.email||'')+' '+(l.phone||''));
-  return hay.toLowerCase().includes(q);
+  return ddsFinds(hay,q);
 }
 // the Enquiries view's status chip + kind filter (other views: no-op)
 function enqMatch(r){

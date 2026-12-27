@@ -122,7 +122,7 @@ const list = async (q) => { const r = await Sales.handleSalesContacts(new Reques
 eq('192: the box finds a phone number by its digits, however it was written', [await list('5550104410'), await list('010-4410'), await list('(626) 555 0199')], [['Ana Ruiz'], ['Ana Ruiz'], ['Ben Okafor']]);
 eq('192: digits that only come in that order, with others between, find nobody', await list('1234'), []);
 eq('192: a whole tag, a town and a job title find people too; a name still does', [await list('garage'), await list('glendale'), await list('owner'), await list('cara')], [['Ben Okafor'], ['Ben Okafor'], ['Ana Ruiz'], ['Cara Lin']]);
-ok('192: the box\'s filter reads the digits as a run with only marks between', Sales.contactSearchFilter('555 0104').includes(`phone.match.${encodeURIComponent('5[^0-9]*5[^0-9]*5[^0-9]*0[^0-9]*1[^0-9]*0[^0-9]*4')}`) && !Sales.contactSearchFilter('ana').includes('match.'));
+ok('192: the box\'s filter reads the digits as a run with only marks between', Sales.contactSearchFilter('555 0104').includes(`phone.match.${encodeURIComponent('5[^0-9]*5[^0-9]*5[^0-9]*0[^0-9]*1[^0-9]*0[^0-9]*4')}`) && !Sales.contactSearchFilter('ana').includes('phone'));
 
 // ═══ 201 · a new enquiry ═══
 eq('201: the button and the push open that enquiry in the Inbox', [Com.enquiryHref('f1f1f1f1-0000-4000-8000-000000000009'), Com.enquiryHref(''), Com.enquiryHref('not-an-id')],

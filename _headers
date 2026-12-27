@@ -201,6 +201,13 @@
 # the reading of a typed amount or date (amount.js, builder item 996): the pages with such a box name it, and the shell loads it before + Create
 /amount.js
   Cache-Control: no-cache, must-revalidate
+# finding a name with or without its accents (letters.js, sales item 413): the pages with a search box and the editor name
+# it, and the shell loads it before + Create and when one of its own searches opens
+/letters.js
+  Cache-Control: no-cache, must-revalidate
+# a CSV, whatever program saved it (csv-reader.js, sales item 420): loaded when someone picks one to bring in
+/csv-reader.js
+  Cache-Control: no-cache, must-revalidate
 # AI help (sales-ai.js, sales item 94): the record and the Inbox load it, and + Create's Log a call (sales
 # item 250); same policy as shell.js
 /sales-ai.js

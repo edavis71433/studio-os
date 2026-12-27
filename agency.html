@@ -564,7 +564,7 @@
   </form>
 </dialog>
 
-<script src="/shell-kit.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script>
 <script src="/customer-add.js"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -696,7 +696,7 @@ async function loadArchived(){
 function sortedRows(){
   const q=Q.trim().toLowerCase();
   const src=VIEWNAME==='archived'?(ARCHIVED||[]):CLIENTS;
-  const list=src.filter(c=>VIEWNAME==='archived'||viewMatch(c)).filter(c=>!q||String(c.name||'').toLowerCase().includes(q)||String(c.domain||'').toLowerCase().includes(q)||String(c.email||'').toLowerCase().includes(q)||(c.tags||[]).some(t=>String(t).toLowerCase().includes(q)));
+  const list=src.filter(c=>VIEWNAME==='archived'||viewMatch(c)).filter(c=>!q||[c.name,c.domain,c.email].concat(c.tags||[]).some(t=>ddsFinds(t,q)));
   const col=COLS.find(x=>x[0]===SORT.key)||COLS[0];
   list.sort((a,b)=>{const av=col[2](a),bv=col[2](b);return av<bv?-SORT.dir:av>bv?SORT.dir:0;});
   return list;

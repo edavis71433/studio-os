@@ -285,13 +285,13 @@ function askYes(message, opts) {
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Phase SEARCH: client-side tag parse — mirrors lib/search_index.ts normalizeTags
-// (lowercase · charset-limited · de-duped · ≤12 tags · ≤30 chars). The server
-// re-normalizes on save, so this is just a friendly local preview of the result.
+// (lowercase · every letter kept, builder item 970 · de-duped · ≤12 tags · ≤30 letters). The server
+// tidies again on save; tests/presence/letters_970_test.mjs holds the two together.
 function splitTags(raw) {
   const parts = Array.isArray(raw) ? raw.map(String) : String(raw ?? "").split(/[,\n]/);
   const out = [], seen = new Set();
   for (const p of parts) {
-    const t = p.toLowerCase().replace(/[^a-z0-9 &+-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
+    const t = [...p.normalize("NFC").toLowerCase().replace(/[\u055b\u055c\u055e\u20d0-\u20f0\ufe00-\ufe0f]/g, "").replace(/['‘ʼ`´]/g, "’").replace(/[^\p{L}\p{M}\p{N} &+’-]+/gu, " ").replace(/(^| )’+(?= |$)/g, " ").replace(/\s+/g, " ").trim()].slice(0, 30).join("").trim();
     if (!t || seen.has(t)) continue;
     seen.add(t); out.push(t);
     if (out.length >= 12) break;
@@ -878,7 +878,8 @@ function go(view, early) {
   if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
-  try { history.replaceState(null, "", "#" + view); } catch (_) {}
+  const mirror = () => { try { history.replaceState(null, "", "#" + view); } catch (_) {} };
+  if (window.ddsSteps) ddsSteps.after(mirror); else mirror();   // builder item 920: from Preview, once its steps of Back are gone
 }
 // PT-2C: one-time contextual education per surface (reuses the shell hint system).
 const VIEW_HINTS = {
@@ -3089,7 +3090,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=6";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=7";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3944,7 +3945,7 @@ function renderFoundations(f, plans, dom) {
     const BUY = [["Namecheap", (n) => "https://www.namecheap.com/domains/registration/results/?domain=" + encodeURIComponent(n)], ["Porkbun", (n) => "https://porkbun.com/checkout/search?q=" + encodeURIComponent(n)], ["GoDaddy", (n) => "https://www.godaddy.com/domainsearch/find?domainToCheck=" + encodeURIComponent(n)]];
     let nseq = 0;
     const checkName = async () => {
-      const raw = String(ninp.value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");
+      const raw = window.ddsPlain(ninp.value).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");   // "Café Niños" is cafeninos.com, not cafnios.com
       const clean = (raw.includes(".") ? raw.split(".")[0] : raw).replace(/[^a-z0-9-]+/g, "").replace(/^-+|-+$/g, "");
       if (clean.length < 2) { nout.textContent = "Type a name first, like yourbusiness."; return; }
       const names = [...new Set([/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(raw) ? raw : clean + ".com", clean + ".com", clean + ".co", "get" + clean + ".com"])].slice(0, 3);
@@ -4248,17 +4249,21 @@ function findDataset() {
   return ds;
 }
 function findMatch(query) {
-  const q = String(query || "").toLowerCase().trim();
+  // builder item 973: found with or without its accents, the letters as typed first
+  const low = (s) => String(s || "").normalize("NFC").toLowerCase(), bare = window.ddsBare;
+  const q = low(query).trim(), bareQ = bare(q);
   if (!q) return [];
-  const toks = q.split(/\s+/).filter(Boolean);
+  const toks = q.split(/\s+/).filter(Boolean).map((tk) => [tk, bare(tk)]);
   return findDataset().map((d, i) => {
-    const title = (d.title || "").toLowerCase();
-    const hay = (title + " " + (d.text || "")).toLowerCase();
+    const title = low(d.title), hay = title + " " + low(d.text), bareTitle = bare(title), bareHay = bare(hay);
     let score = 0, ok = true;
-    toks.forEach((tk) => { if (title.indexOf(tk) >= 0) score += 3; else if (hay.indexOf(tk) >= 0) score += 1; });
-    toks.forEach((tk) => { if (hay.indexOf(tk) < 0) ok = false; });
-    if (!ok || score === 0) return null;
-    if (title.indexOf(q) === 0) score += 4; else if (hay.indexOf(q) >= 0) score += 2;
+    toks.forEach(([tk, b]) => {
+      if (hay.indexOf(tk) >= 0) score += title.indexOf(tk) >= 0 ? 103 : 101;
+      else if (b && bareHay.indexOf(b) >= 0) score += bareTitle.indexOf(b) >= 0 ? 3 : 1;
+      else ok = false;
+    });
+    if (!ok) return null;
+    if (bareTitle.indexOf(bareQ) === 0) score += 4; else if (bareHay.indexOf(bareQ) >= 0) score += 2;
     return { d: d, score: score, i: i };
   }).filter(Boolean).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 20).map((x) => x.d);
 }
@@ -5048,7 +5053,7 @@ async function loadAssetHealth() {
   if (count("missing_alt")) bits.push(count("missing_alt") + " could use a description");
   if (count("unused")) bits.push(count("unused") + " not used yet");
   if (count("oversized")) bits.push(count("oversized") + (count("oversized") === 1 ? " large file that takes" : " large files that take") + " a while to open");
-  if (count("duplicate")) bits.push(count("duplicate") + " look like duplicates");
+  if (count("duplicate")) bits.push(count("duplicate") + (count("duplicate") === 1 ? " looks like a duplicate" : " look like duplicates"));
   const attn = bits.length > 0;
   host.hidden = false;
   host.style.cssText = "margin:2px 0 8px;padding:10px 16px;border-radius:11px;font-size:13.5px;border:1px solid " + (attn ? "color-mix(in srgb,var(--amber,#775d31) 35%,transparent)" : "color-mix(in srgb,var(--sage,#33664b) 30%,transparent)") + ";background:" + (attn ? "var(--dds-warn-soft,#fdf8f1)" : "var(--sage-soft,#f4faf6)") + ";color:var(--ink,#3d4a42)";
@@ -6067,7 +6072,7 @@ function pcFilter() {
   [["pcMenu", null], ["pcOff", "pcOffH"]].forEach(([id, h]) => {
     const host = $(id); if (!host) return;
     let here = 0;
-    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || r.querySelector(".pp-name").textContent.toLowerCase().indexOf(q) >= 0; r.hidden = !hit; if (hit) here++; });
+    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || window.ddsFinds(r.querySelector(".pp-name").textContent, q); r.hidden = !hit; if (hit) here++; });
     const empty = host.querySelector(".pc-empty"); if (empty) empty.hidden = !!q;
     if (h && $(h)) { $(h).hidden = !!q && !here; host.hidden = !!q && !here; }
     shown += here;
@@ -6238,8 +6243,9 @@ function pgOpenSettings(startRef) {
       const name = pgInput(pg.title, 60), addr = pgInput(slug, 40);
       name.addEventListener("change", async () => { if (name.value.trim() && name.value.trim() !== pg.title) { await dcSavePageName(slug, name.value.trim().slice(0, 60), slug); paint(); } });
       addr.addEventListener("change", async () => {
-        const to = await dcSavePageName(slug, pg.title, addr.value);
+        const typed = addr.value, to = await dcSavePageName(slug, pg.title, typed);
         if (to) ref = { href: "/" + to + "/", parent: ref.parent };
+        if (to && addr.value === typed) addr.value = addr.__pgDrawn = to;   // builder item 970: the box says the address the page has, not what was typed for it
         paint();
       });
       box.appendChild(pgField("Page name", name));
@@ -7373,7 +7379,7 @@ function renderPublishButton() {
   const waiting = n > 0;
   if ($("btnWaitPub")) $("btnWaitPub").textContent = first ? "Not published yet" : waiting ? "Waiting to be published" : "All saved in the draft";
   if ($("dockWait")) $("dockWait").textContent = first ? "Not live yet" : waiting ? `Waiting·${n}` : "Saved";
-  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? "" : "s"} wait to be published` : "All saved in the draft";
+  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? " waits" : "s wait"} to be published` : "All saved in the draft";
   const barPub = $("dcBtnPublish");   // Edit mode's own copy of the same button
   if (barPub) {
     const tight = window.matchMedia && matchMedia("(max-width:760px)").matches && n > 0;   // a phone's bar is short of room
@@ -7561,11 +7567,19 @@ function frameWriter(frame) {
   const w = { count: 0, doc: "", redos: 0 };
   const sb = frame.getAttribute("sandbox"), sealed = sb !== null && !/\ballow-same-origin\b/.test(sb);
   const stamp = (n) => (sealed ? `<script>parent.postMessage({ ddsProof: ${n} }, "*")<\/script>` : `<!--dds-proof ${n}-->`);
-  w.write = (doc) => { w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; frame.srcdoc = w.doc; };
+  // Builder item 920: a page written to a sealed frame is a page of another site to the browser, so each one added a
+  // step of Back that led nowhere. Taken out and put back, the frame starts afresh with it and adds none.
+  const put = () => {
+    if (!sealed) { frame.srcdoc = w.doc; return; }
+    const home = frame.parentNode, next = frame.nextSibling, focused = document.activeElement === frame;
+    frame.remove(); frame.srcdoc = w.doc; home.insertBefore(frame, next);
+    if (focused) frame.focus();   // a link pressed in the page: the keyboard stays in it
+  };
+  w.write = (doc) => { if (!doc && !w.doc) return; w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; put(); };
   const shows = (shown) => {
     if (!w.doc) return;
     if (shown === w.count) w.redos = 0;
-    else if (shown && shown < w.count && w.redos++ < 2) frame.srcdoc = w.doc;
+    else if (shown && shown < w.count && w.redos++ < 2) put();
   };
   if (sealed) window.addEventListener("message", (e) => { if (e.source === frame.contentWindow && e.data && Number.isInteger(e.data.ddsProof)) shows(e.data.ddsProof); });
   else frame.addEventListener("load", () => {
@@ -7623,7 +7637,16 @@ function frameMenu(doc, e) {
 // dropped, as the Overview's are.
 const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
-function pvWrite(doc) { PV_FRAME.write(doc); }
+// Every page Preview shows, and its closing (""), is written here, so its steps of Back are kept here (builder item
+// 920, back-steps.js): Back turns to the page before, and from the first page it closes Preview.
+let PV_STEPS = null;
+function pvWrite(doc) {
+  if (doc && window.ddsSteps) {
+    PV_STEPS = PV_STEPS || ddsSteps((page) => { PV.page = page; syncStageChrome(); loadPreview(); }, closePreview);
+    PV_STEPS.to(PV.page);
+  } else if (PV_STEPS) { PV_STEPS.end(); PV_STEPS = null; }
+  PV_FRAME.write(doc);
+}
 // Builder item 918: a link to a part of a page ("/our-work/#prices") opened that page at its top. The page is written
 // with the part it was opened at ("#prices"), and goes there by itself; a part of the page it is on is a jump down it.
 async function loadPreview(part) {
@@ -10323,7 +10346,10 @@ function redirectsImport(onDone) {
   file.addEventListener("change", async () => {
     const f = file.files && file.files[0]; if (!f) return;
     if (f.size > 512 * 1024) { toast("That file is too big. A list of up to 1,000 lines fits.", true); file.value = ""; return; }
-    ta.value = await f.text(); file.value = ""; reset(); ta.focus();
+    let got; try { got = await (await ddsScript("/csv-reader.js", "ddsCsv")).text(f); } catch (_) { got = 0; }   // sales item 420: Excel's older letters and its "Unicode Text" too
+    file.value = "";
+    if (!got) return toast(got === 0 ? "That file couldn’t be read just now. Check your connection and choose it again." : "That file isn’t a list of addresses, so save it as CSV and choose it again.", true);
+    ta.value = got.text; reset(); ta.focus();
   });
   read.addEventListener("click", async () => {
     const v = oldSite.value.trim(); if (!v) { oldSite.focus(); return; }
@@ -10464,6 +10490,17 @@ function openOldAddresses(opts) {
   const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
   const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
   const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
+  // builder item 873: an address the live check missed may have a page or a forward waiting in the draft, so its line says
+  // that, not "Not found". One whose forward was tried, and leads to a page that isn’t there, still needs something done.
+  const bare = (u) => String(u || "").split(/[?#]/)[0].replace(/\/$/, "");
+  function rowSays(p) {
+    const goes = nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
+    if (!p.check) return goes;
+    if (p.check !== "missing" || p.now === "none") return checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "");
+    if (deadEnd(p)) return goes + ", which isn’t there";
+    return goes + (S.site && Date.parse(S.site.last_published_at) > Date.parse(p.checked_at) ? ", not checked since you published" : " when you publish");
+  }
+  const deadEnd = (p) => p.check === "missing" && p.now === "forward" && !!p.lands_at && (/\/\*$/.test(p.to) ? p.lands_at.startsWith(p.to.slice(0, -1)) : bare(p.lands_at) === bare(p.to));
   async function loadOld() {
     let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
     OLD = (r && r.data) || null; paintOld();
@@ -10490,11 +10527,10 @@ function openOldAddresses(opts) {
     const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
     const list = el("ul", "oa-list");
     rows.slice(0, 300).forEach((p) => {
-      const li = el("li", "oa-row " + (p.check === "missing" || p.now === "none" ? "bad" : "ok"));
+      const li = el("li", "oa-row " + (p.now === "none" || deadEnd(p) ? "bad" : "ok"));
       li.appendChild(el("code", "oa-path", p.path));
-      const what = p.check ? checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "") : nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
-      li.appendChild(el("span", "oa-what", what));
-      if (p.now === "none" || p.check === "missing") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
+      li.appendChild(el("span", "oa-what", rowSays(p)));
+      if (p.now === "none") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
       list.appendChild(li);
     });
     if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
@@ -11400,7 +11436,7 @@ const OFFER_WORDS = {
   retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft", firstPost: "New arrivals are in.", firstQuestion: "“Do you wrap gifts?”", firstReview: "“The best little shop in town.”" },
   fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft", firstPost: "New morning classes start Monday.", firstQuestion: "“Can beginners join a class?”", firstReview: "“I finally look forward to working out.”" },
   community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
-  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Leak repair …… from $95", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Repairs, Installations, Maintenance…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
+  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Your first service …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
 };
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
@@ -11416,6 +11452,8 @@ function vocabWords() {
   if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
+  // builder item 873: every business that sells services was shown a plumber's example, a barber too
+  if (["home_services", "plumber", "hvac", "electrician", "contractor", "roofing"].includes(k)) return { ...OFFER_WORDS.generic, example: "Repair visit …… from $95", catHint: "Repairs, Installations, Maintenance…" };
   return OFFER_WORDS.generic;
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);

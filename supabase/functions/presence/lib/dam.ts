@@ -5,6 +5,7 @@
 // the lifecycle; nothing here duplicates storage, permissions, or the pipeline.
 
 import { UUID_RE as MEDIA_UUID, UUID_RE } from './uuid.ts';
+import { bareLetters } from '../../_shared/letters.ts';
 export interface Asset {
   id: string;
   storage_path: string;
@@ -586,7 +587,7 @@ export function searchAssets(assets: Asset[], query: AssetQuery): Asset[] {
   if (typeof query.brand === 'boolean') rows = rows.filter((a) => !!a.brand === query.brand);
   if (query.tag) { const t = query.tag.toLowerCase(); rows = rows.filter((a) => (a.tags || []).some((x) => String(x).toLowerCase() === t)); }
   if (query.q && query.q.trim()) {
-    const terms = query.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = bareLetters(query.q).split(/\s+/).filter(Boolean);   // sales item 413: "cafe" finds the photo of a café
     const scored = rows.map((a) => ({ a, s: assetScore(a, terms) })).filter((x) => x.s > 0);
     scored.sort((x, y) => y.s - x.s);
     return scored.map((x) => x.a);
@@ -595,16 +596,16 @@ export function searchAssets(assets: Asset[], query: AssetQuery): Asset[] {
 }
 /** On-demand relevance: alt text + tags + metadata + filename. Pure, no index. */
 function assetScore(a: Asset, terms: string[]): number {
-  const hay = [
+  const hay = bareLetters([
     a.alt_text || '',
     (a.tags || []).join(' '),
     (a.collection || ''),
     Object.values(a.metadata || {}).map((v) => String(v)).join(' '),
     (a.storage_path || '').split('/').pop() || '',
-  ].join(' ').toLowerCase();
+  ].join(' '));
   let s = 0;
   for (const t of terms) {
-    if ((a.tags || []).some((x) => String(x).toLowerCase() === t)) s += 3; // exact tag = strong
+    if ((a.tags || []).some((x) => bareLetters(x) === t)) s += 3; // exact tag = strong
     else if (hay.includes(t)) s += 1;
   }
   return s;

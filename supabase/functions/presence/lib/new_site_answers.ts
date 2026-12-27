@@ -6,6 +6,7 @@
 // Pure: no I/O.
 import { readyPagesFor } from './page_layouts.ts';
 import { UUID_RE } from './uuid.ts';
+import { LONG_HEADLINE } from './head_fit.ts';
 import type { StoredBlock } from './site_blocks.ts';
 
 export interface StartAbout { services: string[]; town: string; different: string }
@@ -71,14 +72,15 @@ export function cleanStart(b: unknown): StartAsk {
   };
 }
 
-/** The line under the name holds 140 characters (lib/validate.ts) and the opening's second line 300 (builder item 619). */
-export const TAGLINE_MAX = 140, OPENING_MORE_MAX = 300;
-/** Where their own words go at the top of Home: under the name when they fit its 140 characters, else whole as the
- *  opening's second line, so nothing they said is cut and no later edit is refused for a line too long. Pure. */
+/** The opening's second line holds 300 characters (builder item 619). */
+export const OPENING_MORE_MAX = 300;
+/** Where their own words go at the top of Home: the line under the name when they are short, else whole as the opening's
+ *  second line, so nothing they said is cut. In the newer openings the line under the name is the page's big headline, and
+ *  a whole sentence filled five lines of it (builder item 969). Pure. */
 export function ownWordsPlace(words: unknown): { tagline?: string; opening_more?: string } {
   const w = String(words ?? '').replace(/\s+/g, ' ').trim();
   if (!w) return {};
-  return w.length <= TAGLINE_MAX ? { tagline: w } : { opening_more: w.slice(0, OPENING_MORE_MAX) };
+  return [...w].length <= LONG_HEADLINE ? { tagline: w } : { opening_more: w.slice(0, OPENING_MORE_MAX) };
 }
 
 /** "A, B and C". Pure. */

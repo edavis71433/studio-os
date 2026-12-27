@@ -211,7 +211,41 @@
 }
 .pp-top-step{display:none}
 @media (prefers-reduced-motion:reduce){.pp-switch,.pp-switch::after{transition:none}}
-@media print{.pp-top,.pp-bar,.pp-answer{display:none!important}.pp-project{position:static;box-shadow:none}.pp-sec{padding:32px 0}}
+/* On paper (sales item 419). A browser leaves colored backgrounds out unless asked, so every word is dark on white, the cover is as
+   tall as its words with its photo as a plain picture, and only the small marks ask for their color. Paper with a printer's margins is
+   narrower than 760, so the phone's sliding strip of packages is undone. Nothing to press, and no step or package cut in two. */
+@media print{
+  .pp{--pp-paper:#fff;--pp-card:#fff;--pp-ink:#1b1525;--pp-soft:#57506a;--pp-line:#d8d2c8;--pp-good:#2f6b4a}
+  .pp-top,.pp-bar,.pp-answer,.pp-live-tag,.pp-subh{display:none!important}
+  body.has-pp-bar{padding-bottom:0}
+  .pp-in,.pp-price .pp-in{max-width:none;padding:0 2px}
+  .pp[data-design] .pp-cover,.pp[data-design] .pp-cover.has-photo{background:none;color:var(--pp-ink);border:0}
+  .pp[data-design] .pp-cover::before{display:none}
+  .pp[data-design="photo"] .pp-cover.has-photo::before{display:block;position:static;height:250px;margin:0 2px 26px;border-radius:14px;background:var(--pp-photo) center/cover no-repeat;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pp[data-design] .pp-cover-in{grid-template-columns:minmax(0,1fr) auto;gap:28px;min-height:0;padding-top:0;padding-bottom:18px}
+  .pp[data-design] .pp-title{font-size:44px}
+  .pp-eyebrow{color:var(--pp-pt)}.pp-eyebrow,.pp-sub{opacity:1}.pp-sub{font-size:16px}
+  .pp-glance{border:1px solid var(--pp-line);padding:16px 18px;min-width:0}
+  .pp-sec{padding:26px 0}
+  .pp-h{font-size:32px;margin-bottom:20px}
+  .pp-price-in,.pp-asked-in{grid-template-columns:minmax(0,1fr);gap:18px}
+  .pp-card{border:1px solid var(--pp-line);padding:20px}
+  .pp-pkgs{display:grid;overflow:visible;margin:0;padding:0}
+  .pp-pkg,.pp-pkg:has(input:checked){box-shadow:none;padding:18px}
+  .pp-amt b{font-size:32px}
+  .pp-pick{display:none}
+  .pp-pkg:has(input:checked) .pp-pick{display:block;border:0;background:none;color:var(--pp-pt);min-height:0;padding:0;text-align:left}
+  .pp-adds{margin-top:22px}
+  .pp-add.inc{opacity:1}
+  .pp-switch,.pp-add:has(input:checked) .pp-switch{width:20px;height:20px;border:1.5px solid var(--pp-ink);border-radius:5px;background:none}
+  .pp-switch::after{display:none}
+  .pp-add:has(input:checked) .pp-switch::after{display:block;left:5px;top:1px;width:7px;height:12px;border:solid var(--pp-ink);border-width:0 2.5px 2.5px 0;border-radius:0;background:none;transform:rotate(45deg)}
+  .pp-project{position:static;box-shadow:none}
+  .pp-note{background:none;padding:0}
+  .pp-card .no,.pp-pill,.pp-badge,.pp-ini,.pp-parts .pn,.pp-label .dash,.pp-pts li::before,.pp-track li::before,.pp-track li::after{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pp-glance,.pp-card,.pp-track li,.pp-pkg,.pp-add,.pp-always li,.pp-parts li,.pp-qs>div,.pp-project,.pp-foot{break-inside:avoid}
+  .pp-label,.pp-h,.pp-legend,.pp-kick,.pp-when-head{break-after:avoid}
+}
 /* the studio's editor: the same page, with places to type */
 .pp.edit [data-path]{outline:1.5px dashed transparent;outline-offset:3px;border-radius:4px;cursor:text;min-width:1ch}
 .pp.edit [data-path]:hover{outline-color:color-mix(in srgb,var(--pp-p) 45%,transparent)}

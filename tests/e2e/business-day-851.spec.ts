@@ -38,8 +38,13 @@ test.describe('851: Layers keeps a section that isn’t on the page because of i
     await page.locator('#designTreeList .dc-tree-row.off', { hasText: 'Ended Dec 20' }).locator('button').first().click();
     const card = page.locator('#blocksCard');
     await expect(card.locator('input[type="date"]').nth(1)).toHaveValue('2026-12-20');
-    await expect(card).toContainText('Expired — ended 2026-12-20');
+    await expect(card).toContainText('Expired — ended Dec 20');   // builder item 873: not 2026-12-20
     await page.evaluate((i) => (window as unknown as { eeEditBlock: (i: number, t: string) => void }).eeEditBlock(i, 'when'), BLOCKS.length);
-    await expect(card).toContainText('Showing until 2026-12-21');
+    await expect(card).toContainText('Showing until Dec 21');
+    await page.evaluate((i) => (window as unknown as { eeEditBlock: (i: number, t: string) => void }).eeEditBlock(i, 'when'), BLOCKS.length + 3);
+    await expect(card).toContainText('Scheduled — starts Dec 22');
+    // a day in another year says so
+    await card.locator('input[type="date"]').first().fill('2027-01-04');
+    await expect(card).toContainText('Scheduled — starts Jan 4, 2027');
   });
 });

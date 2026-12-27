@@ -502,7 +502,7 @@ function lookPutBack(was, vals) {
 let TOKENS_SEQ = 0;
 // Item 333: what a ready-made look sets that the server draws (lib/site_looks.ts), so the canvas is drawn again;
 // and the openings' own settings, which change what the welcome section draws (lib/template_kit.ts).
-const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now"];   // builder item 620: open_now changes what the server draws
+const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now", "font_display", "font_body", "font_scale"];   // builder item 620: open_now changes what the server draws; item 968: so do the headline's font and size, which say how a long word fits
 async function saveTokens(change, msg) {
   if (DESIGN_TOKENS && DESIGN_TOKENS.scheme && !("scheme" in change) && ["accent", "accent_dark", "ink", "soft", "bg"].some((k) => k in change)) change = { ...DARK_LOOK_CLEAR, ...change };   // item 333
   const before = DESIGN_TOKENS, next = { ...DESIGN_TOKENS };
@@ -1666,7 +1666,7 @@ async function apSaved(fresh) {
   } catch (_) { AP_SAVED = []; AP_SAVED_ON = false; }   // before the deploy, or unreadable: no Saved group, quietly
   return AP_SAVED;
 }
-const apSlug = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "page";
+const apSlug = (t) => window.ddsAddress(t, 40);   // "" for a name with no letters from a to z (builder item 970)
 const apCount = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const apDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 // The dialog. "add" (＋ Add page) names the new page and offers the studio's saved pages;
@@ -1854,7 +1854,7 @@ async function dcChoosePageLayout(opts) {
       const nm = nameIn ? nameIn.value.trim().slice(0, 60) : "";
       const it = pick.item;
       if (pick.kind === "saved") finish({ kind: "saved", name: nm, saved: it });
-      else finish({ kind: pick.kind, name: nm, blocks: it.blocks || [], slug: pick.kind === "ready" && (!typed || nm === (it.title || it.name)) ? it.slug : null });
+      else finish({ kind: pick.kind, name: nm, blocks: it.blocks || [], like: it.slug, slug: pick.kind === "ready" && (!typed || nm === (it.title || it.name)) ? it.slug : null });
     }
     let done = false;
     function finish(v) {
@@ -1881,7 +1881,12 @@ async function dcAddPage() {
   if (!pick) return;
   const title = String(pick.name || "").trim().slice(0, 60);
   if (!title) return;
-  const base = pick.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(pick.slug) ? pick.slug.slice(0, 40) : apSlug(title);
+  let base = pick.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(pick.slug) ? pick.slug.slice(0, 40) : apSlug(title);
+  while (!base) {   // builder item 970: "Մեր մասին" can't make an address, so ask for one; it was "page"
+    const a = await askText("Page address", { value: pick.like, ok: "Add the page", hint: "A page’s link can only use the letters a to z, numbers and dashes, and this name has none. Type a short one, like about-us." });
+    if (a === null) return;
+    base = apSlug(a);
+  }
   const taken = new Set(dcPagesArr().map((p) => p.slug));
   let slug = base, n = 1; while (taken.has(slug) || DC_PAGE_RESERVED.has(slug)) slug = base + "-" + (++n);
   if (pick.kind === "saved") return dcAddSavedPage(pick.saved, title, slug);
@@ -2109,11 +2114,14 @@ async function dcRenamePage(slug) {
   if (addr === null) return;
   await dcSavePageName(slug, title, addr);
 }
-// Gives back the page's address after the save, or null if nothing was saved.
+// Gives back the page's address: the new one, or the one it keeps. Null if it couldn't be saved.
 async function dcSavePageName(slug, title, addr) {
   if (!(await dcSavePendingEdits())) return null;   // this list is built from the saved pages
   const old = dcPageObj(slug); if (!old) return null;
-  const newSlug = String(addr || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || slug;
+  // builder item 970: the address it has stays to the letter; a new one is folded as a post's is, never dropped without a word
+  const made = addr === slug || !String(addr || "").trim() ? slug : apSlug(addr), newSlug = made || slug;
+  const kept = made ? "" : "A page’s address needs letters from a to z, or numbers. This page keeps the one it has.";
+  if (newSlug === slug && title === (old.title || slug)) { if (kept) toast(kept, true); return slug; }
   const renamed = newSlug !== slug;
   if (renamed) {
     const taken = new Set(dcPagesArr().filter((x) => x.slug !== slug).map((x) => x.slug));
@@ -2144,7 +2152,7 @@ async function dcSavePageName(slug, title, addr) {
   try {
     await settingsPut(build, () => { if (renamed && DC_PAGE === slug) DC_PAGE = newSlug; });   // the next write finds this page under its new address
     dcPagesDone();
-    toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site");
+    toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site" + (kept && ". " + kept), !!kept);
     return newSlug;
   } catch (err) { toast(nice(err), true); return null; }
 }
@@ -2692,12 +2700,13 @@ function blockWindowRow(idx, blk, sub, flat) {
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
   // A small state chip so the owner sees at a glance what's scheduled or expired.
   const chip = el("span");
+  const day = (d) => (window.ddsDate ? ddsDate.short(d) : d);   // builder item 873: "Dec 21", as Layers says it, not "2026-12-21"
   const paintChip = (from, until) => {
     let say = "", css = "";
-    if (from && from > today) { say = "Scheduled — starts " + from; css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
-    else if (until && until < today) { say = "Expired — ended " + until; css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
-    else if (until) { say = "Showing until " + until; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
-    else if (from) { say = "Showing since " + from; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    if (from && from > today) { say = "Scheduled — starts " + day(from); css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
+    else if (until && until < today) { say = "Expired — ended " + day(until); css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
+    else if (until) { say = "Showing until " + day(until); css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    else if (from) { say = "Showing since " + day(from); css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
     chip.textContent = say; chip.hidden = !say; chip.style.cssText = say ? "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + css : "";
   };
   const sum = el(flat ? "div" : "summary", flat ? "ins-lbl" : null);
@@ -2920,7 +2929,7 @@ function renderBlocksCard() {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
       if (blk.image_media_id) picRow.appendChild(mediaThumb(blk.image_media_id));
       const pick = el("button", null, blk.image_media_id ? "Change map image" : "Add a map image (optional)"); pick.type = "button"; pick.style.cssText = miniBtn;
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; }); });
       picRow.appendChild(pick); sub.appendChild(picRow);
       // builder item 749: with no picture of its own, the page shows the map we draw of the business's address, or this says why not
       const why = sub.appendChild(el("p", "hint live-row map-why")); why.__paint = () => { why.textContent = mapIsOurs(BLOCKS_WORK[idx]) ? mapWhyLine(dcFrameDoc()) : ""; }; why.__paint();
@@ -2958,7 +2967,7 @@ function renderBlocksCard() {
       [cap, alt, lk, sz].forEach((inp) => inp.addEventListener("change", commit));
       dec.addEventListener("change", commit);
       alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1";
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_id = id || undefined; }); });
       picRow.appendChild(pick); sub.appendChild(picRow); sub.append(sz, cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
       sub.appendChild(el("div", "hint", "Alt text helps screen readers and search — describe what's in the photo. Tick “decorative” only for backgrounds/flourishes that add no information."));
     } else if (def.imageTextSimple) {
@@ -2994,7 +3003,7 @@ function renderBlocksCard() {
         BLOCKS_WORK[idx] = wLook(idx, o);
       };
       [ta, side, bl, bu, ...nums.map((f) => f.input)].forEach((inp) => inp.addEventListener("change", commit));
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_id = id || undefined; }); });
       // item 224: in the inspector the photo's side is an arrangement on the Layout tab; the
       // select stays behind the scenes so a Content edit keeps the side that was picked there
       const inPane = sub.classList && sub.classList.contains("ins-pane");
@@ -3019,7 +3028,7 @@ function renderBlocksCard() {
       const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss; capOn("download", { label: lb });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].file_id = id || undefined; }, { files: true }); });   // list line 304: a file, a PDF too
       picRow.appendChild(pick); sub.appendChild(picRow); sub.appendChild(lb);
       sub.appendChild(el("div", "hint", "Visitors get a clear “Download …” link. The file is served from your own site — nothing external loads."));
     } else if (def.tocSimple) {
@@ -3367,6 +3376,9 @@ function aiField(inputEl, opts) {
   trigger.addEventListener("click", () => { panel.hidden = !panel.hidden; if (!panel.hidden) menu(); else panel.innerHTML = ""; });
   return wrap;
 }
+// A photo, or a file, for a section, picked from its panel: the panel shows it and so does the page, which kept "Add photos to
+// this gallery" until the save had come back (builder item 969). A `put` that gives back false changed nothing.
+function pickInto(put, opts) { openPicker((got) => { if (put(got) !== false) { renderBlocksCard(); dcLiveFromPanel(); } }, opts); }
 // FD-T17 media block editors — pick photos from your library (openPicker → media id).
 function renderMediaBlockBody(def, blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
@@ -3395,7 +3407,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       x.style.cssText = "position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;background:var(--clay,#a3423a);color:var(--fill-ink,#fff);cursor:pointer;font-size:13px;line-height:1";
       // captions[] stays INDEX-ALIGNED with image_ids — a removed photo takes its
       // caption with it (the server re-validates the same alignment).
-      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); });
+      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); dcLiveFromPanel(); });
       chip.appendChild(x); cell.appendChild(chip);
       const mv = el("div", "gal-mv");
       const left = icoBtn("up", "Move photo " + (k + 1) + " earlier", null, 14); left.disabled = k === 0; left.addEventListener("click", () => moveTo(k, k - 1));
@@ -3437,7 +3449,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     });
     sub.appendChild(grid);
     const add = el("button", null, "+ Add photos"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
+    add.addEventListener("click", () => { commitTitle(); pickInto((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (!list.length) return false; const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); }, { many: true }); });   // item 317: several at once
     sub.appendChild(add);
     if (isGallery) {
       // G18 (DM-11): the opt-in, zero-JS tap-to-zoom lightbox — a FIELD, not a
@@ -3474,7 +3486,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         cell.appendChild(el("span", "hint", j ? "After" : "Before"));
         if (pair[key]) cell.appendChild(mediaThumb(pair[key]));
         const pb = el("button", null, pair[key] ? "Change" : "Choose"); pb.type = "button"; pb.style.cssText = miniBtn;
-        pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { if (id) { cur().items[k][key] = id; renderBlocksCard(); } }); });
+        pb.addEventListener("click", () => { commitTitle(); pickInto((id) => !!id && (cur().items[k][key] = id)); });
         cell.appendChild(pb); pics.appendChild(cell);
       });
       row.appendChild(pics);
@@ -3782,7 +3794,7 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px";
     if (m.media_id) photo.appendChild(mediaThumb(m.media_id));
     const pb = el("button", null, m.media_id ? "Change photo" : "Add photo"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().members[k].media_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().members[k].media_id = id || undefined; }); });
     photo.appendChild(pb);
     const fields = el("div"); fields.style.cssText = "flex:1;min-width:180px";
     const nm = el("input"); nm.type = "text"; nm.placeholder = "Name"; nm.value = m.name || ""; nm.style.cssText = inputCss;
@@ -3847,7 +3859,7 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin:6px 0";
     if (t.image_id) photo.appendChild(mediaThumb(t.image_id));
     const pb = el("button", null, t.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().tabs[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().tabs[k].image_id = id || undefined; }); });
     photo.appendChild(pb);
     const bd = el("textarea"); bd.value = t.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "What’s inside this tab…";
     bd.rows = Math.max(3, (t.body || "").split("\n").length + 1);
@@ -3885,9 +3897,9 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
     cap.addEventListener("change", () => { cur().slides[k].caption = cap.value.trim() || undefined; });
     const acts = el("div"); acts.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
     const ch = el("button", null, sl.image_id ? "Change image" : "Choose image"); ch.type = "button"; ch.style.cssText = miniBtn;
-    ch.addEventListener("click", () => { commitTitle(); openPicker((id) => { if (id) { cur().slides[k].image_id = id; renderBlocksCard(); } }); });
+    ch.addEventListener("click", () => { commitTitle(); pickInto((id) => !!id && (cur().slides[k].image_id = id)); });
     const rm = el("button", null, "Remove"); rm.type = "button"; rm.style.cssText = miniBtn;
-    rm.addEventListener("click", () => { commitTitle(); cur().slides.splice(k, 1); renderBlocksCard(); });
+    rm.addEventListener("click", () => { commitTitle(); cur().slides.splice(k, 1); renderBlocksCard(); dcLiveFromPanel(); });
     // item 317: slides reorder with the arrows (44px on a touch screen)
     const mv = (to) => { if (to < 0 || to >= slides.length) return; commitTitle(); const s2 = cur().slides; const [x] = s2.splice(k, 1); s2.splice(to, 0, x); renderBlocksCard(); dcLiveFromPanel(); };
     const up = icoBtn("up", "Move slide " + (k + 1) + " earlier", "rw-b", 14); up.disabled = k === 0; up.addEventListener("click", () => mv(k - 1));
@@ -3897,7 +3909,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
   });
   if (slides.length < 12) {
     const add = el("button", null, "+ Add slides"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, 12 - slides.length); if (list.length) { const b = BLOCKS_WORK[idx]; b.slides = (b.slides || []).concat(list.map((id) => ({ image_id: id }))); renderBlocksCard(); } }, { many: true }); });   // item 317
+    add.addEventListener("click", () => { commitTitle(); pickInto((got) => { const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, 12 - slides.length); if (!list.length) return false; const b = BLOCKS_WORK[idx]; b.slides = (b.slides || []).concat(list.map((id) => ({ image_id: id }))); }, { many: true }); });   // item 317
     sub.appendChild(add);
   }
   sub.appendChild(el("div", "hint", "Up to 12 slides. Visitors swipe on phones or scroll with the keyboard — no plugins, and every image keeps its alt text."));
@@ -3976,7 +3988,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
     const pb = el("button", null, c.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().columns[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().columns[k].image_id = id || undefined; }); });
     photo.appendChild(pb); row.appendChild(photo);
     const bd = el("textarea"); bd.value = c.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "This column’s text…";
     bd.rows = Math.max(3, (c.body || "").split("\n").length + 1);
@@ -4112,7 +4124,7 @@ function renderCardsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
     const pb = el("button", null, c.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().cards[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().cards[k].image_id = id || undefined; }); });
     photo.appendChild(pb); row.appendChild(photo);
     const hd = el("input"), tx = el("input"), lk = el("input");
     hd.placeholder = "Card title"; hd.value = c.heading || "";
@@ -8799,7 +8811,7 @@ function ideStart(doc, el, target) {
   const sample = !String((inp ? inp.value : (S.identity || {})[field]) || "").trim();
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
-  IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
+  IDE = { doc, el, field, spec, orig: el.textContent, html: el.innerHTML, prev, sample }; dcTypingSync();
   ideSleepPill(doc);
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
@@ -8992,7 +9004,7 @@ function ideEnd(save) {
   Object.keys(s.prev).forEach((a) => { if (s.prev[a] == null) el.removeAttribute(a); else el.setAttribute(a, s.prev[a]); });
   el.classList.remove("ipe-on");
   const text = String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, s.spec.max);
-  const keep = () => { el.textContent = s.orig; ideRelease(); };
+  const keep = () => { el.innerHTML = s.html; ideRelease(); };   // as it was drawn: a long name stands in a span that fits it (builder item 968)
   if (!save || text === String(s.orig).replace(/\s+/g, " ").trim()) return keep();
   if (!text && s.field === "business_name") { keep(); toast("Your business needs a name, so it stays as it was.", true); return; }
   if (!text && s.sample) return keep();   // clearing a sample changes nothing

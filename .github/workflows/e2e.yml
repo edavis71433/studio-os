@@ -163,8 +163,16 @@ jobs:
               supabase/functions/presence/lib/health_practice.ts) run=true ;;
               # site-top-619-623.spec.ts measures a header drawn with these rules (builder item 621).
               supabase/functions/presence/lib/search_css.ts) run=true ;;
+              # visitor-words-971.spec.ts presses the tags of a blog drawn with the first of these, which reaches the rest (builder item 971).
+              supabase/functions/presence/lib/post_render.ts) run=true ;;
+              supabase/functions/presence/lib/search_index.ts) run=true ;;
+              supabase/functions/presence/lib/blog.ts) run=true ;;
+              supabase/functions/_shared/letters.ts) run=true ;;
               # sites-fixes-dec-13.spec.ts draws a form, its rules and its words with these (review Dec 13, L06 #2).
               supabase/functions/presence/lib/forms.ts) run=true ;;
+              supabase/functions/presence/lib/head_fit.ts) run=true ;;
+              supabase/functions/presence/lib/site_ring.ts) run=true ;;
+              supabase/functions/presence/lib/template_openings.ts) run=true ;;
               supabase/functions/presence/lib/markdown.ts) run=true ;;
               supabase/functions/presence/lib/cut_at.ts) run=true ;;
               # built-in-address-309.spec.ts draws a site at its free address with the first of these, which reaches the rest (builder item 309).
@@ -178,7 +186,47 @@ jobs:
               supabase/functions/presence/lib/section_changes.ts) run=true ;;
               supabase/functions/presence/lib/section_words.ts) run=true ;;
               supabase/functions/presence/lib/page_access.ts) run=true ;;
+              # looks-and-dates-dec-22.spec.ts draws sections in every design with the first of these, which reaches the rest (builder items 959, 965 to 967).
+              supabase/functions/presence/lib/site_blocks.ts) run=true ;;
+              supabase/functions/presence/lib/brand_kit.ts) run=true ;;
+              supabase/functions/presence/lib/content_window.ts) run=true ;;
+              supabase/functions/presence/lib/google_wall.ts) run=true ;;
+              supabase/functions/presence/lib/holidays.ts) run=true ;;
+              supabase/functions/presence/lib/layout_sample_lines.ts) run=true ;;
+              supabase/functions/presence/lib/linked_sections.ts) run=true ;;
+              supabase/functions/presence/lib/not_words.ts) run=true ;;
+              supabase/functions/presence/lib/outside_tools.ts) run=true ;;
+              supabase/functions/presence/lib/palettes.ts) run=true ;;
               supabase/functions/presence/lib/place_map_core.ts) run=true ;;
+              supabase/functions/presence/lib/reviews.ts) run=true ;;
+              supabase/functions/presence/lib/sample_words_check.ts) run=true ;;
+              supabase/functions/presence/lib/section_links.ts) run=true ;;
+              supabase/functions/presence/lib/special_dates.ts) run=true ;;
+              supabase/functions/presence/lib/uuid.ts) run=true ;;
+              supabase/functions/presence/lib/zoned_time.ts) run=true ;;
+              # headline-968.spec.ts draws whole sites with the renderer (tests/e2e/helpers/site.ts), which reaches the designs and the rest (builder item 968).
+              supabase/functions/presence/templates/*/1.0.0/*) run=true ;;
+              supabase/functions/_shared/public_base.ts) run=true ;;
+              supabase/functions/presence/lib/render.ts) run=true ;;
+              supabase/functions/presence/lib/lazy.ts) run=true ;;
+              supabase/functions/presence/lib/template_kit.ts) run=true ;;
+              supabase/functions/presence/lib/head_widths.ts) run=true ;;
+              supabase/functions/presence/lib/hero_cards.ts) run=true ;;
+              supabase/functions/presence/lib/footer_words.ts) run=true ;;
+              supabase/functions/presence/lib/redirect_import.ts) run=true ;;
+              supabase/functions/presence/lib/forwards.ts) run=true ;;
+              supabase/functions/presence/lib/share_card.ts) run=true ;;
+              supabase/functions/presence/lib/second_location.ts) run=true ;;
+              supabase/functions/presence/lib/place_render.ts) run=true ;;
+              supabase/functions/presence/lib/legal_pages.ts) run=true ;;
+              supabase/functions/presence/lib/seo_emit.ts) run=true ;;
+              supabase/functions/presence/lib/site_limits.ts) run=true ;;
+              supabase/functions/presence/lib/site_icon.ts) run=true ;;
+              supabase/functions/presence/lib/devmode.ts) run=true ;;
+              supabase/functions/presence/lib/custom_css.ts) run=true ;;
+              supabase/functions/presence/lib/search_tools.ts) run=true ;;
+              supabase/functions/presence/lib/health_score.ts) run=true ;;
+              supabase/functions/presence/lib/ai_crawlers.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;

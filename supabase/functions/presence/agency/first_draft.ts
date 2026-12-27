@@ -110,7 +110,7 @@ export function draftEdits(payload: Record<string, unknown> | null | undefined, 
   const out: Record<string, unknown> = structuredClone(payload);
   let changed = false;
   const ident = out.identity && typeof out.identity === 'object' ? out.identity as Record<string, unknown> : null;
-  // their words fit the line under the name (140) only when short; longer ones sit whole in the opening's second line,
+  // their words are the line under the name only when short; longer ones sit whole in the opening's second line,
   // put there at Create, and the writer's line under the name stays
   const own = ownWordsPlace(ask.different);
   if (own.tagline && ident && 'tagline' in ident && ident.tagline !== own.tagline) { ident.tagline = own.tagline; changed = true; }

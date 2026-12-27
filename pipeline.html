@@ -661,7 +661,7 @@ html.dds-embed #detailWrap{padding-top:0}
   </div>
 </dialog>
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script>
 <script src="/deal-path.js"></script>
 <script src="/agreement-kit.js"></script>
 <script src="/customer-add.js"></script>
@@ -1559,7 +1559,7 @@ function visibleDeals(){
   if(!CONTACT_TEXT&&!CONTACT_LOADING)ensureContactNames().then(()=>{if(Q.trim())renderCurrent();});
   return base.filter(d=>{
     const ct=(CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||'';
-    return ((s&&s.ids.has(String(d.id)))||(String(d.title||'').toLowerCase()+' '+ct).includes(q))&&(!fl||fl(d));
+    return ((s&&s.ids.has(String(d.id)))||ddsFinds((d.title||'')+' '+ct,q))&&(!fl||fl(d));
   });
 }
 // ── the .lmeta line: visible count · value (money0 — the same cents formatter
@@ -1798,7 +1798,7 @@ function paintFchips(){
   host.hidden=VIEW==='board'||!k||inClient()||!DEALS.length;   // builder item 83: your own second business keeps the chips
   if(host.hidden){host.innerHTML='';return;}
   // each chip says how many of the deals in view it would keep on its own (the search applied)
-  const q=Q.trim().toLowerCase(),base=q?DEALS.filter(d=>(String(d.title||'').toLowerCase()+' '+((CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||'')).includes(q)):DEALS;
+  const q=Q.trim().toLowerCase(),base=q?DEALS.filter(d=>ddsFinds((d.title||'')+' '+((CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||''),q)):DEALS;
   const count=(f)=>base.filter(d=>fMatch(f,d)).length;
   k.filterChips(host,{value:FFILT,offer:['quiet','closing','owes','added','via'],vias:FOUND_VIA,counts:{closing:count({closing:true}),owes:count({owes:true}),added:count({added:true})},onChange:(next,key)=>setFilters(next,key)});
 }

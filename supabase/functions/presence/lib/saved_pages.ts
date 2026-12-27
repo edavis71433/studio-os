@@ -16,6 +16,7 @@ import type { LayoutMedia, LayoutLibraryItem, CopiedRecord } from './site_layout
 import { PAGE_SLUG_RE, RESERVED_PAGE_SLUGS, collectBlockIds, regenerateBlockIds } from './page_ops.ts';
 import { purposeOf } from './page_layouts.ts';
 import { PAGES_MAX, fullSentence } from './site_limits.ts';   // builder item 527
+import { addressOf } from '../../_shared/letters.ts';
 import type { PagePurpose } from './page_layouts.ts';
 
 export const MAX_SAVED_PAGES = 100;   // per studio, like its templates and starter kits
@@ -115,11 +116,12 @@ export function savedPageRow(r: Record<string, unknown>) {
 }
 
 /** The new page's address: the one asked for when it is free, else one made from its
- *  name, bumped past the site's own pages and the template's built-in ones. Pure. */
+ *  name, bumped past the site's own pages and the template's built-in ones. '' when its
+ *  name has no letters an address can use (builder item 970; it was "page"). Pure. */
 export function newPageSlug(asked: unknown, title: string, taken: Set<string>): string {
   const want = String(asked ?? '').trim().toLowerCase();
-  const fromTitle = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SLUG_MAX) || 'page';
-  const base = (PAGE_SLUG_RE.test(want) && want.length <= SLUG_MAX ? want : fromTitle).slice(0, SLUG_MAX - 3);
+  const base = addressOf(PAGE_SLUG_RE.test(want) && want.length <= SLUG_MAX ? want : title, SLUG_MAX - 3);
+  if (!base) return '';
   let slug = base, n = 1;
   while (taken.has(slug) || RESERVED_PAGE_SLUGS.has(slug)) slug = `${base}-${++n}`;
   return slug;
@@ -127,7 +129,7 @@ export function newPageSlug(asked: unknown, title: string, taken: Set<string>): 
 
 export type LandResult =
   | { pages: unknown[]; nav: unknown[] | null; page: { slug: string; title: string; blocks: unknown[] } }
-  | { error: 'page_limit'; message: string };
+  | { error: 'page_limit' | 'address_needed'; message: string };
 
 /** The site's pages with the saved page added at the end, its stable ids made new so it
  *  never shares a form's or a section's id with the site, its photos and saved sections
@@ -139,6 +141,7 @@ export function landSavedPage(settings: { blocks?: unknown; pages?: unknown; nav
   if (pages.length >= MAX_PAGES) return { error: 'page_limit', message: fullSentence(MAX_PAGES, 'pages of its own') };
   const title = cleanSavedName(opts.title).slice(0, 60) || payload.title.slice(0, 60);
   const slug = newPageSlug(opts.slug, title, new Set(pages.map((p) => String(p.slug || ''))));
+  if (!slug) return { error: 'address_needed', message: 'This page’s name has no letters from a to z, so its address can’t be made from it. Type a short address for it, like about-us. Nothing was added.' };
   const taken = collectBlockIds(settings.blocks, ...pages.map((p) => p.blocks));
   // builder item 512: a form lands without the old business's alert addresses and thank-you link
   const blocks = regenerateBlockIds(swapName(swapIds(formsForCopy(payload.blocks), opts.map), payload.from_name, opts.toName), taken);

@@ -407,13 +407,13 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <section id="our-price-list" data-dds-sid="download" data-dds-key="block_download" data-dds-src="13" class="block wrap block-download">
 <h2 data-dds-field="title">Our price list</h2>
 <p class="dl-row">
-<a class="dl" href="/files/price-list.pdf" download rel="noopener" aria-label="Download Download the price list (PDF)">
+<a class="dl" href="/files/price-list.pdf" download rel="noopener" aria-label="Download the price list (PDF)">
 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
 <polyline points="7 10 12 15 17 10"/>
 <line x1="12" y1="15" x2="12" y2="3"/>
 </svg>
-<span>Download Download the price list (PDF)</span>
+<span>Download the price list (PDF)</span>
 </a>
 </p>
 </section>
@@ -556,6 +556,7 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 .presence-form .ff-help{display:block;font-size:.85rem;color:var(--soft,#666);margin-top:4px}
 .presence-form fieldset.ff-group{border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin-bottom:14px}
 .presence-form .ff-group legend{font-weight:600;font-size:.94rem;padding:0 6px}
+.presence-form :is(.ff-opt,.ff-consent label){font-size:.94rem;letter-spacing:normal;text-transform:none;overflow-wrap:anywhere}
 .presence-form .ff-opt{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:6px}
 .presence-form .ff-opt input{width:auto;margin:0}
 .presence-form .ff-rating .ff-opt{display:inline-flex;margin-right:2px;position:relative;cursor:pointer;min-height:44px;align-items:center}
@@ -743,7 +744,9 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <p>
 <a href="tel:8185550152">(818) 555-0152</a>
 <br>
-<a href="mailto:coach@emberboxing.example">coach@emberboxing.example</a>
+<a href="mailto:coach@emberboxing.example">
+<span>coach@<wbr>emberboxing.<wbr>example</span>
+</a>
 </p>
 <address class="place2">
 <strong>Glendale</strong>

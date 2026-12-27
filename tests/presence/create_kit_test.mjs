@@ -34,6 +34,7 @@ const create = read('create.js');
 const a = create.indexOf('/* create-pure:start'), b = create.indexOf('/* create-pure:end */');
 ok('create.js has its pure block', a > 0 && b > a);
 const K = new Function(create.slice(a, b) + '\nreturn { crDue, crCallBody, crCandidates, crMatch, crSuggest, crNewDealTitle, crPickDeal, crMerge, crGoLabel };')();
+globalThis.window = globalThis; await import('../../letters.js');   // ddsFinds, which every search box asks (sales item 413)
 
 // ── dates from the chips, in the studio's own calendar ──
 const MON = new Date(2026, 10, 9, 15, 30).getTime();    // Monday 9 Nov 2026, mid-afternoon local

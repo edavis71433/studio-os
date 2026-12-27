@@ -73,4 +73,11 @@ import-sheet        3782  import-sheet.js
 # The reading of a typed amount or date (builder item 996): the pages with such a box name it, and the shell loads it
 # before + Create. Its own part, so the pages that never ask don't carry it with every visit's first files.
 typed-amounts       1280  amount.js
+# letters, Dec 26 2026: finding a name with or without its accents, and the address made of a name (sales 413, builder 970,
+# 973). The pages with a search box and the editor name it, and the shell loads it before + Create and when a search of its
+# own opens. csv-reader: a list saved as CSV by any program (sales 420), fetched when someone picks one to bring in.
+letters              531  letters.js
+csv-reader          1240  csv-reader.js
+# back-steps, Dec 22 2026: Back in Preview and in the portal's full-screen draft (builder 920). The editor and the portal name it.
+back-steps           400  back-steps.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js

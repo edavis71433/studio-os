@@ -230,7 +230,7 @@ test.describe('The Invoices page (item 85)', () => {
     await page.locator('.chip', { hasText: 'Overdue' }).click();
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#csvBtn').click()]);
     const text = await (await dl.createReadStream())!.toArray().then((b) => Buffer.concat(b).toString('utf8'));
-    expect(text.split('\n')[0]).toBe('Number,Customer,Person,What for,Amount,Paid so far,Issued,Due,Status');   // sales item 157
+    expect(text.split('\n')[0]).toBe('\ufeffNumber,Customer,Person,What for,Amount,Paid so far,Issued,Due,Status');   // sales item 157
     expect(text.split('\n')[1]).toContain('#0062,Harbor Yoga,Sam Ortiz,Booking page add-on,850.00,200.00,');   // sales item 157: the whole invoice, and what was paid toward it
     expect(text.split('\n')[2]).toContain('Part payment toward #0062,200.00');
     expect(text.trim().split('\n')).toHaveLength(3);

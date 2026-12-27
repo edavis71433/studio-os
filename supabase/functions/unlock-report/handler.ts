@@ -18,10 +18,11 @@ import { publicReport } from '../_shared/tools/report_view.ts';
 import { reportReadyEmail, sendEmail } from '../_shared/tools/email.ts';
 import { maySend, unsubscribeUrl, unsubscribePageUrl } from '../_shared/email_infra.ts';
 import { reportPdf } from '../_shared/tools/pdf.ts';
+import { plainLetters } from '../_shared/letters.ts';
 
 /** "Cedar-Core-Site-Review.pdf" */
 export const pdfName = (business: string | null, toolName: string) =>
-  `${(business || 'Your').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'Your'}-${toolName.replace(/\s+/g, '-')}.pdf`;
+  `${plainLetters(business || 'Your').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'Your'}-${toolName.replace(/\s+/g, '-')}.pdf`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);

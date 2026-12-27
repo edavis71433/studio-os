@@ -69,8 +69,9 @@ ul.items{list-style:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius,10px) + 4px);padding:22px}
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius,10px) + 4px);padding:22px}
-.svc .nm{font-weight:600;font-size:1.05rem}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.card) .nm{font-weight:600;font-size:1.05rem}
+:is(.svc,.card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+.card .pr{color:var(--accent-dark);font-weight:700}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 blockquote.t{font-size:1.05rem}
 blockquote.t footer{margin-top:10px;color:var(--soft);font-size:.9rem;font-style:normal}
@@ -107,7 +108,7 @@ footer.site h2{font-size:1.05rem;color:#fff;margin-bottom:10px}
 footer.site table.hours td,footer.site table.hours th{color:#cfc4b2}
 footer.site .holiday{color:inherit}
 .credit{margin-top:30px;padding-top:16px;border-top:1px solid rgba(255,255,255,.15);font-size:.85rem;color:#a99e8c;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-@media(max-width:560px){.item{flex-wrap:wrap}.dots{display:none}.item .pr{width:100%}}
+@media(max-width:560px){.item{flex-wrap:wrap}.dots{display:none}.item .pr{width:100%;white-space:normal}}
 ${BLOCK_CSS}
 ${SEARCH_CSS}${SEARCH_ROW_CSS}`;
 
