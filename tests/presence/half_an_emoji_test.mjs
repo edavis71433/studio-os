@@ -47,5 +47,15 @@ await svc('presence_media?select=id');
 ok('a read is sent as before', last().body === undefined && sent[sent.length - 1].url === 'https://db.test/rest/v1/presence_media?select=id');
 ok('the door for one site is one of these two', typeof siteDb === 'function');
 
+// The free tools write by a door of their own, and so do three of this server's files (a client's visibility check among
+// them). What they keep is cut from other people's websites and from the answers of AI services, both full of emoji.
+const tools = await import('../../supabase/functions/_shared/tools/db.ts');
+const report = { tool: 'site_review', input: { url: 'https://example.com' }, raw_results: { title: cut }, findings: { items: [cut, 'as it was'] }, scores: {} };
+await tools.insert('tool_reports', report);
+got = read(last().body);
+ok('the free tools: a report leaves the half out too', got !== 'refused' && got.raw_results.title === 'Lovely work ' && got.findings.items.join() === 'Lovely work ,as it was' && got.tool === 'site_review', last().body);
+await tools.patch('tool_reports?id=eq.1', { findings: { items: [cut] } });
+ok('…and a change to one', read(last().body) !== 'refused', last().body);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

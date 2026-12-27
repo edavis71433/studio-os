@@ -8,6 +8,7 @@
 // siteDb() picks between them for site content. See below.
 import { seesSite, type SiteRole } from './site_roles.ts';
 import { authChanged } from '../../_shared/auth.ts';
+import { withoutHalves } from '../../_shared/half_emoji.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -105,15 +106,6 @@ function forgetTickReads(table: string) {
   for (const k of TICK_READS.keys()) if (k.split('?')[0] === table) TICK_READS.delete(k);
 }
 const copyOf = (r: { ok: boolean; status: number; json: any; text: string }) => ({ ...r, json: r.json === null || r.json === undefined ? r.json : structuredClone(r.json) });
-
-// ── Half an emoji is never written (Dec 26 2026) ──────────────────────────────
-// Words are cut to a length in about a thousand places, and a cut can land inside an emoji, which is two halves to
-// JavaScript. The database refuses the half that is left, and the whole write with it: a photo from another website, an
-// email, a publish. JSON.stringify writes a whole emoji as itself and a half as an escape (\ud83d), so a half is easy to
-// find: a typed backslash (written as two) and a pair written as two escapes are stepped over. half_an_emoji_test.mjs.
-const HALVES = /\\(?:\\|ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}|ud[89a-f][0-9a-f]{2})/g;
-const withoutHalves = (init: RequestInit): RequestInit => typeof init.body === 'string' && init.body.includes('\\ud')
-  ? { ...init, body: init.body.replace(HALVES, (m) => (m.length === 6 ? '' : m)) } : init;
 
 export async function svc(path: string, init: RequestInit = {}) {
   const method = (init.method || 'GET').toUpperCase();

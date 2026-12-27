@@ -5,6 +5,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 // Behavior is byte-identical; route logic, gates, and tables stay here.
 import { corsFor, cors, CORS_ORIGINS } from '../_shared/cors.ts';
 import { json } from '../_shared/http.ts';
+import { withoutHalves } from '../_shared/half_emoji.ts';
 import {
   verifyStaff, staffRevocation, atLeast, jwtIatMs,
   resolvePrincipal, ROLE_RANK, type Principal,
@@ -526,7 +527,7 @@ serveWithRequestCors(async (req) => {
         };
         const init: RequestInit = { method, headers };
         if (payload !== null && method !== 'GET' && method !== 'DELETE') init.body = JSON.stringify(payload);
-        const res = await fetch(`${SB_URL}/rest/v1/${path}`, init);
+        const res = await fetch(`${SB_URL}/rest/v1/${path}`, withoutHalves(init));
         const text = await res.text();
         let data: unknown = null;
         try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -574,7 +575,7 @@ serveWithRequestCors(async (req) => {
           const st = await fetch(`${SB_URL}/rest/v1/presence_sites?client_id=eq.${clientId}&select=id&order=created_at.asc&limit=1`, { headers: H2 });
           const studioSiteId = ((await st.json().catch(() => []))[0] || {}).id;
           if (studioSiteId) {
-            await fetch(`${SB_URL}/rest/v1/presence_form_submissions`, {
+            await fetch(`${SB_URL}/rest/v1/presence_form_submissions`, withoutHalves({
               method: 'POST', headers: { ...H2, Prefer: 'return=minimal' },
               body: JSON.stringify({
                 site_id: studioSiteId, form_kind: 'contact',
@@ -582,7 +583,7 @@ serveWithRequestCors(async (req) => {
                 message: [lsubject, lmessage].filter(Boolean).join(' — ').slice(0, 4000),
                 source_page: String(body.source_page || 'davisdigitalstudio.com/contact'),
               }),
-            });
+            }));
           }
         }
       } catch (_) { /* the legacy row + owner email above already captured the lead */ }

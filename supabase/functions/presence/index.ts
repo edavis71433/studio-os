@@ -26,6 +26,7 @@ import { noteCall } from './lib/usage_meters.ts';   // builder item 551
 import { corsFor, visitorCors } from '../_shared/cors.ts';
 import { VISITOR_ROUTE } from './lib/visitor_route.ts';
 import { json } from '../_shared/http.ts';
+import { withoutHalves } from '../_shared/half_emoji.ts';
 import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
 import { noStoreIfSignedIn } from './lib/no_store.ts';
@@ -161,10 +162,10 @@ async function crashAnswer(req: Request, e: unknown, cors: Record<string, string
     const SB = Deno.env.get('SUPABASE_URL') || '';
     const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     if (SB && KEY) {
-      await fetch(`${SB}/rest/v1/ops_errors`, {
+      await fetch(`${SB}/rest/v1/ops_errors`, withoutHalves({
         method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
-      });
+      }));
     }
   } catch { /* the ledger write is itself best-effort */ }
   console.error(`[presence] unhandled: ${msg}`);

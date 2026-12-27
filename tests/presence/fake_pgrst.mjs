@@ -33,6 +33,7 @@
 //   checks    a write of a value outside a column's list, check (kind in ('a', 'b')), is refused
 //   notNull   a write that leaves a NOT NULL column empty is refused: with notNull: true, and for every suite in the
 //             nightly strict run (FAKE_PGRST_NOT_NULL=all)
+// and to what no database takes: half an emoji in the words of a write (halfEmojiIn, below).
 // strict_excused.json has the values the app still writes that the real lists don't have: the suite that drives one is
 // let write it, and only it, until it is put right (checks: true, or FAKE_PGRST_CHECKS=all for every suite, lets none).
 // strict_run.mjs holds a suite whose stand-in is its own to the same, in the nightly strict run.
@@ -49,6 +50,10 @@
 // trigger in migration 0229 does. Home, Sites, the bell and the coach take that date, set against the last publish, for
 // changes that wait, so a suite that asks them needs it. A line that brings no created_at is dated by the suite's clock.
 import { readMigrations } from './schema_from_migrations.mjs';
+/** Is there half an emoji anywhere in these words, or in this row? An emoji is two halves to JavaScript, and words cut to a
+ *  length can end between them. Postgres refuses the half, and the whole write with it (tried on one of our own, Dec 26 2026). */
+export const halfEmojiIn = (v) => typeof v === 'string' ? !v.isWellFormed() : !!v && typeof v === 'object' && Object.entries(v).some(([k, x]) => halfEmojiIn(k) || halfEmojiIn(x));
+export const HALF_REFUSED = { code: '22P02', details: 'Unicode low surrogate must follow a high surrogate.', hint: null, message: 'invalid input syntax for type json' };
 // The migrations are read once. A sweep reads them once for all its suites and names the file (scripts/ci-pure-tests.sh).
 let READ = null;
 const migrations = () => {
@@ -252,6 +257,7 @@ export function installFakePostgrest(opts = {}) {
     if (unparsable) return reply({ code: 'PGRST100', message: `"failed to parse filter (${unparsable[1]})"` }, 400);
     const made = unknownColumn(table, params, body, method);
     if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); return refuse(loud(made), method, u, made.code === 'PGRST205' ? 404 : 400); }
+    if (method !== 'GET' && method !== 'HEAD' && halfEmojiIn(body)) return refuse(loud(HALF_REFUSED), method, u);
     const asked = (list) => { const cols = columnsOf(u.searchParams.get('select')); return list.map((r) => withOnly(cols, r)); };
     if (token !== SERVICE) {
       if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? asked((db.tables.presence_sites || []).filter((s) => s.id === ownSite[token])) : []);
