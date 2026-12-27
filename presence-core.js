@@ -10212,8 +10212,9 @@ function redirectsImport(onDone) {
   file.addEventListener("change", async () => {
     const f = file.files && file.files[0]; if (!f) return;
     if (f.size > 512 * 1024) { toast("That file is too big. A list of up to 1,000 lines fits.", true); file.value = ""; return; }
-    const got = await window.ddsFileText(f).catch(() => null); file.value = "";   // sales item 420: Excel's older letters and its "Unicode Text" too
-    if (!got) return toast("That file isn’t a list of addresses, so save it as CSV and choose it again.", true);
+    let got; try { got = await (await ddsScript("/csv-reader.js", "ddsCsv")).text(f); } catch (_) { got = 0; }   // sales item 420: Excel's older letters and its "Unicode Text" too
+    file.value = "";
+    if (!got) return toast(got === 0 ? "That file couldn’t be read just now. Check your connection and choose it again." : "That file isn’t a list of addresses, so save it as CSV and choose it again.", true);
     ta.value = got.text; reset(); ta.focus();
   });
   read.addEventListener("click", async () => {

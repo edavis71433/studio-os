@@ -482,7 +482,7 @@ test.describe('item 795: the reader is its own file, fetched when it is needed',
   const FILE = '**/excel-reader.js*';
   const small = () => workbook([['Name'], ['Ana Ruiz']]);
 
-  test('nothing is fetched for a CSV; the first Excel file fetches the reader once', async ({ page }) => {
+  test('a CSV doesn’t fetch it; the first Excel file does, once', async ({ page }) => {
     const asked: string[] = [];
     page.on('request', (r) => { if (r.url().includes('excel-reader')) asked.push(new URL(r.url()).search); });
     await contacts(page);

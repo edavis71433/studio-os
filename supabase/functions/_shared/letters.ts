@@ -2,7 +2,7 @@
 // "Nguyễn" as "Nguyen", "Łukasz" as "Lukasz": what a file's name, a PDF and an address fall back to.
 // Most accents come off by taking the letter apart (NFKD); these are the letters that don't come apart.
 // Another alphabet is left as it is: no spelling is ever made up for it. The pages have a copy in
-// shell-kit.js (ddsPlain, ddsAddress); tests/presence/letters_970_test.mjs holds the two together. Pure.
+// letters.js (ddsPlain, ddsAddress); tests/presence/letters_970_test.mjs holds the two together. Pure.
 const PAIRS = 'đdðdłløoħhŧtŋnıiəeɛeɔoɓbɗdɖdƙkƴyƶzɣgɩiʋvɠgɲnɨiʉu';
 export const PLAIN_LETTER: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', þ: 'th' };
 for (let i = 0; i < PAIRS.length; i += 2) PLAIN_LETTER[PAIRS[i]] = PAIRS[i + 1];

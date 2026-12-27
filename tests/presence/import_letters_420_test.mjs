@@ -3,15 +3,15 @@
 // Outlook, and Excel's plain "CSV (Comma delimited)", save the older Windows letters, and the import read
 // every CSV as UTF-8: "José Núñez" at "Peña Café" came in as "Jos� N��ez" at "Pe�a Caf�", and took the place
 // of the right name of someone already there. A list split by semicolons or tabs came in as one column, guessed
-// to be the email. Here: the reader (shell-kit.js ddsFileText), the rows (shell.js fileRows and parseCsv, lifted
-// from the page), what the sheet says about them, and the server's rule for a value that lost its letters
+// to be the email. Here: the reader (csv-reader.js), picked for the file as the page does (shell.js fileRows,
+// lifted from it), what the sheet says about the rows, and the server's rule for a value that lost its letters
 // (lib/contact_merge.ts), with a real import on the pretend database. tests/e2e/import-letters-420.spec.ts
 // does the same by hand in Contacts, Customers, Pipeline and the list of old addresses. Every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { liftFrom } from './page_fns.mjs';
 
 globalThis.window = globalThis;
-await import('../../shell-kit.js');
+await import('../../csv-reader.js');
 const db = installFakePostgrest({ unique: { presence_contacts: [{ cols: ['site_id', 'email'], where: (r) => r.deleted_at == null && String(r.email || '') !== '', key: (r) => r.site_id + '|' + String(r.email || '').toLowerCase() }] } });
 const M = await import('../../supabase/functions/presence/routes/contacts_more.ts');
 const L = await import('../../supabase/functions/presence/lib/contact_merge.ts');
@@ -29,7 +29,8 @@ const older = (table) => { const at = new Map(); for (let b = 255; b >= 0; b--) 
 const windows = older('windows-1252'), mac = older('macintosh');
 const file = (bytes, name = 'list.csv') => new File([bytes], name, { type: 'text/csv' });
 
-const { fileRows, parseCsv } = liftFrom('shell.js', ['fileRows', 'parseCsv'], { scope: { loadExcel: () => Promise.resolve({ read: () => ({ why: 'an Excel file' }) }) } });
+const asked = [];   // which reader each file was read with
+const { fileRows } = liftFrom('shell.js', ['fileRows'], { scope: { addScript: (src, name) => { asked.push(src.replace(/\?.*/, '')); return Promise.resolve(name === 'ddsExcel' ? { read: () => ({ why: 'an Excel file' }) } : globalThis[name]); } } });
 const rowsOf = async (bytes, name) => (await fileRows(file(bytes, name))).rows;
 
 const PEOPLE = [['Name', 'Email', 'Phone', 'Company'], ['José Núñez', 'jose@example.com', '818 555 0142', 'Peña Café'], ['Zoë O’Brien', 'zoe@example.com', '818 555 0143', 'Café “Ñandú”']];
@@ -62,7 +63,7 @@ eq('amounts with a decimal comma stay in their own column', await rowsOf(windows
 eq('a comma in one heading doesn’t split a list of tabs', await rowsOf(utf8('Name\tCity, State\tEmail\nAna\tGlendale, CA\tana@example.com\nBo\tBurbank, CA\tbo@example.com\n')), [['Name', 'City, State', 'Email'], ['Ana', 'Glendale, CA', 'ana@example.com'], ['Bo', 'Burbank, CA', 'bo@example.com']]);
 eq('a list of one column is never split at a comma inside a name', await rowsOf(utf8('Name\nNúñez, José\nRuiz, Ana\n')), [['Name'], ['Núñez, José'], ['Ruiz, Ana']]);
 eq('rows shorter than the headings are still that list’s', await rowsOf(utf8('Name,Email,Phone\nAna,ana@example.com\nBo\n')), [['Name', 'Email', 'Phone'], ['Ana', 'ana@example.com'], ['Bo']]);
-eq('the shared reader by itself: a mark, "" inside quotes, a line break in a cell', parseCsv('\ufeffName,Note\r\n"Ana ""Ani"" Ruiz","line one\nline two"\r\nBo,\r'), [['Name', 'Note'], ['Ana "Ani" Ruiz', 'line one\nline two'], ['Bo', '']]);
+eq('the shared reader by itself: a mark, "" inside quotes, a line break in a cell', ddsCsv.rows('\ufeffName,Note\r\n"Ana ""Ani"" Ruiz","line one\nline two"\r\nBo,\r'), [['Name', 'Note'], ['Ana "Ani" Ruiz', 'line one\nline two'], ['Bo', '']]);
 
 // ═══ a file that can't be read, or only half ═══
 eq('an empty file has no rows', await rowsOf(new Uint8Array()), []);
@@ -76,22 +77,31 @@ eq('an empty file has no rows', await rowsOf(new Uint8Array()), []);
 eq('a file that already holds “�” is read as it is', (await rowsOf(utf8('Name,Email\nJos\ufffd,jose@example.com\n')))[1], ['Jos\ufffd', 'jose@example.com']);
 eq('“O’Brien™ Bakery” alone doesn’t make a Windows list a Mac’s', (await rowsOf(windows('Company,Email\r\nO’Brien™ Bakery,ob@example.com\r\nAleš Novák,ales@example.com\r\n'))).map((r) => r[0]), ['Company', 'O’Brien™ Bakery', 'Aleš Novák']);
 
+// ═══ each file goes to its own reader, and one that doesn't load says so ═══
+{ const zip = join(new Uint8Array([0x50, 0x4b, 3, 4]), utf8('…')), old = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 2]), plain = utf8('Name\nAna\n');
+  const FILES = [[plain, 'list.csv', 'csv'], [plain, 'list.txt', 'csv'], [plain, 'list', 'csv'], [plain, 'list.xlsx', 'excel'], [plain, 'list.numbers', 'excel'], [zip, 'list.csv', 'excel'], [old, 'list.csv', 'excel']];
+  asked.length = 0; for (const [bytes, name] of FILES) await fileRows(file(bytes, name));
+  eq('which reader each file is read with', asked.map((src) => src.replace(/^\/|-reader\.js$/g, '')), FILES.map(([, , want]) => want));
+  const { fileRows: lost } = liftFrom('shell.js', ['fileRows'], { scope: { addScript: () => Promise.reject(new Error('offline')) } });
+  eq('a reader that doesn’t load says so, each in its own words', [(await lost(file(plain))).why, (await lost(file(plain, 'list.xlsx'))).why],
+    ['The CSV reader didn’t load, so check your connection and choose the file again.', 'The Excel reader didn’t load, so check your connection and choose the file again, or save it as CSV.']); }
+
 // ═══ what the sheet says beside the list ═══
-{ let look = () => ({ say: '', guess: [] });
-  try { look = liftFrom('shell.js', ['csvLook'], {}).csvLook; } catch (e) { ok('the sheet looks at the list before it is matched', false, e.message); }
-  const one = look([['Name|Email|Phone'], ['José Núñez|jose@example.com|818 555 0142']], ['email'], false);
+{ // each list saved as a file and read back, as the sheet does before the columns are matched: in UTF-8, or as Windows saves it
+  const look = async (rows, guess, old) => { const got = await fileRows(file((old ? windows : utf8)(list(rows)))); return { ...got.look(guess), rows: got.rows }; };
+  const one = await look([['Name|Email|Phone'], ['José Núñez|jose@example.com|818 555 0142']], ['email'], false);
   ok('one column: it says so, and guesses nothing', /^Only one column was found/.test(one.say) && one.guess[0] === null, JSON.stringify(one));
-  const mails = look([['Email'], ['jose@example.com'], ['ana@example.com']], ['email'], false);
+  const mails = await look([['Email'], ['jose@example.com'], ['ana@example.com']], ['email'], false);
   ok('…a list of emails and nothing else keeps its guess, and is told the same', /^Only one column was found/.test(mails.say) && mails.guess[0] === 'email', JSON.stringify(mails));
-  const names = look([['Name'], ['José Núñez']], ['name'], false);
+  const names = await look([['Name'], ['José Núñez']], ['name'], false);
   ok('…and so does a list of names', /^Only one column was found/.test(names.say) && names.guess[0] === 'name', JSON.stringify(names));
-  const old = look([['Name', 'Email'], ['Ana Ruiz', 'ana@example.com'], ['José Núñez', 'jose@example.com']], ['name', 'email'], true);
+  const old = await look([['Name', 'Email'], ['Ana Ruiz', 'ana@example.com'], ['José Núñez', 'jose@example.com']], ['name', 'email'], true);
   ok('older letters: it asks to check one name that has some', /^This file was saved in an older way\. Check that this reads right: “José Núñez”/.test(old.say) && old.guess.join() === 'name,email', JSON.stringify(old));
-  ok('…and says nothing about a list without any', look([['Name'], ['Ana']].map((r) => [...r, 'x']), ['name', null], true).say === '');
-  const lost = look([['Name', 'Email', 'Notes'], ['Ana', 'ana@example.com', 'really??'], ['Nguy?n Th? H?nh', 'hanh@example.com', '']], ['name', 'email', 'notes'], false);
+  ok('…and says nothing about a list without any', (await look([['Name'], ['Ana']].map((r) => [...r, 'x']), ['name', null], true)).say === '');
+  const lost = await look([['Name', 'Email', 'Notes'], ['Ana', 'ana@example.com', 'really??'], ['Nguy?n Th? H?nh', 'hanh@example.com', '']], ['name', 'email', 'notes'], false);
   ok('letters Excel had already turned into “?” are said, with the name they are in', /already lost/.test(lost.say) && /“Nguy\?n Th\? H\?nh”/.test(lost.say), JSON.stringify(lost));
-  ok('…a question in a note is only a question', look([['Name', 'Notes'], ['Ana', 'what?? why?no']], ['name', 'notes'], false).say === '');
-  ok('…and a “�” anywhere is', /already lost.*“Caf�”/.test(look([['Name', 'Notes'], ['Ana', 'Caf\ufffd']], ['name', 'notes'], false).say)); }
+  ok('…a question in a note is only a question', (await look([['Name', 'Notes'], ['Ana', 'what?? why?no']], ['name', 'notes'], false)).say === '');
+  ok('…and a “�” anywhere is', /already lost.*“Caf�”/.test((await look([['Name', 'Notes'], ['Ana', 'Caf\ufffd']], ['name', 'notes'], false)).say)); }
 
 // ═══ the server: a right name never gives way to one that lost its letters ═══
 const was = { name: 'José Núñez', company: 'Peña Café', job_title: 'Dueño', phone: '818 555 0142', address: { street: '12 Cañon Dr', city: 'Glendale' }, tags: ['café', 'niños'], notes: 'Llamó en mayo', custom: { barrio: 'Peña' } };
@@ -117,7 +127,7 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
   };
   const names = () => db.tables.presence_contacts.map((c) => [c.name, c.company, c.phone]);
   const first = await send(windows(list(PEOPLE)));
-  eq('a list from Outlook updates two people, their names whole', [first, names()], [{ added: 0, updated: 2, existed: 0, failed: 0 }, [['José Núñez', 'Peña Café', '818 555 0142'], ['Zoë O’Brien', 'Café “Ñandú”', '818 555 0143']]]);
+  eq('a list from Outlook updates two people, their names whole', [first, names()], [{ added: 0, updated: 2, existed: 0, failed: 0, notes_cut: 0 }, [['José Núñez', 'Peña Café', '818 555 0142'], ['Zoë O’Brien', 'Café “Ñandú”', '818 555 0143']]]);
   await send(utf8(list([PEOPLE[0], ['Jos\ufffd N\ufffd\ufffdez', 'jose@example.com', '818 555 0177', 'Pe\ufffda Caf\ufffd'], ['Caf\ufffd Nuevo', 'nuevo@example.com', '', '']])));
   eq('a list that lost its letters before it was saved changes the phone and not the name; a new person still comes in', names().filter((_, i) => i !== 1), [['José Núñez', 'Peña Café', '818 555 0177'], ['Caf\ufffd Nuevo', '', '']]);
 }

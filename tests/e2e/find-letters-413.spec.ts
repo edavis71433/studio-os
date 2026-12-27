@@ -48,6 +48,24 @@ test.describe('the studio’s searches find a name with or without its accents (
     await expect(pal.locator('.res:not(.ask) .rl b')).toHaveText(['Jose', 'José']);
   });
 
+  test('Switch site, on a page that doesn’t carry letters.js: typed before it is in, José is found once it is', async ({ page }) => {
+    const sites = NAMES.map((name, i) => ({ site_id: id(i + 1), name, address: '', domain: null, state: 'live', state_words: 'Live', tags: [] }));
+    await installApp(page, { api: { '/portal/context': { data: { ...STUDIO_CTX.data, landing: '/today.html', scope: { site_id: id(3), name: 'Marcus Bell' } } }, '/agency/sites': { data: sites } } });
+    let send: () => void = () => {}; const held = new Promise<void>((r) => { send = r; });
+    await page.route('**/letters.js', async (r) => { await held; await r.fallback(); });
+    await page.goto(`/today.html?client=${id(3)}`);
+    await page.locator('#dds-site-switch').click();
+    const pop = page.locator('#dds-sites-pop'), rows = pop.locator('.list a.row .n');
+    await expect(rows).toHaveCount(3);
+    await pop.locator('#dds-sites-q').fill('jose');
+    await expect(rows).toHaveText(['Jose Vega']);                    // the letters as typed until the file is in…
+    send();
+    await expect(rows).toHaveText(['José Núñez', 'Jose Vega']);      // …then both, with nothing typed again
+    await expect(pop.locator('#dds-sites-q')).toBeFocused();
+    await pop.locator('#dds-sites-q').fill('nunez');
+    await expect(rows).toHaveText(['José Núñez']);
+  });
+
   test('To-dos: “jose nunez” in the For who? box is José, and it says so before it saves', async ({ page }) => {
     const sent: unknown[] = [];
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/tasks': { data: { items: [], done: [], now: 0 } }, '/sales/contacts': PEOPLE, '/studio/customers': { data: [] }, '/sales/deals': { data: [] } } });

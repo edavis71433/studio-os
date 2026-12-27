@@ -9,7 +9,7 @@ import { matchDocs, searchClientScript, searchIndexJson } from '../../supabase/f
 import * as L from '../../supabase/functions/_shared/letters.ts';
 
 globalThis.window = globalThis;
-await import('../../shell-kit.js');
+await import('../../letters.js');
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
@@ -64,7 +64,7 @@ each('…and from Find anything in the editor', inEditor);
 { // the pages' copy of the rule and the server's
   const words = [...DOCS.flatMap((d) => [d.t, d.s]), 'ÀÉÎÕÜ Çá', 'Đặng Ðorđe', 'İstanbul ırmak', 'ЙОД ёлка', 'Καφές', 'كافيه', 'קפה', 'カフェ が', 'Œuvre Æsir', 'a´b `c` ʼd', 'E\u0301t\u0301', '\u055bա\u055cբ\u055e', '', null, 5];
   const off = words.filter((w) => typeof window.ddsBare !== 'function' || typeof L.bareLetters !== 'function' || window.ddsBare(w) !== L.bareLetters(w));
-  ok('shell-kit.js and _shared/letters.ts compare the same letters', !off.length, off.slice(0, 5).join(' | '));
+  ok('letters.js and _shared/letters.ts compare the same letters', !off.length, off.slice(0, 5).join(' | '));
 }
 
 console.log(`\n════ SEARCH LETTERS 973: ${pass} passed, ${fail} failed ════`);

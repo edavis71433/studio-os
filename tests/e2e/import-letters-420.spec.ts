@@ -95,6 +95,22 @@ test.describe('a list keeps its letters (sales item 420)', () => {
     await expect(said(page)).toHaveText('');
   });
 
+  test('Contacts: when the reader of CSV files doesn’t load the sheet says so, and the next pick fetches it again', async ({ page }) => {
+    await contacts(page);
+    const asked: string[] = [];
+    page.on('request', (r) => { const p = new URL(r.url()).pathname; if (/reader\.js$/.test(p)) asked.push(p); });
+    await page.route('**/csv-reader.js', (r) => r.abort());
+    await pick(page, 'people.csv', Buffer.from('Name,Email\nJosé Núñez,jose@example.com\n', 'utf8'));
+    await expect(said(page)).toHaveText('The CSV reader didn’t load, so check your connection and choose the file again.');
+    await page.unroute('**/csv-reader.js');
+    for (const name of ['people.csv', 'again.csv']) {
+      await pick(page, name, Buffer.from('Name,Email\nJosé Núñez,jose@example.com\n', 'utf8'));
+      await expect(zone(page).locator('.dds-csvfile')).toHaveText(`${name} · 1 contact in the file`);
+      await expect(said(page)).toHaveText('');
+    }
+    expect(asked).toEqual(['/csv-reader.js', '/csv-reader.js']);   // the lost one and the one that came; the third pick had it, and none asked for Excel's
+  });
+
   test('Customers: Excel’s own semicolons and older letters', async ({ page }) => {
     const sent: unknown[] = [];
     await installApp(page, { api: { '/studio/customers': { data: [] } } });

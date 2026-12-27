@@ -12,7 +12,7 @@ const [LETTERS, SEARCH, BLOG, PHOTOS, SAVED, PORTAL, WRITER, IMPORT] = await Pro
   'presence/lib/saved_pages.ts', 'presence/lib/portal_slug.ts', 'presence/writer/engine.ts', 'presence/lib/site_import.ts'].map((f) => import(SERVER + f)));
 const { normalizeTags, uniquePostTags } = SEARCH;
 globalThis.window = globalThis;
-await import('../../shell-kit.js');
+await import('../../letters.js');
 await import('../../blog-studio.js');
 
 let pass = 0, fail = 0;
@@ -78,7 +78,7 @@ const editor = (S, answers = {}) => {
     window: globalThis, S, $: () => null, DC_PAGE_RESERVED: new Set(['about', 'contact', 'menu', 'updates']), PG_NAV_MAX: 12, DC_PAGE: '',
     listIsFull: () => false, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((p) => p.slug === s) || null, pgHasCustomNav: () => S.settings.nav.length > 0,
     dcChoosePageLayout: async () => answers.pick, askText: async (title, o) => { asked.push({ title, hint: o.hint, value: o.value }); return answers.typed.length ? answers.typed.shift() : null; },
-    dcSavePendingEdits: async () => true, dcFillBookable: async () => {}, uniqueBlockId: (x) => x, dcAddSavedPage: async (it, title, slug) => { saved.push({ from: it.id, title, slug }); },
+    dcSavePendingEdits: async () => true, dcFillBookable: async () => {}, uniqueBlockId: (x) => x, ffOwnIds: (x) => x, dcAddSavedPage: async (it, title, slug) => { saved.push({ from: it.id, title, slug }); },
     settingsPut: async (build, landed) => { const b = build(); saved.push(b); if (landed) landed(); S.settings = { ...S.settings, ...b }; },
     renderPagesBar: () => {}, scheduleChangesRefresh: () => {}, dcOpenPage: (s) => opened.push(s), dcPagesDone: () => {}, toast: (m, bad) => said.push((bad ? 'no: ' : '') + m), nice: String,
   };

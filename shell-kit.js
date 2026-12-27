@@ -711,55 +711,6 @@
     });
   }
   window.ddsVoidAsk = voidAsk;
-  // ── Letters without their accents (builder item 970) ─────────────────────────
-  //   ddsPlain('Nguyễn, Łukasz') → 'Nguyen, Lukasz'      ddsAddress('Niños y piñatas') → 'ninos-y-pinatas'
-  // The pages' copy of supabase/functions/_shared/letters.ts, where the rules are told;
-  // tests/presence/letters_970_test.mjs holds the two together, letter by letter.
-  var PLAIN = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'þ': 'th' };
-  'đdðdłløoħhŧtŋnıiəeɛeɔoɓbɗdɖdƙkƴyƶzɣgɩiʋvɠgɲnɨiʉu'.replace(/(.)(.)/g, function (_m, a, b) { PLAIN[a] = b; });
-  function plain(s) {
-    return String(s == null ? '' : s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x00-\x7f]/g, function (c) {
-      var low = c.toLowerCase(), p = PLAIN[low];
-      return !p ? c : c === low ? p : p.charAt(0).toUpperCase() + p.slice(1);
-    }).normalize('NFC');
-  }
-  function address(name, max) {
-    var words = String(name == null ? '' : name).replace(/['‘’ʼ`´]/g, '');
-    var a = plain(words).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '');
-    return /[a-z]/.test(a) || !/\p{L}/u.test(words) ? a.slice(0, max || 40).replace(/-$/, '') : '';
-  }
-  // What a search compares, on both sides (builder item 973): ddsBare('Café Luna’s') → "cafe luna's"
-  function bare(s) {
-    return plain(String(s == null ? '' : s).replace(/[‘’ʼ`´]/g, "'")).toLowerCase().replace(/[\u055b\u055c\u055e]/g, '');
-  }
-  window.ddsPlain = plain;
-  window.ddsBare = bare;
-  // Every list's search box (sales item 413): does this row's text hold what was typed, with or without its accents?
-  window.ddsFinds = function (text, typed) {
-    var t = String(text == null ? '' : text), q = String(typed == null ? '' : typed).trim();
-    return t.toLowerCase().indexOf(q.toLowerCase()) >= 0 || (/[^\x00-\x7f]/.test(t + q) && bare(t).indexOf(bare(q).trim()) >= 0);
-  };
-  window.ddsAddress = address;
-  // ── A picked file's words, whatever program saved it (sales item 420) ─────────
-  //   ddsFileText(file) → Promise<{ text, older }>, or null inside it for a photo or anything else that isn't words
-  // UTF-8 when its bytes are that, and UTF-16 when it starts with its mark (Excel's "Unicode Text"). Any other is `older`:
-  // the Windows letters Outlook and Excel's plain CSV save, or a Mac's, when small letters are followed by signs that never
-  // follow one in Windows' ("JosŽ"). One letter cut in half in a UTF-8 file costs that letter, never the whole list.
-  function fileText(file) {
-    return file.arrayBuffer().then(function (b) {
-      var u = new Uint8Array(b), mark = u[0] * 256 + u[1], older = false, text;
-      function read(kind, strict) { text = new TextDecoder(kind, { fatal: !!strict }).decode(b); }
-      function many(re) { return (text.match(re) || []).length; }
-      if (mark === 0xFFFE || mark === 0xFEFF) read(mark === 0xFFFE ? 'utf-16le' : 'utf-16be');
-      else try { read('utf-8', true); } catch (_) {
-        read('utf-8'); older = many(/\ufffd/g) > many(/[^\x00-\x7f\ufffd]/g);
-        if (older) read('windows-1252');
-        if (older && many(/[a-z][\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u02dc\u203a\u009d\u0178]/g) > many(/[a-z][\u00df-\u00ff]/g)) read('macintosh');
-      }
-      return text.indexOf('\0') < 0 ? { text: text, older: older } : null;
-    });
-  }
-  window.ddsFileText = fileText;
   window.ddsConfirm = confirmBox;
   window.ddsAsk = askBox;
   window.ddsSendAsk = sendAsk;

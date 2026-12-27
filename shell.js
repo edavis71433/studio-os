@@ -456,35 +456,7 @@
         return false;
       });
     }
-    // ── CSV: the contacts importer's parser, shared ──
-    function parseCsv(text, sep) {
-      var rows = [], row = [], cell = '', inQ = false;
-      // final pass (Nov 8, batch D): Excel starts a "CSV UTF-8" file with a byte-order mark. The
-      // importers' header match trims it off, but the first cell kept it, so the reader drops it here
-      text = String(text || ''); if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-      // sales item 420: what splits the columns. Excel in much of the world writes a semicolon, its "Text" a tab: the one
-      // that gives the heading row several columns, and most of the rows under it as many. None does: one column a line
-      if (sep === undefined) text = text.replace(/^sep=(.)\r?\n/i, function (_, s) { sep = s; return ''; });   // Excel's own first line, naming it
-      if (sep === undefined) {
-        var most = 1; sep = '';
-        [',', ';', '\t'].forEach(function (s) {
-          var top = parseCsv(text.slice(0, 20000), s).slice(0, 20), n = top.length ? top[0].length : 0, v = n * top.filter(function (r) { return r.length === n; }).length;
-          if (n > 1 && v > most) { most = v; sep = s; }
-        });
-      }
-      for (var i = 0; i < text.length; i++) {
-        var ch = text[i];
-        if (inQ) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
-        // a quote opens a quoted cell only as its first character: `6" sub` mid-cell is an inch mark,
-        // and reading it as an opening quote swallowed every row after it into that one cell
-        else if (ch === '"' && cell === '') inQ = true;
-        else if (ch === sep) { row.push(cell); cell = ''; }
-        else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row); row = []; }
-        else cell += ch;
-      }
-      if (cell !== '' || row.length) { row.push(cell); if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row); }
-      return rows;
-    }
+    // ── the import: a spreadsheet's rows, under the keys a page asks for ──
     // Google and Outlook exports put a label, type or display-name column beside each value
     // ("E-mail 1 - Label" · "E-mail 1 - Value", "E-mail Type", "Phonetic First Name", "Surname Yomi").
     // None of those is ever what a key means, so none is read as one.
@@ -499,42 +471,19 @@
       return obj;
     }
     var IMPORT_MAX = 500;   // one run's worth; the rest of a bigger file is named, never dropped in silence
-    // builder item 795: an Excel file goes in as it is. excel-reader.js makes the rows parseCsv makes of the
-    // same list, and is fetched the first time someone picks one, so no page carries it for nothing. Its ?v=
-    // is its own (scripts/ask-help/stamp.ts)
-    var EXCEL_SRC = '/excel-reader.js?v=8e545a36', excelLoad = null;
-    function loadExcel() {
-      if (!excelLoad) excelLoad = new Promise(function (res, rej) {
-        var s = document.createElement('script'); s.src = EXCEL_SRC;
-        s.onerror = function () { excelLoad = null; s.remove(); rej(new Error('excel-reader')); };   // the next pick asks again
-        s.onload = function () { if (window.ddsExcel) res(window.ddsExcel); else s.onerror(); };
-        document.head.appendChild(s);
-      });
-      return excelLoad;
-    }
-    // a picked file, of either kind → { rows, exact } or { why }, the one sentence that says why it can't be
-    // read. exact: its numbers are the cells' own, with a point for the decimals, never 1.200,50
+    // builder item 795: an Excel file goes in as it is; sales item 420: and a CSV, whatever program saved it. Each kind has its
+    // reader, excel-reader.js and csv-reader.js, which make the same rows of the same list, fetched when someone picks such a
+    // file, so no page carries them for nothing. Excel's ?v= is its own (scripts/ask-help/stamp.ts)
+    // a picked file, of either kind → { rows, exact, look } or { why }, the one sentence that says why it can't be read.
+    // exact: its numbers are the cells' own, with a point for the decimals, never 1.200,50. look: what a CSV may have lost
     function fileRows(f) {
       return f.slice(0, 4).arrayBuffer().then(function (b) {
         // whatever it is called, an .xlsx begins PK, and an old .xls, or a file with a password, D0 CF 11 E0
-        if (!/\.(xls\w?|numbers)$/i.test(f.name || '') && !/^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join())) return window.ddsFileText(f).then(function (t) { return t ? { rows: parseCsv(t.text), older: t.older } : { why: 'That file isn’t a list that can be read here, so choose an Excel file (.xlsx) or a CSV.' }; });
-        return loadExcel().then(function (x) { return x.read(f); }, function () { return { why: 'The Excel reader didn’t load, so check your connection and choose the file again, or save it as CSV.' }; });
-      });
-    }
-    // Sales item 420: what the sheet says about a list that may not have come in whole, and the guess it keeps. One column is
-    // said, never guessed to be the email ("name;email;phone" was, whole). Letters read as older ones are shown once, to check
-    function csvLook(rows, guess, older) {
-      var one = rows[0].length < 2, lost = '', odd = '', q = function (c) { return '“' + c.trim().slice(0, 60) + '”'; };
-      if (one && !(guess[0] === 'email' ? /^[\w.+'-]+@[\w.-]+$/.test(rows[1][0].trim()) : /^[\w .-]+$/.test(rows[0][0]))) guess = [null];
-      rows.slice(1).forEach(function (r) {
-        r.forEach(function (c, i) {
-          if (!lost && (/\ufffd/.test(c) || /^(name|first|last|company|business|title)$/.test(guess[i] || '') && /\?[\p{L}?]/u.test(c))) lost = c;
-          if (!odd && /[^\x00-\x7f]/.test(c)) odd = c;
+        var excel = /\.(xls\w?|numbers)$/i.test(f.name || '') || /^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join());
+        return (excel ? addScript('/excel-reader.js?v=8e545a36', 'ddsExcel') : addScript('/csv-reader.js', 'ddsCsv')).then(function (x) { return x.read(f); }, function () {
+          return { why: 'The ' + (excel ? 'Excel' : 'CSV') + ' reader didn’t load, so check your connection and choose the file again' + (excel ? ', or save it as CSV.' : '.') };
         });
       });
-      return { guess: guess, say: one ? 'Only one column was found. The first row needs a heading for each column, like Name and Email. If yours has them, save the file as .xlsx and choose that one.'
-        : lost ? 'Some letters were already lost when this file was saved, as in ' + q(lost) + '. Save the list again as .xlsx and choose that one.'
-        : older && odd ? 'This file was saved in an older way. Check that this reads right: ' + q(odd) + '. If not, save the list as .xlsx and choose that one.' : '' };
     }
     // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj, exact)→item|null,
     // label(item)→string, noun, send(item)→Promise<'added'|'existed'|'skipped'|'failed'>, summary(counts)→string, done()}
@@ -574,7 +523,7 @@
           run.exact = !!got.exact;
           say.textContent = got.why || (full ? '' : 'That file looks empty (or has only a header row).');
           var guess = full && rows[0].map(function (h) { return csvSideColumn(h) ? null : o.mapHeader(h); });
-          if (full && !got.exact) { var look = csvLook(rows, guess, got.older); guess = look.guess; say.textContent = look.say; }
+          if (full && got.look) { var look = got.look(guess); guess = look.guess; say.textContent = look.say; }   // sales item 420: what a CSV may have lost
           if (full && o.targets) matchStep(rows, guess, f.name || '');   // item 86: a page that names its fields lets you match each column
           else if (full) preview(rows, guess, {});
           // nothing to bring in: the same name, put right and saved again, counts as a new pick (a browser
@@ -962,7 +911,7 @@
       });
       return out.length ? saveCsv(title, out) : '';
     }
-    return { use: function (fn) { REQ = fn; }, views: views, saveViews: saveViews, ask: ask, columnsMenu: columnsMenu, sendTo: sendTo, parseCsv: parseCsv, importPanel: importPanel, style: style, fit: fit, confirmIn: confirmIn, askIn: askIn, filterChips: filterChips, undoToast: undoToast, announce: announce, tagInput: tagInput, cleanTag: cleanTag, charts: charts, chartTips: chartTips, printList: printList, downloadList: downloadList, downloadTables: downloadTables, csvText: csvText };
+    return { use: function (fn) { REQ = fn; }, views: views, saveViews: saveViews, ask: ask, columnsMenu: columnsMenu, sendTo: sendTo, importPanel: importPanel, style: style, fit: fit, confirmIn: confirmIn, askIn: askIn, filterChips: filterChips, undoToast: undoToast, announce: announce, tagInput: tagInput, cleanTag: cleanTag, charts: charts, chartTips: chartTips, printList: printList, downloadList: downloadList, downloadTables: downloadTables, csvText: csvText };
   })();
 
   // ── Correct or remove a line you logged (sales item 186, Nov 22 2026 review) ──────────
@@ -1172,14 +1121,14 @@
             var all = got.files, showOthers = false, MOST = 40, whom = d.business || to.name || '';
             if (!all.length) { pick.innerHTML = '<p class="dm-say">Nothing in Files yet. Add one from your computer instead.</p>'; return; }
             pick.innerHTML = '<input type="search" placeholder="Find a file" aria-label="Find a file in Files"><div class="dm-pl"></div>';
-            var q = pick.querySelector('input'), box = pick.querySelector('.dm-pl');
+            var q = pick.querySelector('input'), box = pick.querySelector('.dm-pl'); letters();
             var part = function (title, rows) {
               return rows.length ? '<p class="dm-ph">' + esc3(title) + '</p><ul>' + rows.slice(0, MOST).map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + (a.customer ? '<span class="dm-whose">' + esc3(theirFile(a.customer)) + '</span>' : '') + '</button></li>'; }).join('') + '</ul>'
                 + (rows.length > MOST ? '<p class="dm-say">' + MOST + ' of ' + rows.length + ' shown. Type part of a name to find the rest.</p>' : '') : '';
             };
             var draw = function () {
               var t = q.value.trim().toLowerCase();
-              var hit = all.filter(function (a) { return !t || window.ddsFinds(a.name, t); });
+              var hit = all.filter(function (a) { return !t || finds(a.name, t); });
               var of = function (w) { return hit.filter(function (a) { return a.whose === w; }); };
               var theirs = of('theirs'), ours = of('studio'), others = hit.filter(function (a) { return a.whose !== 'theirs' && a.whose !== 'studio'; });
               box.innerHTML = (part(whom ? whom + '’s files' : 'Their files', theirs) + part('Your own files', ours) || '<p class="dm-say">' + (t ? 'Nothing of theirs or yours by that name.' : 'No files of theirs or your own yet.') + '</p>')
@@ -1559,8 +1508,10 @@
     if (!CTX || !CTX.is_agency || isReviewerCtx()) return false;
     return (CTX.nav || []).some(function (s) { return s.key === 'pipeline' || (s.items || []).some(function (i) { return i && i.key === 'pipeline'; }); });
   }
-  // amount.js reads its boxes for money (builder item 996): it comes first, so Create is never there without it
+  // amount.js reads its boxes for money (builder item 996) and letters.js finds its names (sales item 413): they come first,
+  // so Create is never there without them
   var createP = null;
+  window.ddsScript = addScript;   // a page's own small file, fetched when it is wanted: ddsScript('/csv-reader.js', 'ddsCsv')
   function addScript(src, name) {
     return window[name] ? Promise.resolve(window[name]) : new Promise(function (resolve, reject) {
       var sc = document.createElement('script');
@@ -1570,9 +1521,18 @@
       document.head.appendChild(sc);
     });
   }
+  // The shell's own searches find a name with or without its accents too (sales item 413). letters.js is fetched as one opens;
+  // until it is in, the letters as typed are compared, and what was typed by then is looked for again
+  function letters() {
+    if (!window.ddsFinds) addScript('/letters.js', 'ddsFinds').then(function () {
+      var q = document.activeElement;
+      if (q && q.type === 'search' && q.value) q.dispatchEvent(new Event('input'));
+    }, function () { /* the letters as typed it is */ });
+  }
+  function finds(text, q) { return window.ddsFinds ? window.ddsFinds(text, q) : String(text || '').toLowerCase().indexOf(q) >= 0; }
   function loadCreate() {
     if (!createP) {
-      createP = addScript('/amount.js', 'ddsAmount').then(function () { return addScript('/create.js', 'ddsCreate'); });
+      createP = Promise.all([addScript('/amount.js', 'ddsAmount'), addScript('/letters.js', 'ddsFinds')]).then(function () { return addScript('/create.js', 'ddsCreate'); });
       createP.catch(function () { createP = null; });
     }
     return createP;
@@ -1872,12 +1832,12 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); (rows[i + 1] || rows[0] || q).focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? rows[i - 1] : (q || rows[rows.length - 1])).focus(); }
     });
-    if (q) q.addEventListener('input', function () { paintBizRows(pop, q.value); });
+    if (q) { letters(); q.addEventListener('input', function () { paintBizRows(pop, q.value); }); }
   }
   function paintBizRows(pop, query) {
     var box = pop.querySelector('#dds-biz-list'); if (!box) return;
     var q = String(query || '').trim().toLowerCase();
-    var rows = (CTX.businesses || []).filter(function (b) { return !q || window.ddsFinds(b.name, q); });
+    var rows = (CTX.businesses || []).filter(function (b) { return !q || finds(b.name, q); });
     if (!rows.length) { box.innerHTML = '<div class="muted">No business matches that.</div>'; return; }
     box.innerHTML = rows.map(function (b) {
       // builder item 201: each row is a link inside a list item, so it is read as a link
@@ -1947,7 +1907,7 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); (rows[i + 1] || rows[0] || q).focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? rows[i - 1] : q).focus(); }
     });
-    q.addEventListener('input', function () { paintSiteRows(pop, q.value); });
+    letters(); q.addEventListener('input', function () { paintSiteRows(pop, q.value); });
     siteRows().then(function (rows) {
       if (!siteSwitchPop()) return;
       if (rows === null) { pop.querySelector('#dds-sites-list').innerHTML = '<div class="muted">Couldn’t load your sites just now.</div>'; return; }
@@ -1969,7 +1929,7 @@
     var host = function (u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); };
     var rows = (SWITCH_ROWS || []).filter(function (x) {
       if (!q) return true;
-      return [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return window.ddsFinds(v, q); });
+      return [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return finds(v, q); });
     });
     if (!rows.length) { list.innerHTML = '<div class="muted">' + (SWITCH_ROWS && SWITCH_ROWS.length ? 'No site matches that.' : 'No client sites yet.') + '</div>'; return; }
     list.innerHTML = rows.map(function (x) {
@@ -2037,7 +1997,7 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); (rows[i + 1] || rows[0] || q).focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? rows[i - 1] : q).focus(); }
     });
-    q.addEventListener('input', function () { paintWhichRows(pop, href, q.value); });
+    letters(); q.addEventListener('input', function () { paintWhichRows(pop, href, q.value); });
     siteRows().then(function (rows) {
       if (whichPop() !== pop) return;
       if (rows === null) { pop.querySelector('#dds-which-list').innerHTML = '<div class="muted">Couldn’t load your clients’ sites just now.</div>'; return; }
@@ -2049,7 +2009,7 @@
     var q = String(query || '').trim().toLowerCase();
     var host = function (u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); };
     var rows = (SWITCH_ROWS || []).filter(function (x) {
-      return !q || [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return window.ddsFinds(v, q); });
+      return !q || [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return finds(v, q); });
     });
     if (!rows.length) { list.innerHTML = '<div class="muted">' + (SWITCH_ROWS && SWITCH_ROWS.length ? 'No client matches that.' : 'No client sites yet. + New site makes the first.') + '</div>'; return; }
     list.innerHTML = rows.map(function (x) {
@@ -2315,7 +2275,7 @@
         }
       });
     }
-    pal.classList.add('open'); var inp = pal.querySelector('input'); inp.value = ''; paintResults(''); setTimeout(function () { inp.focus(); }, 20);
+    letters(); pal.classList.add('open'); var inp = pal.querySelector('input'); inp.value = ''; paintResults(''); setTimeout(function () { inp.focus(); }, 20);
   }
   function closePalette() {
     if (!pal || !pal.classList.contains('open')) return;
@@ -2336,8 +2296,8 @@
     // the typed words in bold (escaped first); a phone typed as digits marks its digits in a written number
     var t = String(text == null ? '' : text), qq = String(q || '').trim();
     if (!qq) return esc(t);
-    var at = t.toLowerCase().indexOf(qq.toLowerCase()), bare = window.ddsBare(t);
-    if (at < 0 && bare.length === t.length) at = bare.indexOf(window.ddsBare(qq));   // sales item 413: José, for "jose"
+    var at = t.toLowerCase().indexOf(qq.toLowerCase()), bare = window.ddsBare;
+    if (at < 0 && bare && bare(t).length === t.length) at = bare(t).indexOf(bare(qq));   // sales item 413: José, for "jose"
     if (at >= 0) return esc(t.slice(0, at)) + '<b>' + esc(t.slice(at, at + qq.length)) + '</b>' + esc(t.slice(at + qq.length));
     var d = qq.replace(/\D/g, '');
     if (d.length >= 4 && /^[\d\s().+\-]+$/.test(qq)) {

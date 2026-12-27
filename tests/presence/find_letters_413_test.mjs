@@ -11,7 +11,7 @@ import * as L from '../../supabase/functions/_shared/letters.ts';
 const U = '33333333-3333-4333-8333-333333333333', S = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222';
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': S } });
 globalThis.window = globalThis;
-await import('../../shell-kit.js');
+await import('../../letters.js');
 const ddsFinds = globalThis.ddsFinds, ddsBare = globalThis.ddsBare;
 
 let pass = 0, fail = 0;
@@ -61,9 +61,9 @@ const LISTS = {
     return (q) => { f.setQ(q); f.paintFchips(); return ASKED.find(([a]) => a === q)[1].slice(0, counted).concat(counted > ASKED.find(([a]) => a === q)[1].length ? ['too many'] : []); };
   },
   '+ Create, who it is for': () => { const f = liftFrom('create.js', ['crMatch'], { scope: { window: globalThis } }); return (q) => WHO.filter((name) => f.crMatch({ name }, q)); },
-  'the menu, your businesses': () => { const b = box(), f = liftFrom('shell.js', ['paintBizRows'], { scope: { window: globalThis, CTX: { businesses: WHO.map((name) => ({ name })) }, esc, bizInitials: none, bizRoleLine: none, openBusiness: none } }); return (q) => { f.paintBizRows({ querySelector: () => b }, q); return shown(b.innerHTML); }; },
-  'the menu, Find a site': () => { const b = box(), f = liftFrom('shell.js', ['paintSiteRows'], { scope: { window: globalThis, SWITCH_ROWS: WHO.map((name) => ({ name })), scopeId: none, esc } }); return (q) => { f.paintSiteRows({ querySelector: () => b }, q); return shown(b.innerHTML); }; },
-  'the menu, Find a client': () => { const b = box(), f = liftFrom('shell.js', ['paintWhichRows'], { scope: { window: globalThis, SWITCH_ROWS: WHO.map((name) => ({ name })), atClient: none, esc } }); return (q) => { f.paintWhichRows({ querySelector: () => b }, '/x', q); return shown(b.innerHTML); }; },
+  'the menu, your businesses': () => { const b = box(), f = liftFrom('shell.js', ['paintBizRows', 'finds'], { scope: { window: globalThis, CTX: { businesses: WHO.map((name) => ({ name })) }, esc, bizInitials: none, bizRoleLine: none, openBusiness: none } }); return (q) => { f.paintBizRows({ querySelector: () => b }, q); return shown(b.innerHTML); }; },
+  'the menu, Find a site': () => { const b = box(), f = liftFrom('shell.js', ['paintSiteRows', 'finds'], { scope: { window: globalThis, SWITCH_ROWS: WHO.map((name) => ({ name })), scopeId: none, esc } }); return (q) => { f.paintSiteRows({ querySelector: () => b }, q); return shown(b.innerHTML); }; },
+  'the menu, Find a client': () => { const b = box(), f = liftFrom('shell.js', ['paintWhichRows', 'finds'], { scope: { window: globalThis, SWITCH_ROWS: WHO.map((name) => ({ name })), atClient: none, esc } }); return (q) => { f.paintWhichRows({ querySelector: () => b }, '/x', q); return shown(b.innerHTML); }; },
   'the editor, Find a page': () => {
     const rows = WHO.map((n) => ({ hidden: false, n, querySelector: () => ({ textContent: n }) })), find = { value: '' }, host = { querySelectorAll: () => rows, querySelector: () => null };
     const f = liftFrom('presence-core.js', ['pcFilter'], { scope: { window: globalThis, $: (id) => id === 'pcFind' ? find : id === 'pcMenu' ? host : null } });
@@ -84,6 +84,29 @@ for (const [name, make] of Object.entries(LISTS)) {
   const who = (names) => liftFrom('todos.html', ['whoList', 'whoValue'], { scope: { ...K, PICK: { people: names.map((name, i) => ({ id: i, name })), customers: [], deals: [] } } }).whoValue;
   eq('To-dos, For who?', ['jose nunez', 'JOSÉ NÚÑEZ', 'marcus bell', 'jose', ''].map(who(WHO)), ['contact:0', 'contact:0', 'contact:2', null, '']);
   eq('…and of two alike, the one spelled as typed, or neither', ['jose nunez', 'josé núñez', 'josé nunez'].map(who(['José Núñez', 'Jose Nunez'])), ['contact:1', 'contact:0', null]);
+}
+{ // letters.js is its own file, so the pages that never search don't carry it: each page that asks it names it, and no other does
+  const ROOT = new URL('../../', import.meta.url), read = (f) => Deno.readTextFileSync(new URL(f, ROOT)), ASKS = /\bdds(?:Finds|Bare|Plain|Address)\b/;
+  const pages = [...Deno.readDirSync(ROOT)].map((e) => e.name).filter((f) => f.endsWith('.html')).sort();
+  const own = (f) => [f, ...[...read(f).matchAll(/<script[^>]* src="\/([a-z-]+\.js)/g)].map((m) => m[1]).filter((j) => !['shell.js', 'letters.js'].includes(j))];   // the shell fetches it for itself
+  const asks = pages.filter((f) => own(f).some((x) => ASKS.test(read(x)))), names = pages.filter((f) => read(f).includes('<script src="/letters.js"></script>'));
+  ok(`the ${asks.length} pages that ask letters.js name it, and no other page carries it`, asks.length === 14 && asks.join() === names.join(), `ask: ${asks.join(' ')}\n  name: ${names.join(' ')}`);
+}
+{ // the menu's own searches, where the page didn't bring letters.js: the letters as typed at first, then what was typed is looked for again
+  const make = (active) => {
+    const tags = [], win = {}, doc = { activeElement: active, createElement: () => ({ remove() {} }), head: { appendChild: (t) => tags.push(t) } };
+    return { tags, win, ...liftFrom('shell.js', ['letters', 'finds', 'addScript'], { scope: { window: win, document: doc, Event: class { constructor(type) { this.type = type; } } } }) };
+  };
+  const again = [], find = { type: 'search', value: 'jose', dispatchEvent: (e) => again.push(e.type) }, m = make(find);
+  m.letters();
+  eq('…before it is in, José is found by “josé” and Jose by “jose”', [m.finds('José Núñez', 'josé'), m.finds('José Núñez', 'jose'), m.finds('Jose Vega', 'jose')], [true, false, true]);
+  m.win.ddsFinds = ddsFinds; m.tags[0].onload(); await 0; await 0; await 0;
+  eq('…and once it is, “jose” finds both, and the box that had it typed looks again', [m.tags.map((t) => t.src), m.finds('José Núñez', 'jose'), again], [['/letters.js'], true, ['input']]);
+  m.letters(); ok('…it is fetched once', m.tags.length === 1);
+  for (const [what, box2] of [['a box with nothing typed', { type: 'search', value: '' }], ['a message being written', { type: 'textarea', value: 'jose' }], ['no box at all', null]]) {
+    const said = [], n = make(box2 && { ...box2, dispatchEvent: () => said.push(1) }); n.letters(); n.win.ddsFinds = ddsFinds; n.tags[0].onload(); await 0; await 0; await 0; ok(`…${what} is left alone`, !said.length); }
+  const off = make(find); off.letters(); off.tags[0].onerror(); await 0; await 0; await 0; off.letters();
+  ok('…a load that failed is tried again the next time a search opens', off.tags.length === 2 && off.finds('Jose Vega', 'jose'));
 }
 if (ddsFinds) { // a long list still answers at once: 5,000 people on every letter typed, one in ten with an accent, then all of them
   const time = (rows, q) => { const t0 = performance.now(), n = rows.filter((x) => ddsFinds(x, q)).length; return [n, performance.now() - t0]; };
