@@ -98,7 +98,7 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
   const other = structuredClone(renamed); other.presence_deal_events[0].detail.invoice_id = 'ffffffff-0000-4000-8000-000000000099';
   docs = await opened({ title: 'Final balance', description: 'Balance at launch', lines: LINES }, other);
   ok('…so do words that were only another invoice’s title', docs[0].includes('|Note|Balance at launch|'), docs[0].slice(0, 700));
-  const later = structuredClone(renamed); later.presence_deal_events[0].created_at = '2027-01-10T00:00:00Z';
+  const later = structuredClone(renamed); later.presence_deal_events[0].created_at = '2027-03-10T00:00:00Z';
   docs = await opened({ title: 'Final balance', description: 'Balance at launch — see you on Monday', lines: LINES }, later);
   ok('…and a note that begins like a title changed since then: that change took its words along, so these were typed', docs[0].includes('|Note|Balance at launch — see you on Monday|'), docs[0].slice(0, 700));
   docs = await opened({ title: 'Final balance', description: 'Thank you — it was a joy', lines: LINES });
@@ -121,6 +121,8 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
   ok('…also with its title changed since, and a late fee under it', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|December — ${WORK}|$500.00|Tax (9.5%)|$47.50|Late fee (added 2026-12-20)|$25.00|`), docs[0].slice(0, 700));
   docs = await opened({ ...ticked, description: 'Invoice', lines: [{ ...ticked.lines[0], label: 'Two days of photos' }, ticked.lines[1]] });
   ok('…and a line somebody typed there stays as they typed it', docs[0].includes('|Two days of photos|$500.00|'), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, description: `Invoice — ${WORK}`, created_at: '2027-03-10T00:00:00Z' });
+  ok('…and on one made since then the line is as it was typed: the server writes no such line any more', docs[0].includes(`|${PRIVATE}|$500.00|Tax (9.5%)|$47.50|`), docs[0].slice(0, 700));
   docs = await opened({ ...ticked, title: PRIVATE, description: PRIVATE }, { presence_proposals: [] });
   ok('…and so does one that is the title they gave the invoice too', docs[0].includes(`|${PRIVATE}|$500.00|Tax (9.5%)|`), docs[0].slice(0, 700));
   docs = await opened({ title: 'Balance at launch', description: 'Balance at launch', lines: [{ label: 'Photos — Corner Café, likes to haggle', qty: 1, amount_cents: 50000 }] });
