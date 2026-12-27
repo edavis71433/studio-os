@@ -21,6 +21,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.presence_google_reviews;
+--    delete from public.presence_change_ledger where number = 531;   -- takes 0531 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0531_google_reviews.sql
 -- ===========================================================================

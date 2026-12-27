@@ -20,6 +20,8 @@
 --  Check first that the editor's top bar says davis-digital-studio (production).
 --
 --  Rollback (only if ever needed): re-run docs/presence/APPLY-0247-prod.sql.
+--    delete from public.presence_change_ledger where number = 261;   -- takes 0261 out of the change ledger, so the next release stops and asks for it
+--    -- A later change built on this: after its own pack, run 0306's again too. Its number stays in the ledger.
 --
 --  Covers: supabase/migrations/0261_crash_counts.sql
 -- ===========================================================================

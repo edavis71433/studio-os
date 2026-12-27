@@ -41,5 +41,6 @@ comment on table public.platform_account_backups is
 -- rollback: drop table if exists public.platform_account_backups;
 --   alter table public.presence_ops_state drop column if exists portal_notice;
 --   The Health page's two parts then show with nothing written, and the portal shows no notice.
+--   delete from public.presence_change_ledger where number = 357;   -- takes 0357 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(357, 'bad_day_kit');

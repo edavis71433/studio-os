@@ -23,6 +23,7 @@
 --  Rollback (only if ever needed):
 --    drop function if exists public.presence_ledger_note(int, text);
 --    drop table if exists public.presence_change_ledger;
+--    (every number goes with the ledger, its own too: the next release stops, and asks for 0260 and every pack after it)
 --
 --  Covers: supabase/migrations/0260_change_ledger.sql
 -- ===========================================================================

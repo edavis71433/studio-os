@@ -21,6 +21,8 @@
 --  Rollback (only if ever needed):
 --    drop table if exists public.email_outbox;
 --    then re-run docs/presence/APPLY-0261-prod.sql (the health counts without the outbox).
+--    delete from public.presence_change_ledger where number = 268;   -- takes 0268 out of the change ledger, so the next release stops and asks for it
+--    -- Later changes built on this: after its own pack, run 0306's, 0420's and 0451's again too, in that order. Their numbers stay in the ledger.
 --
 --  Covers: supabase/migrations/0268_email_outbox.sql
 -- ===========================================================================

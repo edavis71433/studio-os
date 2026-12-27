@@ -10,6 +10,7 @@
 --
 --  Rollback (only if ever needed):
 --    alter table public.presence_agency_members drop column if exists display_name;
+--    delete from public.presence_change_ledger where number = 522;   -- takes 0522 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0522_seat_names.sql
 -- ===========================================================================

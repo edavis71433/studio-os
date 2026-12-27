@@ -26,6 +26,7 @@
 --    alter table public.presence_settings drop column if exists footer_line,
 --      drop column if exists footer_links, drop column if exists privacy_words,
 --      drop column if exists privacy_url;
+--    delete from public.presence_change_ledger where number = 645;   -- takes 0645 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0645_footer_privacy_words.sql
 -- ===========================================================================

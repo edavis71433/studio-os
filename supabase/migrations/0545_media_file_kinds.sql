@@ -30,3 +30,4 @@ select public.presence_ledger_note(545, 'media_file_kinds');
 -- rollback (only once no row holds another kind: select count(*) from public.presence_media where mime not in ('', 'image/jpeg', 'image/png', 'image/webp', 'application/pdf');):
 --   alter table public.presence_media drop constraint if exists presence_media_mime_check;
 --   alter table public.presence_media add constraint presence_media_mime_check check (mime in ('', 'image/jpeg', 'image/png', 'image/webp', 'application/pdf'));
+--   delete from public.presence_change_ledger where number = 545;   -- takes 0545 out of the change ledger, so the next release stops and asks for it

@@ -531,7 +531,7 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
       const ownDomain = readings && readings.ownDomain ? await import('../ops/own_domain.ts').then((m) => m.ownDomainLine(readings.ownDomain as never, nowIso)).catch(partLost('ops/own_domain.ts')) : null;
       // no answer from a service whose key is set reads as "couldn't be read just now", never as "no key is set"
       return { hosting: outside?.host ?? (netlifyConfigured() ? { ok: false, why: 'unread' } as HostingRead : null), stock: outside?.stock ?? (envPresent('PEXELS_API_KEY') ? { configured: true, answered: null, status: 0, provider: 'Pexels' } : null), trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain,
-        ...(readings === undefined ? {} : { github: copies ? copies.githubHealth(copies.keptGithub(readings?.outsideRow), nowIso) : null }) };   // builder item 754: from the same read; a row that couldn't be read is "can't tell"
+        ...(readings === undefined ? {} : { github: copies ? copies.githubHealth(copies.keptGithub(readings?.outsideRow), nowIso) : null, filesCopy: copies ? copies.copyHealth(copies.filesKept(readings?.outsideRow), nowIso, 'the uploaded files') : null }) };   // builder items 754 and 1210: from the same read; a row that couldn't be read is "can't tell"
     })(),
   });
 }

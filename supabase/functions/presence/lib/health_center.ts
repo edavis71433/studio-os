@@ -5,8 +5,9 @@
 // per area. It reads what exists; it does not add a second monitoring system.
 // Pure: the /system/health route feeds it already-loaded counts.
 
-import { COPY_PAGE, NIGHTLY_PAGE } from './github_pages.ts';   // builder item 754
+import { COPY_PAGE, NIGHTLY_PAGE, PROOF_PAGE } from './github_pages.ts';   // builder items 754 and 952
 import type { GithubHealth } from '../ops/outside_copies.ts';
+import { FILES_PAGE } from './github_pages.ts';   // builder item 1210
 import { stockHealthWords } from './stock/health.ts';
 import { changesArea } from './schema_ledger.ts';
 import { hostPace, hostPaceWords, hostLevel, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358, 448 and 526: the credits left, the pace, the count, the level
@@ -39,6 +40,9 @@ export interface HealthCenterInputs {
    *  (ops/outside_copies.ts githubHealth). Left out, Backups says it isn't known and Nightly test run isn't shown;
    *  null, when that file couldn't be loaded, both say they can't tell (builder item 761). */
   github?: GithubHealth | null;
+  /** builder item 1210: the daily copy of the uploaded files, the same way (ops/outside_copies.ts copyHealth). Left out,
+   *  its card isn't shown; null, it says it can't tell. */
+  filesCopy?: GithubHealth['copy'] | null;
   /** sales item 131: which kind of Stripe key Studio OS holds, from its prefix only
    *  (commerce/stripe.ts heldKeyKind). Left out, the area isn't shown; null, when that file couldn't be loaded, it
    *  says it can't tell (builder item 761). */
@@ -287,12 +291,16 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
 
   // backups — honest: 'attention' until a restore drill is confirmed
   // builder item 754: and only as sure as GitHub's last answer. It said "backed up every day" whatever had happened
-  const copy = i.github?.copy;
-  add('backups', 'Backups', !i.backupsVerified || copy?.state === 'attention' ? 'attention' : copy ? copy.state : 'unknown',
-    `${copy ? copy.words : 'Whether the daily outside copy is up to date isn’t known here.'} ${i.backupsVerified ? 'A restore has been tried.' : 'A restore hasn’t been tried yet.'}`,
-    copy?.state === 'attention' ? { href: COPY_PAGE, words: 'See the copies at GitHub' } : undefined);
+  // builder item 952: and beside it, when a copy was last loaded into a database and checked
+  const copy = i.github?.copy, proof = i.github?.proof;
+  add('backups', 'Backups', !i.backupsVerified || copy?.state === 'attention' || proof?.state === 'attention' ? 'attention' : proof?.state === 'unknown' ? 'unknown' : copy ? copy.state : 'unknown',
+    `${copy ? copy.words : 'Whether the daily outside copy is up to date isn’t known here.'} ${proof ? `${proof.words} ` : ''}${i.backupsVerified ? 'A restore has been tried.' : 'A restore hasn’t been tried yet.'}`,
+    copy?.state === 'attention' ? { href: COPY_PAGE, words: 'See the copies at GitHub' } : proof?.state === 'attention' ? { href: PROOF_PAGE, words: 'See the weekly tries at GitHub' } : undefined);
   if (i.github) add('nightly', 'Nightly test run', i.github.nightly.state, i.github.nightly.words, i.github.nightly.state === 'attention' ? { href: NIGHTLY_PAGE, words: 'See the nightly runs at GitHub' } : undefined);
   else if (i.github === null) add('nightly', 'Nightly test run', 'unknown', 'Can’t tell how the nightly test run went: it couldn’t be read just now.');
+  // builder item 1210: the daily copy of the uploaded files, a card of its own by the same rules
+  if (i.filesCopy) add('files_copy', 'Copy of uploaded files', i.filesCopy.state, i.filesCopy.words, i.filesCopy.state === 'attention' ? { href: FILES_PAGE, words: 'See the copies at GitHub' } : undefined);
+  else if (i.filesCopy === null) add('files_copy', 'Copy of uploaded files', 'unknown', 'Can’t tell whether the outside copy of the uploaded files is up to date: it couldn’t be read just now.');
 
   const overall: AreaState = areas.some((a) => a.state === 'attention') ? 'attention' : 'ok';
   // builder item 526: a red area makes the page's banner red; `overall` stays 'attention' for every other reader

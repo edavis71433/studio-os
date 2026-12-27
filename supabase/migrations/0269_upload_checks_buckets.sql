@@ -1,4 +1,6 @@
 -- rollback: alter table public.presence_media drop column if exists checked_at; the bucket settings and the dropped storage rules are not put back (re-create a rule by hand only if a page ever needs one)
+--   delete from public.presence_change_ledger where number = 269;   -- takes 0269 out of the change ledger, so the next release stops and asks for it
+--   -- Later changes built on this: after its own pack, run 0390's and 0430's again too, in that order. Their numbers stay in the ledger.
 --
 -- ── Every upload checked after it arrives, and the storage buckets written down (builder list item 395) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 395 (the release refuses to go out until

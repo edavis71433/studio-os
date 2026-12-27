@@ -26,6 +26,7 @@
 --  Rollback (only if ever needed):
 --    drop function if exists public.presence_health_counts_for(text);
 --    The column can stay.
+--    delete from public.presence_change_ledger where number = 343;   -- takes 0343 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0343_crash_versions.sql
 -- ===========================================================================

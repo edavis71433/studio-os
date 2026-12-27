@@ -56,3 +56,4 @@ notify pgrst, 'reload schema';
 select public.presence_ledger_note(560, 'booking_no_overlap');
 -- rollback: alter table public.presence_appointments drop constraint if exists presence_appointments_no_overlap;
 --   (the routes' own checks and 0383's same-start index remain; btree_gist can stay)
+--   delete from public.presence_change_ledger where number = 560;   -- takes 0560 out of the change ledger, so the next release stops and asks for it

@@ -17,6 +17,7 @@
 --  Rollback (only if ever needed):
 --    alter table public.presence_locations drop constraint if exists presence_locations_hours_mode_ok;
 --    alter table public.presence_locations drop column if exists hours_mode;
+--    delete from public.presence_change_ledger where number = 441;   -- takes 0441 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0441_hours_mode.sql
 -- ===========================================================================

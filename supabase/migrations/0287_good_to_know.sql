@@ -14,6 +14,7 @@
 -- rollback (only once nothing reads the note):
 --   alter table public.presence_contacts drop constraint if exists presence_contacts_good_to_know_len;
 --   alter table public.presence_contacts drop column if exists good_to_know;
+--   delete from public.presence_change_ledger where number = 287;   -- takes 0287 out of the change ledger, so the next release stops and asks for it
 
 alter table public.presence_contacts
   add column if not exists good_to_know text not null default '';

@@ -1,5 +1,6 @@
 -- rollback: drop table if exists public.presence_care_months;
 --           (the notice kind 'care_month' may stay on the list: it holds nothing on its own)
+--           delete from public.presence_change_ledger where number = 359;   -- takes 0359 out of the change ledger, so the next release stops and asks for it
 --
 -- ── The monthly care round for retainer clients (sales list item 261) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS SALES ITEM 261 (the release refuses to go out until

@@ -40,6 +40,7 @@
 --
 --  Rollback (only if ever needed):
 --    delete from public.presence_tasks where source = 'milestone';
+--    delete from public.presence_change_ledger where number = 637;   -- takes 0637 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0637_one_progress_list.sql
 -- ===========================================================================

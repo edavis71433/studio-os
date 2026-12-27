@@ -1,6 +1,7 @@
 -- rollback:
 --   alter table public.presence_appointments drop constraint if exists presence_appointments_customer_address_len;
 --   alter table public.presence_appointments drop column if exists customer_address;
+--   delete from public.presence_change_ledger where number = 440;   -- takes 0440 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Where to come, on a booking for a business that goes to its customers (builder item 471) ──
 -- APPLY THIS BEFORE THE RELEASE THAT SHIPS ITEM 471 (the release refuses to go out until

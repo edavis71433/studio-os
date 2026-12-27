@@ -19,6 +19,7 @@
 --  Rollback (only if ever needed):
 --    drop index if exists public.presence_agency_members_user_active;
 --    alter table public.presence_agency_members drop column if exists last_seen_at;
+--    delete from public.presence_change_ledger where number = 611;   -- takes 0611 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0611_studio_last_used.sql
 -- ===========================================================================

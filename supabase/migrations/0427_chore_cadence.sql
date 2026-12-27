@@ -92,5 +92,6 @@ grant execute on function public.presence_chore_done(text, text, boolean) to ser
 -- rollback: drop function if exists public.presence_chore_done(text, text, boolean);
 --   drop function if exists public.presence_chores_claim(jsonb, int); drop table if exists public.presence_chore_runs;
 --   the job then finds no function and runs every chore every time, as before.
+--   delete from public.presence_change_ledger where number = 427;   -- takes 0427 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(427, 'chore_cadence');

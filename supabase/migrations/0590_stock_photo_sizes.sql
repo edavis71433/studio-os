@@ -25,4 +25,4 @@ update public.presence_media
    and (width > 1880 or height > 1300);
 
 select public.presence_ledger_note(590, 'stock_photo_sizes');
--- rollback: not needed (the sizes before were wrong); the photos' files are unchanged.
+-- rollback: not needed (the sizes before were wrong); the photos' files are unchanged. Its number stays in the change ledger.

@@ -10,7 +10,7 @@
 // - a suite that skips, fails or never says PASS fails the run (its real counting
 //   function runs here against stand-in suites);
 // - the seed refuses any database but one on this machine;
-// - every scratch stack (this one, the rehearsal's, the publish journey's) listens
+// - every scratch stack (this one, the rehearsals', the publish journey's) listens
 //   below the ports the machine hands its own outgoing connections, and tries a start
 //   once more if a port is taken anyway (scripts/scratch-stack.sh).
 
@@ -98,13 +98,13 @@ await Deno.remove(dir, { recursive: true });
 // anyway, tries a start once more. Its two functions run here for real.
 const HELPER = 'scripts/scratch-stack.sh';
 const HELPER_PATH = decodeURIComponent(new URL(HELPER, ROOT).pathname);
-const STACKS = ['scripts/isolation-scratch.sh', 'scripts/rehearse-changes.sh', 'scripts/publish-journey.sh', 'scripts/load-rehearsal.sh'];   // the last: builder 793, by hand only
+const STACKS = ['scripts/isolation-scratch.sh', 'scripts/rehearse-changes.sh', 'scripts/publish-journey.sh', 'scripts/load-rehearsal.sh', 'scripts/restore-rehearsal.sh'];   // the last two: builder 793, by hand only; builder 952, weekly
 const PORTS_CALL = 'scratch_ports "$WORK/supabase/config.toml" || fail';
 const START_CALL = 'scratch_start "$WORK/start.log"';
 const code = (p) => read(p).replace(/^\s*#.*$/gm, '');
 const starters = [...Deno.readDirSync(new URL('scripts/', ROOT))].map((e) => `scripts/${e.name}`)
   .filter((p) => p.endsWith('.sh') && p !== HELPER && /\bsupabase start\b/.test(code(p))).sort();
-ok('the scripts that start a scratch stack are these four', starters.join() === [...STACKS].sort().join(), starters.join(', '));
+ok('the scripts that start a scratch stack are these five', starters.join() === [...STACKS].sort().join(), starters.join(', '));
 for (const p of STACKS) {
   const s = code(p);
   const at = (needle) => s.indexOf(needle);

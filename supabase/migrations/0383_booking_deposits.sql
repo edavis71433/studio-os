@@ -7,6 +7,7 @@
 --     drop column if exists deposit_paid_at, drop column if exists deposit_refunded_at;
 --   alter table public.presence_appointment_types drop column if exists deposit_cents, drop column if exists deposit_refund_hours;
 --   then 0100's status rule and 0099's three indexes, as they were.
+--   delete from public.presence_change_ledger where number = 383;   -- takes 0383 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Deposits at booking, into the business's own Stripe (builder list item 312, part two) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS BUILDER ITEM 312's DEPOSITS (the release refuses to go out

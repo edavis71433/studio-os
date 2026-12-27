@@ -21,6 +21,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.presence_first_drafts;
+--    delete from public.presence_change_ledger where number = 320;   -- takes 0320 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0320_first_drafts.sql
 -- ===========================================================================

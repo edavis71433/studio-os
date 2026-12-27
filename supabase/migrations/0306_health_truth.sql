@@ -77,5 +77,6 @@ comment on function public.presence_health_counts() is
 
 -- rollback: run 0268's create or replace function public.presence_health_counts() again (the code reads
 --   the four new counts as unknown and judges without them).
+--   delete from public.presence_change_ledger where number = 306;   -- takes 0306 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(306, 'health_truth');

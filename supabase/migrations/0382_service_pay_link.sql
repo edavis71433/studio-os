@@ -1,4 +1,5 @@
 -- rollback: alter table public.presence_appointment_types drop column if exists pay_url;
+--   delete from public.presence_change_ledger where number = 382;   -- takes 0382 out of the change ledger, so the next release stops and asks for it
 --
 -- ── A pay link on a bookable service (builder list item 312, part one) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS BUILDER ITEM 312's PAY LINK (the release refuses to go

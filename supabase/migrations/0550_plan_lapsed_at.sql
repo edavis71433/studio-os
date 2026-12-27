@@ -28,3 +28,4 @@ notify pgrst, 'reload schema';
 select public.presence_ledger_note(550, 'plan_lapsed_at');
 -- rollback: alter table public.presence_entitlements drop column if exists lapsed_at;
 --   (the sweep then counts from updated_at again, the old fault)
+--   delete from public.presence_change_ledger where number = 550;   -- takes 0550 out of the change ledger, so the next release stops and asks for it

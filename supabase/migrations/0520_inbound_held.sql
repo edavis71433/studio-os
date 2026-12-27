@@ -56,3 +56,5 @@ comment on table public.presence_person_emails is
 
 select public.presence_ledger_note(520, 'inbound_held');
 -- rollback: drop table if exists public.presence_inbound_held; drop table if exists public.presence_person_emails; (such email is then dropped as before)
+--   delete from public.presence_change_ledger where number = 520;   -- takes 0520 out of the change ledger, so the next release stops and asks for it
+--   -- Later changes built on this: after its own pack, run 0577's and 0605's again too, in that order. Their numbers stay in the ledger.

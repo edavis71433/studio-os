@@ -27,5 +27,6 @@ comment on column public.presence_ops_state.outside_reads is
 
 -- rollback: alter table public.presence_ops_state drop column if exists outside_reads;
 --   the check then asks both services fresh again, as before.
+--   delete from public.presence_change_ledger where number = 426;   -- takes 0426 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(426, 'outside_reads');

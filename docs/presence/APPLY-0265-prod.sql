@@ -23,6 +23,7 @@
 --      drop column if exists client_runs_site,
 --      drop column if exists client_runs_site_at,
 --      drop column if exists client_runs_site_by;
+--    delete from public.presence_change_ledger where number = 265;   -- takes 0265 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0265_client_runs_site.sql
 -- ===========================================================================
@@ -34,6 +35,10 @@ alter table public.presence_agency_clients
 
 comment on column public.presence_agency_clients.client_runs_site is
   'Builder item 387: true when the studio lets this client publish, take the site offline, change its template and domain, and invite people themselves. Off by default: the studio does those.';
+
+-- This ran on production before the ledger, which has its number from APPLY-0260. Run again after an undo, it
+-- writes the number down itself (builder item 881).
+select public.presence_ledger_note(265, 'client_runs_site');
 
 -- ── check (read-only): expect three rows, and every active client switched off ──
 select column_name, data_type, column_default

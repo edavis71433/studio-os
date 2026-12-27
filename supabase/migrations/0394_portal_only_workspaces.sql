@@ -37,5 +37,6 @@ update public.presence_agency_clients ac
 
 -- rollback: alter table public.presence_agency_clients drop column if exists portal_only;
 --   Sites then shows a portal-only workspace as Hosted elsewhere again, and counts it.
+--   delete from public.presence_change_ledger where number = 394;   -- takes 0394 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(394, 'portal_only_workspaces');

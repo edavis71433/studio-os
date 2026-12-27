@@ -23,6 +23,7 @@
 --  Rollback (only if ever needed):
 --    drop function if exists public.presence_email_count(text);
 --    drop table if exists public.presence_email_months;
+--    delete from public.presence_change_ledger where number = 332;   -- takes 0332 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0332_email_month_count.sql
 -- ===========================================================================

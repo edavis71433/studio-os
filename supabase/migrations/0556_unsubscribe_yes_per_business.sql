@@ -28,5 +28,6 @@ alter table public.suppressed_emails add constraint suppressed_emails_yes_is_one
 --           alter table public.suppressed_emails drop constraint if exists suppressed_emails_hard_is_all;
 --           alter table public.suppressed_emails add constraint suppressed_emails_hard_is_all
 --             check (coalesce(reason, 'opt_out') = 'opt_out' or scope = 'all');
+--           delete from public.presence_change_ledger where number = 556;   -- takes 0556 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(556, 'unsubscribe_yes_per_business');

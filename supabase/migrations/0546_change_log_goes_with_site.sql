@@ -34,3 +34,4 @@ select public.presence_ledger_note(546, 'change_log_goes_with_site');
 --   drop trigger if exists presence_change_events_immutable on public.presence_change_events;
 --   create trigger presence_change_events_immutable before update or delete on public.presence_change_events
 --     for each row execute function public.presence_block_update();
+--   delete from public.presence_change_ledger where number = 546;   -- takes 0546 out of the change ledger, so the next release stops and asks for it

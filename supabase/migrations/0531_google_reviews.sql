@@ -49,3 +49,4 @@ notify pgrst, 'reload schema';
 
 select public.presence_ledger_note(531, 'google_reviews');
 -- rollback: drop table if exists public.presence_google_reviews; (no Google review shows on any site, and none is kept)
+--   delete from public.presence_change_ledger where number = 531;   -- takes 0531 out of the change ledger, so the next release stops and asks for it

@@ -17,6 +17,7 @@
 --
 --  Rollback (only if ever needed):
 --    alter table public.presence_entitlements drop column if exists lapsed_at;
+--    delete from public.presence_change_ledger where number = 550;   -- takes 0550 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0550_plan_lapsed_at.sql
 -- ===========================================================================

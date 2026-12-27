@@ -25,6 +25,9 @@ ok('may read the repository and nothing else', /^permissions:\n {2}contents: rea
 ok('uploads only the encrypted file the script names, and a missing one fails', WF.includes('path: ${{ runner.temp }}/${{ steps.copy.outputs.file }}') && WF.includes('if-no-files-found: error'));
 ok('keeps each copy 35 days on the run page', /retention-days: 35$/m.test(WF));
 ok('nothing can pass on its own failure', !WF.includes('continue-on-error'));
+// builder item 1024: from main and nowhere else (from_main_test.mjs runs that step), then what the day's own run always did
+const STEPS = COPY_JOB.slice(COPY_JOB.indexOf('\n    steps:\n')).split(/\n {6}(?=- )/).slice(1).map((s) => s.match(/^- (?:name|uses): (.+?)(?:@| #|$)/m)?.[1]);
+ok('it starts from main and nowhere else, and then its steps are the ones it always had, in their order', STEPS.join(' | ') === "Refuse from anywhere but main | actions/checkout | Copy every uploaded file into one encrypted archive | Keep the encrypted archive for 35 days (download it from this run's page)", STEPS.join(' | '));
 
 // ── A stand-in Supabase ──────────────────────────────────────────────────────
 const dir = await Deno.makeTempDir({ prefix: 'storage-copy-test-' });
@@ -57,20 +60,27 @@ case "$url" in
     else body=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' "${dir}/files.json" "$name"); fi
     case "$args" in *"Bearer ${SERVICE_KEY}"*) ;; *) code=401 ;; esac ;;
 esac
-[ -n "$out" ] && printf '%s' "$body" > "$out" || printf '%s' "$body"
+if [ -n "$out" ]; then printf '%s' "$body" > "$out" || exit 23; else printf '%s' "$body"; fi
+case "$out" in */menus/*) [ ! -e "${dir}/unread" ] || chmod 000 "$out"; [ ! -e "${dir}/noline" ] || mkdir "$WORK/got.1" ;; esac
 [ -n "$fmt" ] && printf '%s' "$code"
 case "$args" in *--fail*) [ "$code" -ge 400 ] && exit 22 ;; esac
 exit 0
 `);
 await Deno.chmod(`${bin}/curl`, 0o755);
+// A folder that can't be made: with `nofolder` set, mkdir says so the way it does, naming it.
+await Deno.writeTextFile(`${bin}/mkdir`, `#!/bin/bash
+case "$*" in */menus) if [ -e "${dir}/nofolder" ]; then echo "mkdir: cannot create directory '\${!#}': No space left on device" >&2; exit 1; fi ;; esac
+exec /bin/mkdir "$@"
+`);
+await Deno.chmod(`${bin}/mkdir`, 0o755);
 // GitHub's runners have sha256sum; a Mac has shasum.
 const hasSha = (await new Deno.Command('bash', { args: ['-c', 'command -v sha256sum'] }).output()).code === 0;
 if (!hasSha) { await Deno.writeTextFile(`${bin}/sha256sum`, '#!/bin/bash\nexec shasum -a 256 "$@"\n'); await Deno.chmod(`${bin}/sha256sum`, 0o755); }
 
 const list = (files) => JSON.stringify(Object.entries(files).map(([path, body]) => ({ b: path.split('/')[0], n: path.split('/').slice(1).join('/'), s: body.length })));
-async function run({ files = FILES, missing = [], keys = 200, listStatus = 201, pass = 'a-long-passphrase-for-the-test-0123456789' } = {}) {
+async function run({ files = FILES, listed = list(files), missing = [], keys = 200, listStatus = 201, pass = 'a-long-passphrase-for-the-test-0123456789' } = {}) {
   const out = await Deno.makeTempDir({ dir });
-  await Deno.writeTextFile(`${dir}/list.json`, list(files));
+  await Deno.writeTextFile(`${dir}/list.json`, listed);
   await Deno.writeTextFile(`${dir}/missing`, missing.join('\n') + '\n');
   await Deno.writeTextFile(`${dir}/keys_status`, String(keys));
   await Deno.writeTextFile(`${dir}/list_status`, String(listStatus));
@@ -121,6 +131,34 @@ r = await run({ pass: '' });
 ok('no passphrase: the same', r.code === 1 && r.calls.length === 0);
 r = await run({ missing: ['presence-media/site-2/logo.png'] });
 ok('a file that can\'t be fetched: no archive, and it says how many, by number, not by name', r.code === 1 && !r.made.length && r.log.includes('1 of 4 files couldn\'t be fetched') && !r.log.includes('logo.png'), r.log.slice(-300));
+await Deno.writeTextFile(`${dir}/nofolder`, '');
+r = await run();
+await Deno.remove(`${dir}/nofolder`);
+ok('a folder that can\'t be made: no archive, and the log says how many files, naming neither the folder nor the file', r.code === 1 && !r.made.length && r.log.includes('1 of 4 files couldn\'t be fetched') && !/menus|dinner/.test(r.log), r.log.slice(-300));
+await Deno.writeTextFile(`${dir}/unread`, '');
+r = await run();
+await Deno.remove(`${dir}/unread`);
+ok('a file that can\'t be read back: no archive, and the log says so without naming it', r.code === 1 && !r.made.length && r.log.includes('1 of 4 files have no size or fingerprint to check them by. Nothing was uploaded.') && !/menus|dinner/.test(r.log), r.log.slice(-900));
+await Deno.writeTextFile(`${dir}/noline`, '');
+r = await run();
+await Deno.remove(`${dir}/noline`);
+ok('a file whose line can\'t be written down: no archive, and the log gives the two counts and names nothing', r.code === 1 && !r.made.length && r.log.includes('Fetched 3 files but 4 were listed. Nothing was uploaded.') && !/menus|dinner/.test(r.log), r.log.slice(-900));
+// …one that comes back with fewer or more bytes than the list has for it, in an answer curl takes for whole
+const sized = (change) => JSON.stringify(JSON.parse(list(FILES)).map((f) => (f.n.includes('dinner') ? { ...f, s: change(f.s) } : f)));
+for (const [what, change] of [['fewer bytes than on record', (n) => n + 1], ['more bytes than on record', (n) => n - 1], ['bytes where the record says none', () => 0]]) {
+  r = await run({ listed: sized(change) });
+  ok(`a file that comes back with ${what}: no archive, and it says how many, by number`, r.code === 1 && !r.made.length && r.log.includes('1 of 4 files came back with another size than the one on record (their numbers in the list: 1). Nothing was uploaded.') && !/menus|dinner/.test(r.log), r.log.slice(-300));
+}
+r = await run({ listed: sized(() => null) });
+ok('a file with no size on record is copied as before, with the size it has', r.code === 0 && r.made.length === 1 && r.log.includes('Copied 4 files from 2 bucket(s), 45 bytes'), r.log.slice(-300));
+r = await run({ files: { ...FILES, 'client-files/c1/empty.txt': '' } });
+ok('an empty file is copied too', r.code === 0 && r.log.includes('Copied 5 files from 2 bucket(s), 45 bytes'), r.log.slice(-300));
+// …and one whose fingerprint can't be taken: a tool of its own for this one run, put back after it
+const shaWas = await Deno.readTextFile(`${bin}/sha256sum`).catch(() => null);
+await Deno.writeTextFile(`${bin}/sha256sum`, '#!/bin/bash\ncat > /dev/null\nexit 1\n'); await Deno.chmod(`${bin}/sha256sum`, 0o755);
+r = await run();
+if (shaWas === null) await Deno.remove(`${bin}/sha256sum`); else await Deno.writeTextFile(`${bin}/sha256sum`, shaWas);
+ok('files whose fingerprint can\'t be taken: no archive, and the log says how many', r.code === 1 && !r.made.length && r.log.includes('4 of 4 files have no size or fingerprint to check them by. Nothing was uploaded.'), r.log.slice(-300));
 r = await run({ keys: 401 });
 ok('the keys can\'t be read: nothing is read', r.code === 1 && r.log.includes('didn\'t give the project\'s keys (HTTP 401)') && !r.calls.some((c) => c.includes('/storage/')));
 r = await run({ listStatus: 400 });

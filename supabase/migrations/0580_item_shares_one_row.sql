@@ -25,5 +25,6 @@ update public.presence_item_shares set item_id = '*' where item_id is null;
 
 -- rollback: update public.presence_item_shares set item_id = null where item_id = '*';
 --           (the spare rows it removed were older presses of the same switch)
+--           delete from public.presence_change_ledger where number = 580;   -- takes 0580 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(580, 'item_shares_one_row');

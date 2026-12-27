@@ -3,6 +3,7 @@
 --           drop index if exists public.presence_estimates_site_number_uq;
 --           alter table public.presence_estimates drop column if exists number;
 --           (presence_invoice_number: re-create 0250's function; its trigger: 0167's "before insert")
+--           delete from public.presence_change_ledger where number = 421;   -- takes 0421 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Numbers when a paper first goes out (sales item 296) ──
 -- APPLY BY HAND: main's newest change (0430) is above this number, so the release gate (which

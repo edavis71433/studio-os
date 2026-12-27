@@ -35,11 +35,11 @@ export function keptOutsideReads(v: unknown): OutsideReads | null {
   return { at: r.at, host: obj(r.host) as HostCredits | null, stock: obj(r.stock) as StockHealth | null };
 }
 
-/** Builder item 754: what GitHub said about the daily copy and the nightly run is kept beside these
+/** Builder items 754 and 1210: what GitHub said about the daily copies and the nightly run is kept beside these
  *  (ops/outside_copies.ts), so writing fresh answers keeps it. Pure. */
 function keepingGithub(fresh: OutsideReads, was: unknown): OutsideReads {
-  const github = was && typeof was === 'object' ? (was as { github?: unknown }).github : undefined;
-  return github === undefined ? fresh : { ...fresh, github } as OutsideReads;
+  const { github, files } = (was && typeof was === 'object' ? was : {}) as { github?: unknown; files?: unknown };
+  return { ...fresh, ...(github === undefined ? {} : { github }), ...(files === undefined ? {} : { files }) } as OutsideReads;
 }
 
 /** How old the kept answers are, in ms; Infinity when there are none. Pure. */

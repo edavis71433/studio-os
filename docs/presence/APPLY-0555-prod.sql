@@ -13,7 +13,7 @@
 --  If the deploy went first: the line would be refused and the studio not told; nothing else
 --  changes. The release gate stops that order.
 --
---  Rollback: none needed. The kind may stay on the list; it holds nothing on its own.
+--  Rollback: none needed. The kind may stay on the list; it holds nothing on its own. Its number stays in the change ledger.
 --
 --  Covers: supabase/migrations/0555_domain_spend_notice.sql
 -- ===========================================================================

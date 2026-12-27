@@ -9,6 +9,7 @@
 --  Rollback (only if ever needed): drop index if exists public.presence_recurring_invoices_once_uq;
 --    drop index if exists public.presence_invoices_mint_key_uq; alter table public.presence_invoices drop column if exists mint_key;
 --    drop function if exists public.presence_note_visit(uuid, uuid, jsonb);
+--    delete from public.presence_change_ledger where number = 601;   -- takes 0601 out of the change ledger, so the next release stops and asks for it
 -- ===========================================================================
 --
 -- APPLY BEFORE THE RELEASE THAT SHIPS IT (the release refuses to go out until production's

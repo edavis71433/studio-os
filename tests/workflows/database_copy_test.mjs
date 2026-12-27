@@ -53,7 +53,9 @@ const minuteOf = (yml) => { const m = yml.match(/^ {4}- cron: "(\d+) (\d+) \* \*
 ok('runs every day, and by hand', /^ {2}schedule:\n {4}- cron: "\d+ \d+ \* \* \*"/m.test(WF) && /^ {2}workflow_dispatch:$/m.test(WF));
 ok('runs before the copy of the files, so that copy holds every file these rows point at', minuteOf(WF) < minuteOf(read('.github/workflows/storage-copy.yml')), `${minuteOf(WF)} < ${minuteOf(read('.github/workflows/storage-copy.yml'))}`);
 ok('no token, and no checkout in the job that sees production\'s database address', /^permissions: \{\}$/m.test(WF) && !COPY_JOB.includes('actions/checkout'));
-ok('the passphrase check is the first step', steps[0].name?.includes('passphrase') && secretsIn(JSON.stringify(steps[0].env)).join() === 'BACKUP_PASSPHRASE');
+ok('it starts from main and nowhere else, then checks the passphrase', steps[0].name === 'Refuse from anywhere but main' && steps[1].name?.includes('passphrase') && secretsIn(JSON.stringify(steps[1].env)).join() === 'BACKUP_PASSPHRASE');
+// builder item 1024: the day's own run stands on main, and does after that first step what it always did
+ok('…after which the job\'s steps are the ones it always had, in their order', steps.slice(1).map((s) => s.name).join(' | ') === "Refuse to read production without a passphrase | Fetch the pinned Supabase command line | Copy every table's rows, encrypted as they are read | Keep the encrypted copy for 35 days (download it from this run's page)", steps.slice(1).map((s) => s.name).join(' | '));
 ok('only the copy step sees the database address, and the job sees nothing else but the passphrase', steps.filter((s) => JSON.stringify(s.env).includes('SUPABASE_DB_URL')).length === 1 && secretsIn(COPY_JOB).every((n) => ['SUPABASE_DB_URL', 'BACKUP_PASSPHRASE'].includes(n)));
 const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact'));
 ok('uploads only the encrypted file the copy names, and a missing one fails', upload?.with.name === 'database-encrypted' && upload.with.path === '${{ steps.copy.outputs.file }}' && upload.with['if-no-files-found'] === 'error');
@@ -62,7 +64,7 @@ ok('552: the second place is a job of its own, after the copy, with only the buc
 ok('the same pinned command line as the release, never an unpinned one', PIN && PIN === read('.github/workflows/deploy.yml').match(/SUPABASE_CLI_VERSION: "(.+)"/)?.[1] && !/npx[^\n]*\bsupabase(?!@)/.test(WF), PIN);
 ok('nothing can pass on its own failure', !WF.includes('continue-on-error'));
 const DRILL = read('scripts/restore-drill.sh');
-ok('the drill opens it with the same settings it is made with', FLAGS && DRILL.includes(`OPEN=(openssl enc -d ${FLAGS} -pass env:BACKUP_PASSPHRASE)`), FLAGS);
+ok('the drill opens it with the same settings it is made with', FLAGS && DRILL.includes(`openssl enc -d ${FLAGS} -pass env:BACKUP_PASSPHRASE "$@"; }`) && (DRILL.match(/openssl enc/g) || []).length === 1, FLAGS);
 
 // ── A stand-in Supabase command line, and made-up rows ───────────────────────
 const dir = await Deno.makeTempDir({ prefix: 'database-copy-test-' });
@@ -142,7 +144,8 @@ const FAKE = {
   SUPABASE_DB_URL: 'postgresql://postgres.fakeref:fake-db-password@pooler.example.invalid:5432/postgres',
   BACKUP_PASSPHRASE: 'fake-passphrase-'.repeat(4),
 };
-async function runCopy({ secrets = FAKE, fail = '' } = {}) {
+// As the schedule starts it, unless `event` and `ref` say otherwise.
+async function runCopy({ secrets = FAKE, fail = '', event = 'schedule', ref = 'refs/heads/main' } = {}) {
   const work = await Deno.makeTempDir({ dir, prefix: 'work-' });
   const tmp = await Deno.makeTempDir({ dir, prefix: 'tmp-' });
   const [calls, output, summary] = [`${dir}/calls`, `${dir}/output`, `${dir}/summary`];
@@ -154,10 +157,10 @@ async function runCopy({ secrets = FAKE, fail = '' } = {}) {
       continue;
     }
     const env = { PATH: `${bin}:${Deno.env.get('PATH')}`, HOME: dir, TMPDIR: tmp, SUPABASE_CLI_VERSION: PIN,
-      STUB_CALLS: calls, STUB_FIX: fix, STUB_FAIL: fail, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary };
+      GITHUB_EVENT_NAME: event, GITHUB_REF: ref, STUB_CALLS: calls, STUB_FIX: fix, STUB_FAIL: fail, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary };
     for (const [k, v] of Object.entries(step.env)) {
       const secret = v.match(/secrets\.(\w+)/)?.[1];
-      env[k] = secret ? (secrets[secret] ?? '') : v;
+      env[k] = secret ? (secrets[secret] ?? '') : v === '${{ github.ref }}' ? ref : v;
     }
     await Deno.writeTextFile(`${dir}/step.sh`, step.run);
     const { code, stdout, stderr } = await new Deno.Command('bash', { args: ['-e', `${dir}/step.sh`], cwd: work, env, clearEnv: true, stdout: 'piped', stderr: 'piped' }).output();
@@ -201,7 +204,12 @@ ok('no readable row was written anywhere: the only file holding one is the stand
 // ── It refuses, and stops, when it should ────────────────────────────────────
 for (const [label, secrets] of [['missing', { SUPABASE_DB_URL: FAKE.SUPABASE_DB_URL }], ['short', { ...FAKE, BACKUP_PASSPHRASE: 'too-short' }]]) {
   const x = await runCopy({ secrets });
-  ok(`a ${label} passphrase stops the run before production is read`, x.failedAt === steps[0].name && x.calls.length === 0 && x.files.length === 0);
+  ok(`a ${label} passphrase stops the run before production is read`, x.failedAt === steps[1].name && x.calls.length === 0 && x.files.length === 0);
+}
+{ // builder item 1024
+  const away = await runCopy({ event: 'workflow_dispatch', ref: 'refs/heads/try-it' }), byHand = await runCopy({ event: 'workflow_dispatch' });
+  ok('started anywhere but on main it stops at its first step: production isn\'t read and nothing is made', away.failedAt === steps[0].name && away.calls.length === 0 && away.files.length === 0 && away.log.includes('Run this from main. Nothing was done.'));
+  ok('…and by hand from main it makes the copy the schedule makes', byHand.failedAt === null && byHand.files.join() === file && byHand.calls.join() === r.calls.join());
 }
 for (const part of ['roles', 'schema', 'data']) {
   const x = await runCopy({ fail: part });
@@ -273,7 +281,9 @@ async function drill({ archive = copyFile, pass = FAKE.BACKUP_PASSPHRASE, ...stu
 }
 let d = await drill();
 ok('the drill opens the copy and says what it holds, by counts', d.log.includes(`The copy of the database, made ${made}, opened: 4 tables, 6 rows.`), d.log.slice(0, 600));
-ok('…loads it in one go: BEGIN, the whole copy, its scheduled jobs switched off, COMMIT', d.loaded?.startsWith(`BEGIN;\n${opened.body}`) && /\nRESET ALL;\nDO \$drill\$ BEGIN IF to_regclass\('cron\.job'\) IS NOT NULL THEN UPDATE cron\.job SET active = false; END IF; END \$drill\$;\nCOMMIT;\n$/.test(d.loaded ?? ''), (d.loaded ?? '').slice(-200));
+const OFF = 'DO $drill$ DECLARE j record; BEGIN IF to_regclass(\'cron.job\') IS NOT NULL THEN FOR j IN SELECT jobid FROM cron.job WHERE active LOOP PERFORM cron.alter_job(job_id := j.jobid, active := false); END LOOP; END IF; END $drill$;';
+ok('…loads it in one go: BEGIN, the whole copy, its scheduled jobs switched off, COMMIT', d.loaded === `BEGIN;\n${opened.body}RESET ALL;\n${OFF}\nCOMMIT;\n`, (d.loaded ?? '').slice(-400));
+ok('952: …through pg_cron\'s own function: a Supabase project\'s owner may read cron.job but not write to it, so an UPDATE stops the whole load', !/UPDATE\s+cron\.job/i.test((d.loaded ?? '') + DRILL.replace(/^\s*#.*$/gm, '')));
 ok('…checks every table holds the rows the copy says, and that the jobs are off', d.log.includes('Loaded into the drill project in one go') && d.log.includes('Tables holding the rows the copy says: 4 of 4.') && d.log.includes('The copy\'s scheduled jobs are switched off in the drill project, so it calls nothing.'));
 ok('…then goes on to the files (here there is no copy of them, so it stops there)', d.code === 1 && d.log.includes('── Opening the newest copy of the uploaded files ──'));
 ok('…talking only to the drill database: never production, never the Supabase command line', d.calls.length > 0 && d.calls.every((c) => c.startsWith(`psql ${DRILL_URL} `)), d.calls.map((c) => c.slice(0, 60)).join(' | '));
@@ -298,6 +308,20 @@ await new Deno.Command('bash', { args: ['-c', `openssl enc ${FLAGS} -salt -pass 
 await Deno.remove(`${dir}/cut.gz`);
 d = await drill({ archive: cut });
 ok('a copy cut short: it says it isn\'t whole, and loads nothing', d.code === 1 && d.log.includes('isn\'t whole') && d.loaded === null);
+
+// ── Builder item 952: Supabase's own empty tables stay out of the load ───────
+// Two of its storage tables can be read but not written to by the project's owner, and a COPY into
+// them is refused even with no rows. So a table that isn't ours and holds nothing is left out of the
+// load, its two lines left blank so the line a failed load names is still the copy's own.
+const THEIRS = 'COPY "storage"."buckets_vectors" ("id") FROM stdin;\n\\.\n\n\nCOPY "storage"."buckets" ("id") FROM stdin;\npresence-media\n\\.\n\n\n';
+await fixtures({ data: DATA.replace('COPY "public"."presence_empty"', `${THEIRS}COPY "public"."presence_empty"`) });
+const v = await runCopy();
+const vOpened = v.failedAt === null ? await open(`${v.work}/${file}`, FAKE.BACKUP_PASSPHRASE) : { body: '' };
+d = await drill({ archive: `${v.work}/${file}` });
+ok('952: a table of Supabase\'s own that the copy holds no rows for is left out of the load, and nothing else is', vOpened.body.includes(THEIRS) && d.loaded === `BEGIN;\n${vOpened.body.replace('COPY "storage"."buckets_vectors" ("id") FROM stdin;\n\\.\n', '\n\n')}RESET ALL;\n${OFF}\nCOMMIT;\n`
+  && d.loaded.includes('COPY "storage"."buckets" ("id") FROM stdin;\npresence-media\n\\.\n') && d.loaded.includes('COPY "public"."presence_empty" ("id") FROM stdin;\n\\.\n'), (d.loaded ?? '').slice(0, 1500));
+ok('…so the lines of a load are still the copy\'s, and the table is still looked for after it', d.loaded?.split('\n').length === vOpened.body.split('\n').length + 4 && d.log.includes('opened: 6 tables, 7 rows.') && d.log.includes('Tables holding the rows the copy says: 5 of 6.') && d.log.includes('  differs: "storage"."buckets_vectors"'), d.log.slice(0, 900));
+await fixtures();
 
 // ── Builder item 545: the copies of Google reviews are left out ──────────────
 // Google lets them be kept 30 days at most, and a copy is kept 35. The pinned command line turns

@@ -17,6 +17,7 @@
 --
 --  Rollback (only if ever needed):
 --    alter table public.presence_settings drop column if exists message_bubble;
+--    delete from public.presence_change_ledger where number = 389;   -- takes 0389 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0389_message_bubble.sql
 -- ===========================================================================

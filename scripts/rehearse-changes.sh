@@ -11,15 +11,15 @@
 #      0005 are fenced and production never applied them, so they're left out here too
 #      (the same rule as scripts/isolation-scratch.sh);
 #   2. runs each apply pack numbered 0260 or later (docs/presence/APPLY-NNNN-prod.sql)
-#      that hasn't run on production yet, in order, twice: a pack has to be safe to run
-#      again, because the SQL editor makes that easy;
+#      in order, twice: a pack has to be safe to run again, because the SQL editor makes
+#      that easy, and because the release asks for it again after an undo (item 881);
 #   3. checks the ledger (presence_change_ledger, migration 0260): every migration from
 #      0260 on wrote its number, every pack wrote its number on each run, the newest file
 #      in supabase/migrations is in the ledger, and the question the release asks
 #      production before it goes out (deploy.yml, "Database changes are in place": which
 #      of this commit's changes from 0260 on aren't there) finds none missing.
-#      Changes that predate the ledger (APPLY-0260's backfill list, 0265 to 0267 among
-#      them) don't write themselves, and their packs already ran on production.
+#      Migrations that predate the ledger (APPLY-0260's backfill list, 0265 to 0267 among
+#      them) don't write themselves, so only their packs are asked for a number.
 #
 # Nothing here reads a repository secret or reaches production. Needs docker, node (npx).
 # Local use, with Docker running:
@@ -83,18 +83,17 @@ psql_ -c 'select 1' > /dev/null || fail "The scratch database started but doesn'
 
 # ── 2. Every apply pack from the ledger's start, in order, twice ─────────────────
 # The numbers APPLY-0260 backfills ran on production before the ledger existed (0265 to
-# 0267 among them): their packs have run there already, so they aren't rehearsed, and they
-# don't write themselves into the ledger.
+# 0267 among them), so their migrations don't write themselves into the ledger. The packs of
+# those three do, for a run after an undo, and are rehearsed like the rest.
 backfilled=" $(sed -nE "s/^  \(([0-9]+), '[a-z0-9_-]*', 'backfill'\),?$/\1/p" "$REPO/docs/presence/APPLY-0260-prod.sql" | tr '\n' ' ')"
 is_backfilled() { case "$backfilled" in *" $1 "*) return 0 ;; esac; return 1; }
 packs=()
 for f in "$REPO"/docs/presence/APPLY-[0-9][0-9][0-9][0-9]-prod.sql; do
   n=$((10#$(basename "$f" | sed -E 's/^APPLY-([0-9]{4})-prod\.sql$/\1/')))
   [ "$n" -ge "$FIRST_LEDGER" ] || continue
-  is_backfilled "$n" && continue
   packs+=("$f")
 done
-echo "apply packs from $FIRST_LEDGER on, not yet on production: ${#packs[@]}"
+echo "apply packs from $FIRST_LEDGER on: ${#packs[@]}"
 # A pack may bring its own rehearsal (builder item 810): tests/rehearsal/NNNN_*.sql seeds a few made-up rows
 # above the line "-- the pack runs here", the pack runs twice on them, and the part below that line checks
 # what it did (an exception there fails the rehearsal) and removes the rows.

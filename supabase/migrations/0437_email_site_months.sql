@@ -1,6 +1,7 @@
 -- rollback:
 --   drop function if exists public.presence_site_email_count(uuid);
 --   drop table if exists public.presence_email_site_months;
+--   delete from public.presence_change_ledger where number = 437;   -- takes 0437 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Emails sent, counted per website too (builder item 373) ──
 -- Safe to apply before or after the release that ships item 373; the release gate waits for it.
