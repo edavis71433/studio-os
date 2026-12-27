@@ -2878,7 +2878,7 @@ function renderBlocksCard() {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
       if (blk.image_media_id) picRow.appendChild(mediaThumb(blk.image_media_id));
       const pick = el("button", null, blk.image_media_id ? "Change map image" : "Add a map image (optional)"); pick.type = "button"; pick.style.cssText = miniBtn;
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; }); });
       picRow.appendChild(pick); sub.appendChild(picRow);
       sub.appendChild(el("div", "hint", "Privacy-safe by design: your own image plus a “Get directions” link — no third-party map embed, so no trackers on your site."));
     } else if (def.proseSimple) {
@@ -2911,7 +2911,7 @@ function renderBlocksCard() {
       [cap, alt, lk, sz].forEach((inp) => inp.addEventListener("change", commit));
       dec.addEventListener("change", commit);
       alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1";
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_id = id || undefined; }); });
       picRow.appendChild(pick); sub.appendChild(picRow); sub.append(sz, cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
       sub.appendChild(el("div", "hint", "Alt text helps screen readers and search — describe what's in the photo. Tick “decorative” only for backgrounds/flourishes that add no information."));
     } else if (def.imageTextSimple) {
@@ -2946,7 +2946,7 @@ function renderBlocksCard() {
         BLOCKS_WORK[idx] = wLook(idx, o);
       };
       [ta, side, bl, bu, ...nums.map((f) => f.input)].forEach((inp) => inp.addEventListener("change", commit));
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_id = id || undefined; }); });
       // item 224: in the inspector the photo's side is an arrangement on the Layout tab; the
       // select stays behind the scenes so a Content edit keeps the side that was picked there
       const inPane = sub.classList && sub.classList.contains("ins-pane");
@@ -2971,7 +2971,7 @@ function renderBlocksCard() {
       const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss;
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].file_id = id || undefined; }, { files: true }); });   // list line 304: a file, a PDF too
       picRow.appendChild(pick); sub.appendChild(picRow); sub.appendChild(lb);
       sub.appendChild(el("div", "hint", "Visitors get a clear “Download …” link. The file is served from your own site — nothing external loads."));
     } else if (def.tocSimple) {
@@ -3318,6 +3318,9 @@ function aiField(inputEl, opts) {
   trigger.addEventListener("click", () => { panel.hidden = !panel.hidden; if (!panel.hidden) menu(); else panel.innerHTML = ""; });
   return wrap;
 }
+// A photo, or a file, for a section, picked from its panel: the panel shows it and so does the page, which kept "Add photos to
+// this gallery" until the save had come back (builder item 969). A `put` that gives back false changed nothing.
+function pickInto(put, opts) { openPicker((got) => { if (put(got) !== false) { renderBlocksCard(); dcLiveFromPanel(); } }, opts); }
 // FD-T17 media block editors — pick photos from your library (openPicker → media id).
 function renderMediaBlockBody(def, blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
@@ -3346,7 +3349,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       x.style.cssText = "position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;background:var(--clay,#a3423a);color:var(--fill-ink,#fff);cursor:pointer;font-size:13px;line-height:1";
       // captions[] stays INDEX-ALIGNED with image_ids — a removed photo takes its
       // caption with it (the server re-validates the same alignment).
-      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); });
+      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); dcLiveFromPanel(); });
       chip.appendChild(x); cell.appendChild(chip);
       const mv = el("div", "gal-mv");
       const left = icoBtn("up", "Move photo " + (k + 1) + " earlier", null, 14); left.disabled = k === 0; left.addEventListener("click", () => moveTo(k, k - 1));
@@ -3387,7 +3390,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     });
     sub.appendChild(grid);
     const add = el("button", null, "+ Add photos"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
+    add.addEventListener("click", () => { commitTitle(); pickInto((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (!list.length) return false; const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); }, { many: true }); });   // item 317: several at once
     sub.appendChild(add);
     if (isGallery) {
       // G18 (DM-11): the opt-in, zero-JS tap-to-zoom lightbox — a FIELD, not a
@@ -3414,7 +3417,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     const posterRow = el("div"); posterRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
     if (blk.poster_id) posterRow.appendChild(mediaThumb(blk.poster_id));
     const pick = el("button", null, blk.poster_id ? "Change poster" : "Add poster image"); pick.type = "button"; pick.style.cssText = miniBtn;
-    pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].poster_id = id || undefined; renderBlocksCard(); }); });
+    pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].poster_id = id || undefined; }); });
     posterRow.appendChild(pick); sub.appendChild(posterRow);
   } else if (def.mediaKind === "ba") {
     const items = Array.isArray(blk.items) ? blk.items : [];
@@ -3426,7 +3429,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         cell.appendChild(el("span", "hint", j ? "After" : "Before"));
         if (pair[key]) cell.appendChild(mediaThumb(pair[key]));
         const pb = el("button", null, pair[key] ? "Change" : "Choose"); pb.type = "button"; pb.style.cssText = miniBtn;
-        pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { if (id) { cur().items[k][key] = id; renderBlocksCard(); } }); });
+        pb.addEventListener("click", () => { commitTitle(); pickInto((id) => !!id && (cur().items[k][key] = id)); });
         cell.appendChild(pb); pics.appendChild(cell);
       });
       row.appendChild(pics);
@@ -3693,7 +3696,7 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px";
     if (m.media_id) photo.appendChild(mediaThumb(m.media_id));
     const pb = el("button", null, m.media_id ? "Change photo" : "Add photo"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().members[k].media_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().members[k].media_id = id || undefined; }); });
     photo.appendChild(pb);
     const fields = el("div"); fields.style.cssText = "flex:1;min-width:180px";
     const nm = el("input"); nm.type = "text"; nm.placeholder = "Name"; nm.value = m.name || ""; nm.style.cssText = inputCss;
@@ -3756,7 +3759,7 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin:6px 0";
     if (t.image_id) photo.appendChild(mediaThumb(t.image_id));
     const pb = el("button", null, t.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().tabs[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().tabs[k].image_id = id || undefined; }); });
     photo.appendChild(pb);
     const bd = el("textarea"); bd.value = t.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "What’s inside this tab…";
     bd.rows = Math.max(3, (t.body || "").split("\n").length + 1);
@@ -3793,9 +3796,9 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
     cap.addEventListener("change", () => { cur().slides[k].caption = cap.value.trim() || undefined; });
     const acts = el("div"); acts.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
     const ch = el("button", null, sl.image_id ? "Change image" : "Choose image"); ch.type = "button"; ch.style.cssText = miniBtn;
-    ch.addEventListener("click", () => { commitTitle(); openPicker((id) => { if (id) { cur().slides[k].image_id = id; renderBlocksCard(); } }); });
+    ch.addEventListener("click", () => { commitTitle(); pickInto((id) => !!id && (cur().slides[k].image_id = id)); });
     const rm = el("button", null, "Remove"); rm.type = "button"; rm.style.cssText = miniBtn;
-    rm.addEventListener("click", () => { commitTitle(); cur().slides.splice(k, 1); renderBlocksCard(); });
+    rm.addEventListener("click", () => { commitTitle(); cur().slides.splice(k, 1); renderBlocksCard(); dcLiveFromPanel(); });
     // item 317: slides reorder with the arrows (44px on a touch screen)
     const mv = (to) => { if (to < 0 || to >= slides.length) return; commitTitle(); const s2 = cur().slides; const [x] = s2.splice(k, 1); s2.splice(to, 0, x); renderBlocksCard(); dcLiveFromPanel(); };
     const up = icoBtn("up", "Move slide " + (k + 1) + " earlier", "rw-b", 14); up.disabled = k === 0; up.addEventListener("click", () => mv(k - 1));
@@ -3805,7 +3808,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
   });
   if (slides.length < 12) {
     const add = el("button", null, "+ Add slides"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, 12 - slides.length); if (list.length) { const b = BLOCKS_WORK[idx]; b.slides = (b.slides || []).concat(list.map((id) => ({ image_id: id }))); renderBlocksCard(); } }, { many: true }); });   // item 317
+    add.addEventListener("click", () => { commitTitle(); pickInto((got) => { const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, 12 - slides.length); if (!list.length) return false; const b = BLOCKS_WORK[idx]; b.slides = (b.slides || []).concat(list.map((id) => ({ image_id: id }))); }, { many: true }); });   // item 317
     sub.appendChild(add);
   }
   sub.appendChild(el("div", "hint", "Up to 12 slides. Visitors swipe on phones or scroll with the keyboard — no plugins, and every image keeps its alt text."));
@@ -3881,7 +3884,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
     const pb = el("button", null, c.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().columns[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().columns[k].image_id = id || undefined; }); });
     photo.appendChild(pb); row.appendChild(photo);
     const bd = el("textarea"); bd.value = c.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "This column’s text…";
     bd.rows = Math.max(3, (c.body || "").split("\n").length + 1);
@@ -3998,7 +4001,7 @@ function renderCardsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
     const pb = el("button", null, c.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().cards[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().cards[k].image_id = id || undefined; }); });
     photo.appendChild(pb); row.appendChild(photo);
     const hd = el("input"), tx = el("input"), lk = el("input");
     hd.placeholder = "Card title"; hd.value = c.heading || "";
