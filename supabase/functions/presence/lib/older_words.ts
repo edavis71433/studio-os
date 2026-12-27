@@ -8,37 +8,44 @@ import { typedNote } from './invoice_note.ts';
 import { clientWorkName, withWork } from './client_words.ts';
 
 /** What was made or changed before this day may hold the old words; from the release of sales items 438 and 446 on, nothing
- *  new does. Nothing stored tells the two apart, so it is a day, and a later one than the release is the safe side: too late,
- *  a line or a note typed since that is just such a title is read as the server's; too early, a client reads the studio's own words. */
+ *  new does. A later day than the release is the safe side: too late, a note typed since that begins like a title before it is
+ *  read as the server's; too early, a client reads the studio's own words. */
 const OLD_WORDS_UNTIL = '2027-03-01';
-type Line = { label?: unknown; tax_pct?: unknown } | null;
+type Line = { label?: unknown; qty?: unknown; tax_pct?: unknown; taxed?: unknown; unit_cents?: unknown } | null;
 /** The invoice with the client's name for the work, or none, where the deal's title stood. What a person typed stays, but a
  *  note that ends in that very title. When the deal can't be read, the server's own words are its title and the work. */
 export async function asClientReads<T extends { id?: unknown; title?: unknown; description?: unknown; lines?: unknown; deal_id?: unknown; created_at?: unknown }>(siteId: string, inv: T): Promise<T> {
   const say = (x: unknown) => String(x ?? '').trim(), title = say(inv.title), words = say(inv.description);
   const lines = Array.isArray(inv.lines) ? inv.lines as Line[] : [], fee = (l: Line) => /^late fee\b/i.test(say(l?.label));
-  const mine = lines.filter((l) => l && l.tax_pct === undefined && !fee(l));   // without a late fee's line and the tax's
+  const without = (all: Line[]) => all.filter((l) => l && l.tax_pct === undefined && !fee(l)), mine = without(lines);   // a late fee's line and the tax's
   const asNote = lines.length > 0 && !!typedNote(inv);   // these words would print as a note
-  // the tax tick on a deal's page billed one line that was the deal's own title, from Dec 22 until sales item 446
-  const ticked = mine.length === 1 && lines.some((l) => l?.tax_pct !== undefined) && say(inv.created_at) < OLD_WORDS_UNTIL;
-  if (!UUID_RE.test(say(inv.deal_id)) || (!asNote && !ticked && ![words, ...lines.map((l) => say(l?.label))].some((s) => s.includes(' — ')))) return inv;
+  const old = say(inv.created_at) < OLD_WORDS_UNTIL, other = (l: Line) => old && !!l && l.tax_pct === undefined && say(l.label) !== title;
+  // the tax tick on a deal's page billed one line that was the deal's title that day, from Dec 22 until sales item 446, on an
+  // invoice called Invoice, with nothing under it but waiting costs. A line typed in a form has a price each, and one typed in
+  // + Create has none, but there the first line is the title and what else is typed stands under it: those stay as typed
+  const tickOf = (all: Line[]): Line => { const [l, ...rest] = without(all); return l && other(l) && say(l.label) !== 'Invoice' && l.taxed === true && l.unit_cents === undefined && Number(l.qty) === 1 && rest.every((c) => /^cost: /i.test(say(c?.label))) ? l : null; };
+  if (!UUID_RE.test(say(inv.deal_id)) || (!asNote && !lines.some(other) && ![words, ...lines.map((l) => say(l?.label))].some((s) => s.includes(' — ')))) return inv;
   const deal = await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${siteId}&select=title&limit=1`).catch(() => null);
   const known = !!deal?.ok && Array.isArray(deal.json), own = known ? say(deal!.json[0]?.title) : '', tail = ' — ' + own;
-  // until sales item 438 a changed title left the one before it in those words
-  const ours = (known ? !!own && words.endsWith(tail) : words.includes(' — ') && !typedNote(inv)) || (asNote && (await titlesBefore(siteId, inv)).some((t) => words === t || words.startsWith(t + ' — ')));
+  const isOwn = (l: Line) => !!own && other(l) && say(l?.label) === own, maybe = tickOf(lines);
+  const past = asNote || (maybe && title !== 'Invoice') || lines.some((l) => isOwn(l) && l !== maybe) ? await changesBefore(siteId, inv) : [], before = (field: string) => past.filter((c) => c?.field === field);
+  // until sales item 438 a changed title left the one before it in those words. A note somebody typed is in the history as
+  // one, also when it says what the title said until then
+  const ours = (known ? !!own && words.endsWith(tail) : words.includes(' — ') && !typedNote(inv))
+    || (asNote && !before('description').some((c) => say(c.to) === words) && before('title').map((c) => say(c.from)).some((t) => !!t && (words === t || words.startsWith(t + ' — '))));
   // a line is the server's when a late fee wrote it: from the words kept then, or from the title. Its title changed after
   // the fee, it says the one before, and is the only line over that fee
   const its = (l: Line) => !!own && say(l?.label).endsWith(tail) && ([words, title + tail].includes(say(l?.label)) || (mine.length === 1 && mine[0] === l && lines.some(fee)));
-  const bare = (l: Line) => ticked && !!own && own !== title && mine[0] === l && say(l?.label) === own;
+  // …the tick's, also when a form has saved it since with its amount or its tax changed
+  const tick = maybe && (isOwn(maybe) || title === 'Invoice' || before('title').some((c) => say(c.from) === 'Invoice')) ? maybe : null;
+  const bare = (l: Line) => (!!tick && l === tick) || (isOwn(l) && before('lines').some((c) => Array.isArray(c.from) && isOwn(tickOf(c.from))));
   if (!ours && !lines.some((l) => its(l) || bare(l))) return inv;
   const work = await clientWorkName(siteId, inv.deal_id);
   const said = (l: Line) => (its(l) ? { ...l, label: withWork(say(l?.label).slice(0, -tail.length), work) } : bare(l) ? { ...l, label: withWork(title, work) } : l);
   return { ...inv, ...(ours ? { description: withWork(title, work) } : {}), ...(lines.length ? { lines: lines.map(said) } : {}) };
 }
-/** The titles this invoice had before sales item 438, from its deal's history: one changed since takes its words along. When
- *  that can't be read: none. */
-async function titlesBefore(siteId: string, inv: { id?: unknown; deal_id?: unknown }): Promise<string[]> {
+/** What was changed on this invoice before that day, from its deal's history. When that can't be read: nothing. */
+async function changesBefore(siteId: string, inv: { id?: unknown; deal_id?: unknown }): Promise<any[]> {
   const r = await svc(`presence_deal_events?deal_id=eq.${inv.deal_id}&site_id=eq.${siteId}&kind=eq.invoice_changed&created_at=lt.${OLD_WORDS_UNTIL}&detail->>invoice_id=eq.${encodeURIComponent(String(inv.id || ''))}&select=detail&limit=200`).catch(() => null);
-  const changes = (r?.ok && Array.isArray(r.json) ? r.json : []).flatMap((e: any) => (Array.isArray(e?.detail?.changes) ? e.detail.changes : []));
-  return changes.filter((c: any) => c?.field === 'title').map((c: any) => String(c.from ?? '').trim()).filter(Boolean);
+  return (r?.ok && Array.isArray(r.json) ? r.json : []).flatMap((e: any) => (Array.isArray(e?.detail?.changes) ? e.detail.changes : []));
 }

@@ -119,12 +119,45 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
   ok('…or “Invoice” alone, with no proposal, as a new one does', docs.every((x) => !x.includes('haggle')) && docs[0].includes('|Invoice|$500.00|Tax (9.5%)|$47.50|'), docs[0].slice(0, 700));
   docs = await opened({ ...ticked, title: 'December', description: 'Invoice', amount_cents: 57250, late_fee_cents: 2500, lines: [...ticked.lines, { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 }] });
   ok('…also with its title changed since, and a late fee under it', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|December — ${WORK}|$500.00|Tax (9.5%)|$47.50|Late fee (added 2026-12-20)|$25.00|`), docs[0].slice(0, 700));
-  docs = await opened({ ...ticked, description: 'Invoice', lines: [{ ...ticked.lines[0], label: 'Two days of photos' }, ticked.lines[1]] });
+  docs = await opened({ ...ticked, description: 'Invoice', lines: [{ ...ticked.lines[0], label: 'Two days of photos', unit_cents: 50000 }, ticked.lines[1]] });
   ok('…and a line somebody typed there stays as they typed it', docs[0].includes('|Two days of photos|$500.00|'), docs[0].slice(0, 700));
   docs = await opened({ ...ticked, description: `Invoice — ${WORK}`, created_at: '2027-03-10T00:00:00Z' });
   ok('…and on one made since then the line is as it was typed: the server writes no such line any more', docs[0].includes(`|${PRIVATE}|$500.00|Tax (9.5%)|$47.50|`), docs[0].slice(0, 700));
   docs = await opened({ ...ticked, title: PRIVATE, description: PRIVATE }, { presence_proposals: [] });
   ok('…and so does one that is the title they gave the invoice too', docs[0].includes(`|${PRIVATE}|$500.00|Tax (9.5%)|`), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, title: 'Final balance', description: 'Final balance', lines: [{ ...ticked.lines[0], unit_cents: 50000 }, ticked.lines[1]] }, { presence_proposals: [] });
+  ok('…and one with tax that somebody typed in a form, in the same words as the deal’s title: a form keeps its price each', docs[0].includes(`|${PRIVATE}|$500.00|Tax (9.5%)|`), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, description: `Invoice — ${WORK}`, amount_cents: 56750, lines: [ticked.lines[0], { label: 'Cost: Fonts', qty: 1, amount_cents: 2000 }, ticked.lines[1]] });
+  ok('…with a cost that rode along: the tick’s line says it too, the cost its own words', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|Invoice — ${WORK}|$500.00|Cost: Fonts|$20.00|Tax (9.5%)|$47.50|`), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, description: 'Invoice', lines: [{ ...ticked.lines[0], label: 'Corner Café, asks for a discount' }, ticked.lines[1]] });
+  ok('…its deal renamed since: nor the title it had then', docs.every((x) => !x.includes('discount')) && docs[0].includes(`|Invoice — ${WORK}|$500.00|`), docs[0].slice(0, 700));
+  for (const [what, b, line] of [['its amount', { amount_cents: 65700, tax_pct: 9.5, lines: [{ label: PRIVATE, qty: 1, unit_cents: 60000, amount_cents: 60000, taxed: true }] }, '|Invoice|$600.00|Tax (9.5%)|$57.00|'], ['its tax taken off', { amount_cents: 50000, lines: [{ label: PRIVATE, qty: 1, unit_cents: 50000, amount_cents: 50000, taxed: false }] }, '|Invoice|$500.00|Amount due|']]) {
+    seed([stored({ ...ticked, description: 'Invoice' })], { presence_proposals: [] }); await change(b);
+    const v = await S.docRow('invoice', INV, SITE), t = text(paper(v, await docContextFor(SITE, 'invoice', v)));
+    ok(`…${what} changed in the form since, which showed that line: the same`, !t.includes('haggle') && t.includes(line), t.slice(0, 700));
+  }
+  // + Create sends its lines without a price each, as that tick did: what is typed there is the client's to read, now and
+  // after the title is changed
+  const TAX = { presence_settings: [{ site_id: SITE, invoice_tax_rate: 9.5 }] }, prints = { label: 'Prints', qty: 1, amount_cents: 20000, taxed: true };
+  for (const [what, title, first, more, line] of [
+    ['two lines', 'Photo day', { label: 'Photo day', taxed: true }, [prints], 'Photo day|$300.00|Prints|$200.00|Tax (9.5%)|$47.50|'],
+    ['What for left empty and a line under it', undefined, { label: 'Invoice' }, [prints], 'Invoice|$300.00|Prints|$200.00|Tax (9.5%)|$19.00|'],
+    ['one line', 'Photo day', { label: 'Photo day', taxed: true }, [], 'Photo day|$300.00|Tax (9.5%)|$28.50|'],
+  ]) {
+    seed([], TAX); await bill({ title, tax_pct: 9.5, amount_cents: 30000 + more.length * 20000, lines: [{ qty: 1, amount_cents: 30000, ...first }, ...more] });
+    const read = async () => { const v = await S.docRow('invoice', only().id, SITE); return text(paper(v, await docContextFor(SITE, 'invoice', v))); };
+    const t = await read(); await call(CH.handleInvoiceEdit, only().id, { resend: false, title: 'December' }, 'PATCH');
+    const t2 = await read(), then = more.length ? line : line.replace('Photo day', 'December');   // one line that is the title follows it (sales item 405)
+    ok(`an invoice with tax made in + Create, ${what}: every line as it was typed`, t.includes('|Amount|' + line), t.slice(0, 700));
+    ok('…and with its title changed since', t2.includes('|December|') && t2.includes('|Amount|' + then), t2.slice(0, 700));
+  }
+  docs = await opened({ title: 'December', description: 'December', amount_cents: 34850, lines: [{ label: 'Photo day', qty: 1, amount_cents: 30000, taxed: true }, { label: 'Cost: Fonts', qty: 1, amount_cents: 2000 }, { label: 'Tax (9.5%)', qty: 1, amount_cents: 2850, tax_pct: 9.5 }] },
+    { presence_deal_events: [{ ...renamed.presence_deal_events[0], detail: { invoice_id: INV, changes: [{ field: 'title', from: 'Photo day', to: 'December' }] } }] });
+  ok('…a cost that rode along, too', docs[0].includes('|Photo day|$300.00|Cost: Fonts|$20.00|'), docs[0].slice(0, 700));
+  // words typed in Title, then moved to the note: the history has them as both
+  seed([stored({ title: THANKS, description: `${THANKS} — ${WORK}` })]); await change({ title: 'Balance at launch', description: THANKS });
+  { const v = await S.docRow('invoice', INV, SITE), t = text(paper(v, await docContextFor(SITE, 'invoice', v)));
+    ok('a note that says what the title said until then, typed as one: it prints', t.includes(`|Balance at launch|$500.00|`) && t.includes(`|Note|${THANKS}|`), t.slice(0, 700)); }
   docs = await opened({ title: 'Balance at launch', description: 'Balance at launch', lines: [{ label: 'Photos — Corner Café, likes to haggle', qty: 1, amount_cents: 50000 }] });
   ok('a line somebody typed stays as they typed it', docs[0].includes('|Photos — Corner Café, likes to haggle|$500.00|'), docs[0].slice(0, 700));
   const up = globalThis.fetch; globalThis.fetch = (u, i) => (/\/presence_deals\?.*select=title&/.test(String(u)) ? Promise.reject(new DOMException('timed out', 'TimeoutError')) : up(u, i));
@@ -132,7 +165,10 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
   ok('the deal can’t be read just then: the paper is still made', docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 300));
   globalThis.fetch = (u, i) => (/\/presence_deals\?.*select=title&/.test(String(u)) ? Promise.reject(new DOMException('timed out', 'TimeoutError')) : up(u, i));
   docs = await opened({ title: 'December care', description: `December care — ${PRIVATE}` }).catch((e) => [String(e), '']); globalThis.fetch = up;
-  ok('…and doesn’t say a title nobody could check', none(docs) && docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 300)); }
+  ok('…and doesn’t say a title nobody could check', none(docs) && docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 300));
+  globalThis.fetch = (u, i) => (/\/presence_deals\?.*select=title&/.test(String(u)) ? Promise.reject(new DOMException('timed out', 'TimeoutError')) : up(u, i));
+  docs = await opened({ ...ticked, description: `Invoice — ${WORK}` }).catch((e) => [String(e), '']); globalThis.fetch = up;
+  ok('…nor on the line the tax tick wrote', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|Invoice — ${WORK}|$500.00|Tax (9.5%)|`), docs[0].slice(0, 700)); }
 
 // ── 2. a new invoice ──
 seed(); let r = await bill({ amount_cents: 50000, title: 'Balance at launch', description: THANKS });
