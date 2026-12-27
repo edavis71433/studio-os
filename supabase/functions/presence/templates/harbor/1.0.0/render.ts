@@ -72,9 +72,9 @@ nav.primary a[aria-current="page"]{color:var(--accent);border-bottom-color:var(-
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--steel);border-bottom:2px solid var(--accent);border-radius:var(--radius,10px);padding:22px;transition:transform .12s,box-shadow .12s}
 .svc:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(27,42,74,.12)}
-.svc .nm{font-weight:700;font-size:1.06rem;color:var(--accent)}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
-.svc .pr{color:var(--steel-dark);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
+:is(.svc,.price-tier,.team-card) .nm{font-weight:700;font-size:1.06rem;color:var(--accent)}
+:is(.svc,.price-tier,.team-card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.price-tier,.team-card) .pr{color:var(--steel-dark);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
 .svc img{width:100%;height:auto;border-radius:var(--radius,6px);margin-top:12px}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 .cat-h{margin-top:38px;border-left:3px solid var(--accent);padding-left:12px}

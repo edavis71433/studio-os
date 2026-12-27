@@ -66,9 +66,9 @@ nav.primary a[aria-current="page"]{color:var(--accent);background:var(--card);bo
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:var(--radius,8px);padding:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04);transition:border-color .12s}
 .svc:hover{border-color:#3a4150}
-.svc .nm{font-weight:800;font-size:1.06rem;letter-spacing:-.01em}
-.svc .ds{color:var(--soft);font-size:.94rem;margin-top:6px}
-.svc .pr{color:var(--accent);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
+:is(.svc,.price-tier,.team-card) .nm{font-weight:800;font-size:1.06rem;letter-spacing:-.01em}
+:is(.svc,.price-tier,.team-card) .ds{color:var(--soft);font-size:.94rem;margin-top:6px}
+:is(.svc,.price-tier,.team-card) .pr{color:var(--accent);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
 .svc img{width:100%;height:auto;border:1px solid var(--line);border-radius:var(--radius,6px);margin-top:12px}
 .cat-h{margin-top:38px;padding-bottom:8px;border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.14em;font-size:.85rem}
 h2.cat-h{margin-bottom:0}
@@ -311,6 +311,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 :where(a:not([class])){color:var(--accent-dark,var(--accent))}
+.hero{overflow-wrap:anywhere}.built,footer.site .cols{overflow-wrap:break-word}
 .built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
@@ -364,7 +365,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 </main>
 <footer class="site"><div class="wrap">
   <div class="cols">
-    <div><h2>Ember Boxing &amp; Strength</h2><address>5300 Lankershim Blvd<br>North Hollywood, CA 91601</address><p><a href="tel:8185550152">(818) 555-0152</a><br><a href="mailto:coach@emberboxing.example">coach@emberboxing.example</a></p><p><a href="https://instagram.com/emberboxing.example" rel="noopener">Instagram</a> · <a href="https://youtube.com/@emberboxing.example" rel="noopener">Youtube</a></p></div>
+    <div><h2>Ember Boxing &amp; Strength</h2><address>5300 Lankershim Blvd<br>North Hollywood, CA 91601</address><p><a href="tel:8185550152">(818) 555-0152</a><br><a href="mailto:coach@emberboxing.example"><span>coach@<wbr>emberboxing.<wbr>example</span></a></p><p><a href="https://instagram.com/emberboxing.example" rel="noopener">Instagram</a> · <a href="https://youtube.com/@emberboxing.example" rel="noopener">Youtube</a></p></div>
     <div><table class="hours" data-pr="location.hours"><caption>Hours</caption><tbody><tr data-day="mon"><th scope="row">Monday</th><td>6am–9pm</td></tr><tr data-day="tue"><th scope="row">Tuesday</th><td>6am–9pm</td></tr><tr data-day="wed"><th scope="row">Wednesday</th><td>6am–9pm</td></tr><tr data-day="thu"><th scope="row">Thursday</th><td>6am–9pm</td></tr><tr data-day="fri"><th scope="row">Friday</th><td>6am–8pm</td></tr><tr data-day="sat"><th scope="row">Saturday</th><td>8am–2pm</td></tr><tr data-day="sun"><th scope="row">Sunday</th><td>9am–12pm</td></tr></tbody></table><div class="holiday" data-tz="America/Los_Angeles"><strong>Special hours</strong><ul><li><time datetime="2026-11-26">Thu Nov 26</time>: 8am–11am<br>Thanksgiving</li><li><time datetime="2026-12-24">Thu Dec 24</time>: Closed<br>Christmas Eve</li></ul></div></div>
   </div>
   <div class="credit"><span>© <span class="credit-year">2026</span> Ember Boxing &amp; Strength</span><span><a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a></span></div>

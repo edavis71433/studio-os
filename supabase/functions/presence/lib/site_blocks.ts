@@ -1428,6 +1428,21 @@ export function plainPrice(p?: string | null): { price: string; priceCurrency: s
   const m = /^\s*([$£€]?)\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*$/.exec(String(p ?? ''));
   return m ? { price: m[2].replace(/,/g, '') + (m[3] || ''), priceCurrency: PRICE_CURRENCY[m[1]] || 'USD' } : undefined;
 }
+/** Builder item 959: what a strip that scrolls sideways needs to be moved with the keyboard: a tab stop, as Safari gives
+ *  a box that scrolls none of its own, and a name to be read out when the keyboard lands on it (the slideshow has both). */
+const stripKeys = (name: string, attr: (s: string) => string): string => ` tabindex="0" role="group" aria-label="${attr(name)}"`;
+/** Builder item 966, in a table's cell: every word stays whole, so only one longer than words are (an email or web address)
+ *  is told where it may wrap: after an @, a dot, a slash, a dash or an underscore, and before a capital inside it, as in
+ *  a business named by its web address (item 968). The words themselves never change. */
+export const cellWords = (t: string, esc: (s: string) => string): string =>
+  t.split(/(\s+)/).map((w) => (w.length > 20 ? esc(w).replace(/([@./_-]|[a-z](?=[A-Z]))(?=.)/g, '$1<wbr>') : esc(w))).join('');
+/** Builder item 966: about how wide a figure is, in ems of its bold face, so a card half a phone wide can hold it on one
+ *  line. One too long for that ("Over 10 years of care") is measured by its longest word, and wraps between its words. */
+const figureEms = (v: string): number => {
+  const wide = (t: string) => [...t].reduce((n, c) => n + (/[\s.,:;'’!|iljI]/.test(c) ? .36 : /[MWmw@%&★…—]/.test(c) ? 1 : /[a-z]/.test(c) ? .62 : .7), 0);
+  const all = wide(v);
+  return all <= 6.6 ? all : Math.max(...v.split(/\s+/).map(wide));
+};
 // Item 329: a plan's price in the 'plans' design, big up to its first number ("$129", "From $95")
 // and the rest small (" a month"). The words are only split, never changed, so the element still
 // reads as the owner typed it; a price with no number in it is drawn at one size.
@@ -1862,10 +1877,12 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         html = `<section class="block wrap block-features">${h2(b.title, 'Why choose us', 'title')}<div class="svc-grid">${b.items.map((it, i) =>
           `<div class="svc">${it.icon ? (LINE_ICONS[it.icon.replace(/^icon:/, '')] && it.icon.startsWith('icon:') ? `<div class="svc-ic svc-ic-line" aria-hidden="true">${lineIcon(it.icon.slice(5))}</div>` : `<div class="svc-ic" aria-hidden="true">${esc(it.icon)}</div>`) : ''}<div class="nm"${dds(`items.${i}.title`)}>${esc(it.title)}</div>${it.text ? `<div class="ds"${dds(`items.${i}.text`)}>${esc(it.text)}</div>` : ''}</div>`).join('')}</div></section>`;
         break;
-      case 'stats':
-        html = `<section class="block alt block-stats"><div class="wrap">${h2(b.title, 'By the numbers', 'title')}<div class="cards stats">${b.items.map((it, i) =>
+      case 'stats': {
+        const fig = Math.max(...b.items.map((it) => figureEms(it.value)));   // the whole set takes the size of its widest; a word no card could hold keeps the old rule
+        html = `<section class="block alt block-stats"><div class="wrap">${h2(b.title, 'By the numbers', 'title')}<div class="cards stats${fig <= 8 ? ' stats-fit' : ''}"${fig <= 8 ? ` style="--fig:${fig.toFixed(1)}"` : ''}>${b.items.map((it, i) =>
           `<div class="card stat"><div class="stat-v"${dds(`items.${i}.value`)}>${esc(it.value)}</div><div class="stat-l"${dds(`items.${i}.label`)}>${esc(it.label)}</div></div>`).join('')}</div></div></section>`;
         break;
+      }
       case 'team':
         html = `<section class="block wrap block-team">${h2(b.title, 'Meet the team', 'title')}<div class="cards">${b.members.map((m, i) =>
           `<div class="card team-card">${m.media ? `<div class="team-photo">${blockImg(m.media, esc, attr, '(max-width:640px) 100vw, 220px')}</div>` : ''}<div class="nm"${dds(`members.${i}.name`)}>${esc(m.name)}</div>${m.role ? `<div class="pr"${dds(`members.${i}.role`)}>${esc(m.role)}</div>` : ''}${m.bio ? `<p class="ds"${dds(`members.${i}.bio`)}>${esc(m.bio)}</p>` : ''}</div>`).join('')}</div></section>`;
@@ -1927,6 +1944,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // only the section's .v-<variant> class changes (rules in BLOCK_CSS);
         // the default ('grid') emits no class → byte-identical markup.
         const vg = b.variant === 'masonry' ? ' v-masonry' : b.variant === 'filmstrip' ? ' v-filmstrip' : '';
+        const keys = b.variant === 'filmstrip' ? stripKeys(b.title || 'Gallery', attr) : '';
         // Wave-2 G18 (DM-11): per-image captions + the opt-in ZERO-JS tap-to-zoom
         // lightbox. `zoom` is a FIELD, not a variant, so it composes with every
         // layout (grid/masonry/filmstrip). Absent (every existing site) → the
@@ -1964,9 +1982,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
               (n > 1 ? `<span class="lb-count">${i + 1} / ${n}</span><a class="lb-prev" href="#${gid}-${prev}" aria-label="Previous image">‹</a><a class="lb-next" href="#${gid}-${next}" aria-label="Next image">›</a>` : '') +
               `</figure>`;
           }).join('');
-          html = `<section class="block wrap block-gallery${vg} v-zoom">${h2(b.title, 'Gallery', 'title')}<div class="gallery" id="${gid}">${thumbs}</div>${overlays}</section>`;
+          html = `<section class="block wrap block-gallery${vg} v-zoom">${h2(b.title, 'Gallery', 'title')}<div class="gallery" id="${gid}"${keys}>${thumbs}</div>${overlays}</section>`;
         } else {
-          html = `<section class="block wrap block-gallery${vg}">${h2(b.title, 'Gallery', 'title')}<div class="gallery">${b.images.map((m, i) =>
+          html = `<section class="block wrap block-gallery${vg}">${h2(b.title, 'Gallery', 'title')}<div class="gallery"${keys}>${b.images.map((m, i) =>
             `<figure class="ga">${blockImg(m, esc, attr, '(max-width:640px) 50vw, 320px')}${capOf(m, i) ? `<figcaption${dds(`captions.${i}`)}>${esc(capOf(m, i))}</figcaption>` : ''}</figure>`).join('')}</div></section>`;
         }
         // item 554: a Follow button under the photos, to the business's own profile, when the gallery has one
@@ -2263,7 +2281,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           }).join('');
           html = `<section class="block alt block-reviews-wall v-quotes"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-quotes">${quotes}</div></div></section>`;
         } else if (b.variant === 'strip') {
-          html = `<section class="block alt block-reviews-wall v-strip"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-strip">${cards}</div></div></section>`;
+          html = `<section class="block alt block-reviews-wall v-strip"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-strip"${stripKeys(b.title || 'Reviews', attr)}>${cards}</div></div></section>`;
         } else {
           html = `<section class="block alt block-reviews-wall"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-grid">${cards}</div></div></section>`;
         }
@@ -2342,9 +2360,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           const v = b.file.variants || {};
           const href = b.file.original || v.w1600 || v.w800 || v.w400 || Object.values(v)[0];
           if (href) {
-            const name = b.label || b.file.alt || 'file';
+            const name = b.label || b.file.alt || 'file', says = /^download\b/i.test(name) ? name : 'Download ' + name;   // builder item 965: once
             const icon = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
-            html = `<section class="block wrap block-download">${b.title ? h2(b.title, '', 'title') : ''}<p class="dl-row"><a class="dl" href="${attr(href)}" download rel="noopener" aria-label="${attr('Download ' + name)}">${icon}<span>Download ${esc(name)}</span></a></p></section>`;
+            html = `<section class="block wrap block-download">${b.title ? h2(b.title, '', 'title') : ''}<p class="dl-row"><a class="dl" href="${attr(href)}" download rel="noopener" aria-label="${attr(says)}">${icon}<span>${esc(says)}</span></a></p></section>`;
           }
         }
         break;
@@ -2360,8 +2378,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       }
       case 'table': {   // a simple data table; the wrapper scrolls it horizontally on phones
         const head = b.headers.length ? `<thead><tr>${b.headers.map((hd, i) => `<th scope="col"${dds(`headers.${i}`)}>${esc(hd)}</th>`).join('')}</tr></thead>` : '';
-        const body = `<tbody>${b.rows.map((r, ri2) => `<tr>${r.map((c, ci) => `<td${dds(`rows.${ri2}.${ci}`)}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-        html = `<section class="block wrap block-table">${b.title ? h2(b.title, '', 'title') : ''}<div class="table-wrap"><table class="site-table">${head}${body}</table></div></section>`;
+        const body = `<tbody>${b.rows.map((r, ri2) => `<tr>${r.map((c, ci) => `<td${dds(`rows.${ri2}.${ci}`)}>${cellWords(c, esc)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+        html = `<section class="block wrap block-table">${b.title ? h2(b.title, '', 'title') : ''}<div class="table-wrap"${(b.headers.length || b.rows[0].length) > 2 ? stripKeys(b.title || 'Table', attr) : ''}><table class="site-table">${head}${body}</table></div></section>`;
         break;
       }
       case 'spotlight': {   // a prominent highlight band — eyebrow + heading + prose + optional button
@@ -2539,7 +2557,9 @@ const onBands = (sel: string, self = '') => `.block.block--bg-accent${self} ${se
 // fainter line.
 const BAND_TAB_ON = ['accent', 'dark'].flatMap((b) => Array.from({ length: CAP.tabs }, (_, i) => `.block.block-tabs.block--bg-${b} .tab-radio:nth-of-type(${i + 1}):checked~.tab-strip .tab-label:nth-of-type(${i + 1})`)).join(',');
 export const BLOCK_CSS = `.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.card.stat{text-align:center}.stat-v{font-size:2rem;font-weight:800;color:var(--accent-dark,var(--accent))}.stat-l{color:var(--soft);font-size:.95rem;margin-top:4px}
+.card.stat{text-align:center;padding-inline:12px}.stat-v{font-size:2rem;font-weight:800;color:var(--accent-dark,var(--accent))}.stat-l{color:var(--soft);font-size:.95rem;margin-top:4px}
+/* builder item 966: a figure keeps to one line, and the set shrinks with its cards when it can't at 2rem (--fig, its widest one in ems) */
+@supports (width:1cqw){.stats-fit .card.stat{container-type:inline-size}.stats-fit .stat-v{overflow-wrap:normal;font-size:min(2rem,calc(100cqw / var(--fig)))}}
 ol.process{margin:8px 0 0 0;padding:0;list-style:none;counter-reset:step}
 ol.process li{counter-increment:step;position:relative;padding:14px 0 14px 46px;border-bottom:1px solid var(--line)}
 ol.process li::before{content:counter(step);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
@@ -2547,11 +2567,20 @@ ol.process li::before{content:counter(step);position:absolute;left:0;top:12px;wi
 ul.tier-feats,ul.certs,ul.areas{margin:10px 0 0 0;padding-left:18px}
 ul.tier-feats li,ul.certs li{margin:4px 0}
 ul.areas{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:.92rem}
+/* builder item 967: a town's pill has a thin line of its own, as the shaded colour it is filled with is a tinted band's in most
+   designs and is missing from one; on a tinted band it takes the card's colour */
+ul.areas li{background:var(--wash,var(--card,#fff));color:var(--ink);padding:5px 12px;border-radius:999px;font-size:.92rem;box-shadow:inset 0 0 0 1px var(--line,#ddd);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink,#222) 16%,transparent)}
+.block.block--bg-tint ul.areas li{background:var(--card,#fff)}
 .block-cta .cta-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .block-cta .cta-text{font-size:1.2rem;font-weight:700;margin:0}
 .team-card .team-photo{margin:-2px 0 10px}
 .team-card .team-photo img{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:10px;display:block}
+/* builder item 965: a package and a team member wear the look each design gives its services (its .svc .nm, .pr and .ds).
+   Their sizes are here, in ems, so a section's own text size moves them with the words under them. */
+.price-tier .nm,.team-card .nm{font-size:1.1em;line-height:1.35}
+.price-tier .pr{font-size:1.4em;line-height:1.25;margin-top:4px;white-space:normal}
+.team-card .pr{font-size:.92em;font-weight:600;margin-top:2px;white-space:normal}
+.team-card .ds{font-size:.95em}
 .partners{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:26px;align-items:center}
 .partners li{margin:0}
 .partners img{height:44px;width:auto;max-width:150px;object-fit:contain;display:block}
@@ -2603,7 +2632,8 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .nl-label{flex:1 0 100%;font-weight:600;font-size:.95rem}
 .nl-form .nl-row input{flex:1 1 220px;width:auto;min-width:0;margin-top:0}
 .nl-consent{margin:12px 0 0;font-size:.9rem}
-.nl-form .nl-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:0}
+/* builder item 967: a sentence to agree to reads as one, where a design writes its fields' names in small capitals */
+.nl-form .nl-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400;font-size:.94rem;letter-spacing:normal;text-transform:none;margin:0}
 .nl-form .nl-consent input{width:auto;margin:3px 0 0;flex:none}
 ul.social{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:12px}
 ul.social a{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;border:2px solid var(--accent);color:var(--accent-dark,var(--accent))}
@@ -2862,7 +2892,13 @@ ${EDGE_CSS}
 .block-linklist ul.linklist a{display:inline-block;padding:8px 0;color:var(--accent-dark,var(--accent));text-decoration:none;border-bottom:1px solid transparent}
 .block-linklist ul.linklist a:hover{border-bottom-color:var(--accent)}
 .block-table .table-wrap{overflow-x:auto;margin-top:12px;-webkit-overflow-scrolling:touch}
-table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem}
+/* builder item 966: a word or a price in a cell stays whole, so a table too wide for a phone scrolls in its own box, where
+   it used to squeeze "$120" into "$12" over "0" (its section's words may break anywhere) */
+table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem;overflow-wrap:break-word}
+/* while a wide table has more to its right, that edge fades: a cut between two columns would hide that there are others. Once
+   the last is in view, and in a table that fits, nothing fades; nor does it round the keyboard's ring, which a mask would hide */
+@supports (animation-timeline:scroll()){.block-table .table-wrap{mask:linear-gradient(90deg,#000,transparent) 100%/0 100% no-repeat,linear-gradient(#000,#000) 0/100% 100% no-repeat;animation:tw-more linear both;animation-timeline:scroll(self inline)}.block-table .table-wrap:focus-visible{mask:none}}
+@keyframes tw-more{from{mask-size:40px 100%,calc(100% - 40px) 100%}}
 table.site-table th,table.site-table td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 table.site-table thead th{font-weight:700;color:var(--ink);border-bottom:2px solid var(--line)}
 table.site-table tbody tr:last-child td{border-bottom:none}

@@ -126,7 +126,7 @@
   const safeHref = (u) => /^(https:\/\/|mailto:|tel:)\S+$/i.test(String(u || "").trim()) ? String(u).trim() : "";
   function inlineMd(t) {
     let s = escH(t);
-    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => { const href = safeHref(url.replace(/&amp;/g, "&")); return href ? `<a href="${escH(href)}">${text}</a>` : text; });
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => { const href = safeHref(url.replace(/&amp;/g, "&")); return href ? `<a href="${escH(href).replace(/\*/g, "&#42;")}">${text}</a>` : text; });   // builder item 920: a star in the address isn't italics (lib/markdown.ts STAR)
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
     return s;

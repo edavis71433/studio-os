@@ -64,9 +64,9 @@ nav.primary a[aria-current="page"]{color:var(--accent-dark);background:var(--was
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius,10px) + 4px);padding:20px 22px}
 .block.alt .svc{background:var(--paper)}
-.svc .nm{font-weight:700;font-size:1.05rem}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
-.svc .pr{color:var(--accent-dark);font-weight:700;margin-top:10px}
+:is(.svc,.price-tier,.team-card) .nm{font-weight:700;font-size:1.05rem}
+:is(.svc,.price-tier,.team-card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.price-tier,.team-card) .pr{color:var(--accent-dark);font-weight:700;margin-top:10px}
 .svc img{width:100%;height:auto;border-radius:10px;margin-top:12px}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 .cat-h{margin-top:34px;padding-bottom:8px;border-bottom:2px solid var(--wash)}
@@ -222,6 +222,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 :where(a:not([class])){color:var(--accent-dark,var(--accent))}
+.hero{overflow-wrap:anywhere}.built,footer.site .cols{overflow-wrap:break-word}
 .built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
@@ -273,7 +274,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 </main>
 <footer class="site"><div class="wrap">
   <div class="cols">
-    <div><h2>Larkspur Tax &amp; Bookkeeping</h2><address>411 N Glenoaks Blvd, Suite 3<br>Burbank, CA 91502</address><p><a href="tel:8185550143">(818) 555-0143</a><br><a href="mailto:hello@larkspurtax.example">hello@larkspurtax.example</a></p><p><a href="https://linkedin.com/company/larkspurtax.example" rel="noopener">Linkedin</a> · <a href="https://facebook.com/larkspurtax.example" rel="noopener">Facebook</a></p></div>
+    <div><h2>Larkspur Tax &amp; Bookkeeping</h2><address>411 N Glenoaks Blvd, Suite 3<br>Burbank, CA 91502</address><p><a href="tel:8185550143">(818) 555-0143</a><br><a href="mailto:hello@larkspurtax.example"><span>hello@<wbr>larkspurtax.<wbr>example</span></a></p><p><a href="https://linkedin.com/company/larkspurtax.example" rel="noopener">Linkedin</a> · <a href="https://facebook.com/larkspurtax.example" rel="noopener">Facebook</a></p></div>
     <div><table class="hours" data-pr="location.hours"><caption>Hours</caption><tbody><tr data-day="mon"><th scope="row">Monday</th><td>9am–5:30pm</td></tr><tr data-day="tue"><th scope="row">Tuesday</th><td>9am–5:30pm</td></tr><tr data-day="wed"><th scope="row">Wednesday</th><td>9am–5:30pm</td></tr><tr data-day="thu"><th scope="row">Thursday</th><td>9am–5:30pm</td></tr><tr data-day="fri"><th scope="row">Friday</th><td>9am–5pm</td></tr><tr data-day="sat"><th scope="row">Saturday</th><td>10am–2pm</td></tr><tr data-day="sun"><th scope="row">Sunday</th><td>Closed</td></tr></tbody></table><div class="holiday" data-tz="America/Los_Angeles"><strong>Special hours</strong><ul><li><time datetime="2026-12-24">Thu Dec 24</time>: 9am–12pm<br>Christmas Eve</li></ul></div></div>
   </div>
   <div class="credit"><span>© <span class="credit-year">2026</span> Larkspur Tax &amp; Bookkeeping</span><span><a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a></span></div>

@@ -23,7 +23,8 @@ import { siteLink } from './section_links.ts';
 const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
-import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
+import { fitHeadline } from './head_fit.ts';
+import { renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
 import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from './legal_pages.ts';
@@ -295,13 +296,16 @@ function hoursTable(c: SnapshotContent, caption: string): string {
 export const SPECIAL_JS =
   `(function(){try{document.querySelectorAll('.holiday').forEach(b=>{let t=new Date().toLocaleDateString('sv',{timeZone:b.dataset.tz}),k=0;b.querySelectorAll('time').forEach(e=>e.parentNode.hidden=e.dateTime<t||!++k);b.hidden=!k})}catch(e){}})()`;
 
+/** The words of a link or button that is a row of its own (site_shell.ts): a long email or name in it may wrap where cellWords
+ *  says, so it never runs off a small phone (builder item 968), and the span keeps the words one line of text. */
+const rowWords = (t: string): string => { const w = cellWords(t, esc); return w === esc(t) ? w : `<span>${w}</span>`; };
 function contactBits(c: SnapshotContent): { addr: string; tel: string; mail: string } {
   const l = loc0(c); const i = c.identity;
   const addr = l && !goesOut(c) ? [l.address_line1, l.address_line2, townLine(l)].filter(Boolean).map(esc).join('<br>') : '';
   const phone = (l?.phone || i.phone || '').trim();
   const dial = dialNumber(phone);   // review Dec 13, 02 #5: the number as typed, dialling the first number in it
   const tel = dial ? `<a href="tel:${attr(dial)}">${esc(phone)}</a>` : phone ? esc(phone) : '';
-  const mail = i.email ? `<a href="mailto:${attr(i.email)}">${esc(i.email)}</a>` : '';
+  const mail = i.email ? `<a href="mailto:${attr(i.email)}">${rowWords(i.email)}</a>` : '';
   return { addr, tel, mail };
 }
 
@@ -544,7 +548,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const logoH = /^\d{2}$/.test(x.tokens.logo_height || '') ? Number(x.tokens.logo_height) : 0;
   const logoImg = hasLogo && brandMode !== 'name'
     ? `<img src="${attr(logo!.variants!.w400)}" alt="${brandMode === 'logo' ? attr(i.business_name) : ''}" class="brandlogo"${logo!.width && logo!.height ? ` width="${logo!.width}" height="${logo!.height}"` : ''}>` : '';
-  const brand = `<a class="brand${brandMode === 'logo' ? ' brand-logo-only' : ''}" href="/"${logoH ? ` style="--logo-h:${logoH}px"` : ''}>${logoImg}${brandMode === 'logo' ? '' : `<span class="brand-name">${esc(i.business_name)}</span>`}</a>`;   // item 430: the name has its own box, so a phone can hold it to two lines
+  const brand = `<a class="brand${brandMode === 'logo' ? ' brand-logo-only' : ''}" href="/"${logoH ? ` style="--logo-h:${logoH}px"` : ''}>${logoImg}${brandMode === 'logo' ? '' : `<span class="brand-name">${cellWords(i.business_name, esc)}</span>`}</a>`;   // item 430: the name has its own box, so a phone can hold it to two lines
   // Item 469: on a phone, a Call button beside Menu and a Call row at the top of the menu, whenever
   // there's a number to dial, unless the owner turned the style setting call_button off
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
@@ -581,7 +585,7 @@ ${o.body}
 </main>
 <footer class="site"><div class="wrap">
   <div class="cols">
-    <div><h2>${esc(i.business_name)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, 'We come to you')}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${footerPlace(c)}${(c.settings?.footer?.social !== false) && social ? `<p>${social}</p>` : ''}</div>
+    <div><h2>${cellWords(i.business_name, esc)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, 'We come to you')}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${footerPlace(c)}${(c.settings?.footer?.social !== false) && social ? `<p>${social}</p>` : ''}</div>
     <div>${footHours}</div>
   </div>${footColumns(c)}${x.foot.line ? `
   <p class="foot-line">${esc(x.foot.line)}</p>` : ''}
@@ -797,7 +801,8 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const maps = mapsHref(c);
   const tagline = (i.tagline || '').trim();
   const headline = tagline || i.business_name;
-  const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}>${esc(headline)}</h1>`;
+  const head = fitHeadline(headline, esc(headline));   // a word wider than a phone shrinks to it (builder item 968)
+  const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}${head.on}>${head.words}</h1>`;
   const short = (i.short_description || '').trim();
   // builder item 619: a second line under it, when the site has one
   const more = (i.opening_more || '').trim();
@@ -891,9 +896,10 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const maps = mapsHref(c);
   const book = linkHref(i.booking_url || '');
   const order = linkHref(i.ordering_url || '');
+  const head = fitHeadline(i.business_name, esc(i.business_name));   // builder item 968
   const heroText = `${plain ? '' : `
   ${i.service_area ? `<p class="kicker"${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}`}
-  <h1${pr('identity.business_name')}>${esc(i.business_name)}</h1>
+  <h1${pr('identity.business_name')}${head.on}>${head.words}</h1>
   ${i.tagline ? `<p class="tagline"${pr('identity.tagline')}>${esc(i.tagline)}</p>` : ''}${(i.opening_more || '').trim() ? `
   <p class="tagline tagline-more"${pr('identity.opening_more')}>${esc((i.opening_more || '').trim())}</p>` : ''}
   <div class="cta-row">
@@ -989,7 +995,8 @@ export function endAction(c: SnapshotContent, v: IndustryVocab): string {
 function aboutBody(c: SnapshotContent, words: Words): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
-  return `<section class="block wrap built"><h1>About ${esc(i.business_name)}</h1>
+  const head = fitHeadline(`About ${i.business_name}`, `About ${esc(i.business_name)}`);   // builder item 968
+  return `<section class="block wrap built"><h1${head.on}>${head.words}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
 ${aboutWhere(c, words)}</section>`;
@@ -1332,7 +1339,7 @@ export function makeRender(look: TemplateLook): RenderFn {
 
     files['404.html'] = shell(look, c, site, cssPath, {
       path: '/404.html', title: `Page not found — ${i.business_name}`, description: siteDesc, ld: [], active: '',
-      body: band(look, `<h1>That page isn’t here</h1><p class="tagline">The page you’re after may have moved.</p><div class="cta-row"><a class="btn" href="/">Back to ${esc(i.business_name)}</a><a class="btn ghost" href="${attr(v.offeringPath)}">${esc(words.seeOfferings(v.offeringLabel))}</a></div>`),
+      body: band(look, `<h1>That page isn’t here</h1><p class="tagline">The page you’re after may have moved.</p><div class="cta-row"><a class="btn" href="/">${rowWords(`Back to ${i.business_name}`)}</a><a class="btn ghost" href="${attr(v.offeringPath)}">${esc(words.seeOfferings(v.offeringLabel))}</a></div>`),
     }, extras);
 
     // Item 291: a site that takes bookings ships the month its widget loads at the "pick a day" step

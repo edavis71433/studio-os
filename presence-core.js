@@ -874,7 +874,8 @@ function go(view, early) {
   if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
-  try { history.replaceState(null, "", "#" + view); } catch (_) {}
+  const mirror = () => { try { history.replaceState(null, "", "#" + view); } catch (_) {} };
+  if (window.ddsSteps) ddsSteps.after(mirror); else mirror();   // builder item 920: from Preview, once its steps of Back are gone
 }
 // PT-2C: one-time contextual education per surface (reuses the shell hint system).
 const VIEW_HINTS = {
@@ -4931,7 +4932,7 @@ async function loadAssetHealth() {
   if (count("missing_alt")) bits.push(count("missing_alt") + " could use a description");
   if (count("unused")) bits.push(count("unused") + " not used yet");
   if (count("oversized")) bits.push(count("oversized") + (count("oversized") === 1 ? " large file that takes" : " large files that take") + " a while to open");
-  if (count("duplicate")) bits.push(count("duplicate") + " look like duplicates");
+  if (count("duplicate")) bits.push(count("duplicate") + (count("duplicate") === 1 ? " looks like a duplicate" : " look like duplicates"));
   const attn = bits.length > 0;
   host.hidden = false;
   host.style.cssText = "margin:2px 0 8px;padding:10px 16px;border-radius:11px;font-size:13.5px;border:1px solid " + (attn ? "color-mix(in srgb,var(--amber,#775d31) 35%,transparent)" : "color-mix(in srgb,var(--sage,#33664b) 30%,transparent)") + ";background:" + (attn ? "var(--dds-warn-soft,#fdf8f1)" : "var(--sage-soft,#f4faf6)") + ";color:var(--ink,#3d4a42)";
@@ -7228,7 +7229,7 @@ function renderPublishButton() {
   const waiting = n > 0;
   if ($("btnWaitPub")) $("btnWaitPub").textContent = first ? "Not published yet" : waiting ? "Waiting to be published" : "All saved in the draft";
   if ($("dockWait")) $("dockWait").textContent = first ? "Not live yet" : waiting ? `Waiting·${n}` : "Saved";
-  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? "" : "s"} wait to be published` : "All saved in the draft";
+  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? " waits" : "s wait"} to be published` : "All saved in the draft";
   const barPub = $("dcBtnPublish");   // Edit mode's own copy of the same button
   if (barPub) {
     const tight = window.matchMedia && matchMedia("(max-width:760px)").matches && n > 0;   // a phone's bar is short of room
@@ -7404,11 +7405,19 @@ function frameWriter(frame) {
   const w = { count: 0, doc: "", redos: 0 };
   const sb = frame.getAttribute("sandbox"), sealed = sb !== null && !/\ballow-same-origin\b/.test(sb);
   const stamp = (n) => (sealed ? `<script>parent.postMessage({ ddsProof: ${n} }, "*")<\/script>` : `<!--dds-proof ${n}-->`);
-  w.write = (doc) => { w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; frame.srcdoc = w.doc; };
+  // Builder item 920: a page written to a sealed frame is a page of another site to the browser, so each one added a
+  // step of Back that led nowhere. Taken out and put back, the frame starts afresh with it and adds none.
+  const put = () => {
+    if (!sealed) { frame.srcdoc = w.doc; return; }
+    const home = frame.parentNode, next = frame.nextSibling, focused = document.activeElement === frame;
+    frame.remove(); frame.srcdoc = w.doc; home.insertBefore(frame, next);
+    if (focused) frame.focus();   // a link pressed in the page: the keyboard stays in it
+  };
+  w.write = (doc) => { if (!doc && !w.doc) return; w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; put(); };
   const shows = (shown) => {
     if (!w.doc) return;
     if (shown === w.count) w.redos = 0;
-    else if (shown && shown < w.count && w.redos++ < 2) frame.srcdoc = w.doc;
+    else if (shown && shown < w.count && w.redos++ < 2) put();
   };
   if (sealed) window.addEventListener("message", (e) => { if (e.source === frame.contentWindow && e.data && Number.isInteger(e.data.ddsProof)) shows(e.data.ddsProof); });
   else frame.addEventListener("load", () => {
@@ -7449,7 +7458,16 @@ function frameWall(html) {
 // dropped, as the Overview's are.
 const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
-function pvWrite(doc) { PV_FRAME.write(doc); }
+// Every page Preview shows, and its closing (""), is written here, so its steps of Back are kept here (builder item
+// 920, back-steps.js): Back turns to the page before, and from the first page it closes Preview.
+let PV_STEPS = null;
+function pvWrite(doc) {
+  if (doc && window.ddsSteps) {
+    PV_STEPS = PV_STEPS || ddsSteps((page) => { PV.page = page; syncStageChrome(); loadPreview(); }, closePreview);
+    PV_STEPS.to(PV.page);
+  } else if (PV_STEPS) { PV_STEPS.end(); PV_STEPS = null; }
+  PV_FRAME.write(doc);
+}
 async function loadPreview() {
   const seq = ++PV_SEQ;
   pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
@@ -10329,6 +10347,17 @@ function openOldAddresses(opts) {
   const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
   const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
   const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
+  // builder item 873: an address the live check missed may have a page or a forward waiting in the draft, so its line says
+  // that, not "Not found". One whose forward was tried, and leads to a page that isn’t there, still needs something done.
+  const bare = (u) => String(u || "").split(/[?#]/)[0].replace(/\/$/, "");
+  function rowSays(p) {
+    const goes = nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
+    if (!p.check) return goes;
+    if (p.check !== "missing" || p.now === "none") return checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "");
+    if (deadEnd(p)) return goes + ", which isn’t there";
+    return goes + (S.site && Date.parse(S.site.last_published_at) > Date.parse(p.checked_at) ? ", not checked since you published" : " when you publish");
+  }
+  const deadEnd = (p) => p.check === "missing" && p.now === "forward" && !!p.lands_at && (/\/\*$/.test(p.to) ? p.lands_at.startsWith(p.to.slice(0, -1)) : bare(p.lands_at) === bare(p.to));
   async function loadOld() {
     let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
     OLD = (r && r.data) || null; paintOld();
@@ -10355,11 +10384,10 @@ function openOldAddresses(opts) {
     const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
     const list = el("ul", "oa-list");
     rows.slice(0, 300).forEach((p) => {
-      const li = el("li", "oa-row " + (p.check === "missing" || p.now === "none" ? "bad" : "ok"));
+      const li = el("li", "oa-row " + (p.now === "none" || deadEnd(p) ? "bad" : "ok"));
       li.appendChild(el("code", "oa-path", p.path));
-      const what = p.check ? checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "") : nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
-      li.appendChild(el("span", "oa-what", what));
-      if (p.now === "none" || p.check === "missing") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
+      li.appendChild(el("span", "oa-what", rowSays(p)));
+      if (p.now === "none") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
       list.appendChild(li);
     });
     if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
@@ -11471,7 +11499,7 @@ const OFFER_WORDS = {
   retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft", firstPost: "New arrivals are in.", firstQuestion: "“Do you wrap gifts?”", firstReview: "“The best little shop in town.”" },
   fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft", firstPost: "New morning classes start Monday.", firstQuestion: "“Can beginners join a class?”", firstReview: "“I finally look forward to working out.”" },
   community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
-  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Leak repair …… from $95", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Repairs, Installations, Maintenance…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
+  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Your first service …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
 };
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
@@ -11487,6 +11515,8 @@ function vocabWords() {
   if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
+  // builder item 873: every business that sells services was shown a plumber's example, a barber too
+  if (["home_services", "plumber", "hvac", "electrician", "contractor", "roofing"].includes(k)) return { ...OFFER_WORDS.generic, example: "Repair visit …… from $95", catHint: "Repairs, Installations, Maintenance…" };
   return OFFER_WORDS.generic;
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);

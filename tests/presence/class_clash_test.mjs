@@ -54,6 +54,9 @@ const OWNERS = {
   prose: ['template', 'written words: a post, the about story, an answer; the Text, Accordion, Tabs, Columns and Spotlight sections carry it too, and the section styles’ spacing reaches only theirs'],
   'block--bg-accent': ['sections', 'a section’s brand-colour band; the templates with light Features cards turn them see-through on it'],
   'block--bg-dark': ['sections', 'a section’s dark band; the templates with light Features cards turn them see-through on it'],
+  'block--bg-photo': ['sections', 'a section over a photo; Editorial’s bare cards take side room on it, as on the two bands (builder item 965)'],
+  'price-tier': ['sections', 'a package in the Pricing section; each template gives its name and price the look of its services (builder item 965)'],
+  'team-card': ['sections', 'a person in Meet the team; each template gives their name, role and words the look of its services (builder item 965)'],
   // items 305 and 306: the shell's rules (lib/site_shell.ts, in every template's stylesheet) size these for a thumb and set the no-script line
   'presence-form': ['both', 'a form: a Form section’s, and since builder item 828 the contact page’s own, so the section styles’ field rules draw both forms’ boxes alike'],
   'ff-noscript': ['both', 'the no-script line in every form (item 305): the sections draw it, the shell styles the contact form’s'],
