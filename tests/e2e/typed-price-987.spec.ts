@@ -551,6 +551,62 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     expect(await leavingAsks(page)).toBe(false);
   });
 
+  // "Load the latest" while the services alone couldn't be read: no list came, and every open card was taken for one whose service is gone
+  test('a list that can’t be read again closes no card for good: its words and its booking change wait, go, and are back with the list', async ({ page }) => {
+    const { sent, line, list } = await opened(page);
+    const lost = { list: false, words: true };
+    await page.route(/\/offerings\/o2$/, (route) => (lost.words ? route.abort() : route.fallback()));
+    await page.route(/\/offerings$/, (route) => (lost.list ? route.fulfill(json({ error: 'read_failed' }, 502)) : route.fallback()));
+    const words = card(page, 'o2').getByLabel('Description');
+    line.away = true;
+    await long(page).selectOption('45');
+    await words.fill('Fitted the same day.');
+    await words.press('Tab');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    lost.list = true;
+    await page.evaluate('refreshAll()');
+    await expect(row(page, 'o2')).toHaveCount(0);
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    expect(await leavingAsks(page)).toBe(true);
+    // the list again, and nothing sent yet: the card is open in its row, with all of it
+    lost.list = false;
+    Object.assign(list[0], { price_text: 'From $450' });   // on another computer
+    await page.evaluate('refreshAll()');
+    await expect(words).toHaveValue('Fitted the same day.');
+    await expect(long(page)).toHaveValue('45');
+    await expect(card(page, 'o2').getByRole('textbox', { name: 'Price', exact: true })).toHaveValue('From $450');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    // the list lost once more: Try again sends what waits, whether it is on the page or not
+    lost.list = true;
+    await page.evaluate('refreshAll()');
+    await expect(row(page, 'o2')).toHaveCount(0);
+    lost.words = line.away = false;
+    await press(page, bar(page));
+    await expect.poll(() => list[0].description).toBe('Fitted the same day.');
+    await expect.poll(() => sent.at(-1)?.body).toEqual({ bookable: true, duration_min: 45, price_cents: 40000 });
+    await expect(bar(page)).toHaveText('Saved just now');
+    expect(await leavingAsks(page)).toBe(false);
+    expect(list[0]).toMatchObject({ price_text: 'From $450' });
+    lost.list = false;
+    await page.evaluate('refreshAll()');
+    await expect(row(page, 'o2')).toContainText('Fitted the same day.');
+  });
+
+  test('a service somebody else deleted, with words here that haven’t saved: its card goes with it, and nothing waits any more', async ({ page }) => {
+    const { list } = await opened(page);
+    await page.route(/\/offerings\/o2$/, (route) => route.abort());
+    const words = card(page, 'o2').getByLabel('Description');
+    await words.fill('Fitted the same day.');
+    await words.press('Tab');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    list.splice(0, 1);   // on another computer
+    await page.evaluate('refreshAll()');
+    await expect(row(page, 'o2')).toHaveCount(0);
+    await expect(row(page, 'o3')).toHaveCount(1);
+    await expect(bar(page)).toHaveText('Everything saved');
+    expect(await leavingAsks(page)).toBe(false);
+  });
+
   test('Publish says which one waits', async ({ page }) => {
     const { line } = await opened(page);
     line.away = true;

@@ -17,7 +17,7 @@ const grab = (name) => {
   const c = SRC.match(new RegExp(`^(?:const|let) ${name} = .*$`, 'm')); if (!c) throw new Error('presence-core.js has no ' + name); return c[0];
 };
 const NEEDS = ['el', 'editorAutosave', 'closeEditorSaved', 'dishEditor', 'svcBookHtml', 'svcBook', 'readSvcBook', 'SVC_MINUTES', 'svcPlainPrice', 'bkPriceCents', 'typedCents', 'boxWhy', 'priceRefused', 'svcBookTag', 'fieldRefused',
-  'svcBookInto', 'svcBookShow', 'svcBookMark', 'svcBookNote', 'svcBooked', 'svcOpen', 'svcHeld'].map(grab).join('\n');
+  'svcBookInto', 'svcBookShow', 'svcBookMark', 'svcBookNote', 'svcBooked', 'svcOpen', 'SVC_AWAY', 'svcHeld'].map(grab).join('\n');
 const amount = {}; new Function('window', read('amount.js'))(amount);
 const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 const CUT = { offering_id: 'svc-cut', duration_min: 30, price_cents: 4500, active: true }, COLOR = { offering_id: 'svc-color', duration_min: 90, price_cents: 9000, active: true };

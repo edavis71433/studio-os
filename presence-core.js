@@ -1181,7 +1181,7 @@ function editorAutosave(ed, read, patch, close, row) {
     catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
     finally { if (out === go) out = null; }
   };
-  const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
+  const again = async () => { if ((await flush()) && !ed.isConnected && !(ed._bookHeld && ed._bookHeld())) close(); };
   ed._flush = flush; ed._close = close;
   // The row was read again. A box nobody has typed in since it was saved takes what changed there; one the server keeps a little
   // differently from what was typed (a space less) is left alone
@@ -2153,14 +2153,16 @@ function placeIn(wrap, nodes) {
     at = n.nextSibling;
   });
 }
+let SVC_AWAY = [];   // the open cards of a list that couldn’t be read: that says nothing about their services, so they wait, with what they hold, and are back in their rows once it is read
 function renderOfferings() {
   // Every card that is open stays, with its words, its booking change and the cursor in it, and so does a new one being typed
   // (builder item 1069). The list is drawn again after each save, a move, an Undo and Load the latest, and it closed them all: Done on
   // one service, on a slow line, took the next one's card away under somebody's hands, and a price half typed there went to visitors
   const wrap = $("offeringsWrap"), adding = wrap.querySelector(".editor.adding"), cards = new Map(), nodes = [], put = (n) => nodes.push(n);
-  wrap.querySelectorAll(".editor:not(.adding)").forEach((ed) => {
+  const open = [...wrap.querySelectorAll(".editor:not(.adding)"), ...SVC_AWAY.filter((n) => n.parentNode)]; SVC_AWAY = [];
+  open.forEach((ed) => {
     const id = ed.parentNode.dataset.offering, i = S.offerings.findIndex((o) => o.id === id);
-    if (i < 0) { ed._gone(); return; }
+    if (i < 0) { if (S.offeringsLost) SVC_AWAY.push(ed); else ed._gone(); return; }
     S.offerings[i] = ed._fresh(S.offerings[i]); cards.set(id, ed);
   });
   const note = svcOpen() && wrap.querySelector(".svc-book-note"); if (note) put(note);   // with one open it waits (builder item 908)
@@ -2526,14 +2528,14 @@ function dishEditor(o) {
   // now, sends what was never sent, and stays while the price is wrong or wasn't taken
   svcBookInto(ed, o);
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
-    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
+    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); ed._gone(); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
 }
 // The cards with a booking change that hasn't saved; `send`: those that may be sent again, so not one whose price is marked
 // wrong. They wait like the other saves: the bar says so, Try again and the connection's return send them, leaving asks first.
-const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor")].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
+const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor"), ...SVC_AWAY].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
 SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
 // Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
 // answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
@@ -9501,7 +9503,7 @@ async function refreshAll() {
   // editor. Only /site is truly required. `tagged` prefixes an error with which
   // call failed so a real failure is diagnosable, not a generic "couldn't load".
   DRAFT_SEED = true;   // everything is read again below, so the next read's version is the page's
-  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [] } : Promise.reject(e)));
+  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [], lost: true } : Promise.reject(e)));
   const tagged = (name, p) => p.catch((e) => { if (e && typeof e.message === "string") e.message = "[" + name + "] " + e.message; throw e; });
   // Item 84: the Overview's own two reads go out with the first wave, not after it.
   const todayFirst = Promise.all([api("GET", "/health"), readChanges()]);
@@ -9517,7 +9519,7 @@ async function refreshAll() {
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
-  S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
+  S.offerings = off.data || []; S.offeringsLost = off.lost; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.settings = set.data || {}; takePhotos(med.data);
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
