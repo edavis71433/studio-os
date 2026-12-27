@@ -54,6 +54,7 @@ const PAGES = {
 // each old website answers its own way: `up` its address, and what is at a path
 let world = {}; const asked = [];
 let limiter = null;   // Map of what was counted, while a check plays the limiter; null lets everything through
+let refuse = 0;       // how many saves of the list of what came in are refused, from now on
 const answer = (body, status = 200, headers = { 'content-type': 'text/html' }) => new Response(body, { status, headers });
 const inner = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -65,6 +66,7 @@ globalThis.fetch = async (url, init = {}) => {
     const r = w(u.pathname + u.search, u);
     return r || answer('not here', 404);
   }
+  if (refuse > 0 && /^(?:POST|PATCH)$/.test(init.method || '') && u.pathname.endsWith('/presence_sales_templates')) { refuse--; return answer('{"message":"boom"}', 500, { 'content-type': 'application/json' }); }
   if (limiter && u.pathname.endsWith('/rpc/rate_hit')) {
     const b = JSON.parse(init.body), n = (limiter.get(b.p_bucket) || 0) + 1; limiter.set(b.p_bucket, n);
     return answer(JSON.stringify(n <= b.p_max), 200, { 'content-type': 'application/json' });
@@ -260,6 +262,21 @@ for (const [table, what, words] of [['presence_sales_templates', 'the list of wh
   const p = await plan(OLD), b = await bring(['/about.html']);
   db.fail.delete(table);
   eq(`E1: ${what} can’t be read: said so, nothing listed as new and nothing brought in`, [p.status, p.body?.error, p.body?.message, b.status, b.body?.message, names()], [502, 'read_failed', words, 502, words, []]);
+}
+
+// ═══ what came in, and the list that says so couldn't be saved (review of Dec 22, 14): a second copy could come in without a word ═══
+{
+  const listed = () => { const r = (T().presence_sales_templates || [])[0]; return Object.keys(r ? JSON.parse(r.body).done : {}).sort(); };
+  seed(); refuse = 2;   // both pages' saves; the one more at the end goes through
+  let b = await bring(['/about.html', '/menu.html']);
+  eq('E2: a save of the list that fails is made once more at the end, for every page of the press', [inOld(b), listed(), refuse, 'unnoted' in (b.body?.data || {})], [['/about.html in about-old-site', '/menu.html in menu-old-site'], ['/about.html', '/menu.html'], 0, false]);
+  eq('E3: …so neither can come in twice', [inOld(await bring(['/about.html', '/menu.html'])), names()], [['/about.html already about-old-site', '/menu.html already menu-old-site'], ['about-old-site', 'menu-old-site']]);
+  seed(); refuse = 1;   // the first page's save alone: the second page's carries both
+  b = await bring(['/about.html', '/menu.html']);
+  eq('E4: one that fails and is followed by one that works needs nothing more', [listed(), 'unnoted' in (b.body?.data || {})], [['/about.html', '/menu.html'], false]);
+  seed(); refuse = 99;
+  b = await bring(['/about.html']); refuse = 0;
+  eq('E5: when it can’t be saved at all the page is in, and the answer says the list doesn’t know', [b.status, inOld(b), names(), listed(), b.body?.data?.unnoted], [200, ['/about.html in about-old-site'], ['about-old-site'], [], true]);
 }
 
 // ═══ F. the letters a page was written in ═══

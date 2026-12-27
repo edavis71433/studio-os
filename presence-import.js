@@ -100,7 +100,7 @@
       go.addEventListener("click", async () => {
         const urls = picked(), step = PLAN.batch || 3;
         const busy = [go, all, addr, addGo, inp, read, ...open()]; busy.forEach((x) => { x.disabled = true; }); said.textContent = "";
-        const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0, already: 0 }, gone = [], away = [];
+        const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0, already: 0 }, gone = [], away = [], unnoted = [];
         for (let i = 0; i < urls.length; i += step) {
           prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
           try {
@@ -110,13 +110,14 @@
               if (x.state === "in" || x.state === "already") { r.done = true; r.k.textContent = "Already in"; } else if (x.gone) r.k.textContent = x.why ? "Left out" : "No page there";
               if (r.done || x.gone || x.state === "full") r.cb.checked = false; });
             t.forwards += res.forwards || 0;
+            if (res.unnoted) unnoted.push(...(res.results || []).filter((x) => x.state === "in").map((x) => x.path));
           } catch (err) { toast(nice(err), true); break; }
         }
         // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
         const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
         const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
         const some = t.page || t.home || t.post, few = (a, word) => (a.length > 3 ? `${a.slice(0, 3).join(", ")} and ${a.length - 3} more` : a.join(word)), spots = few(gone, " or ");
-        prog.textContent = (`${some ? `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.` : ""}${t.already ? ` ${n(t.already, "page was", "pages were")} in already.` : ""}${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${gone.length ? ` There is no page at ${spots}.` : ""}${away.length ? ` ${few(away, " and ")}, so ${away.length === 1 ? "it was" : "they were"} left out.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`).trim() || "Nothing came in.";
+        prog.textContent = (`${some ? `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.` : ""}${t.already ? ` ${n(t.already, "page was", "pages were")} in already.` : ""}${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${gone.length ? ` There is no page at ${spots}.` : ""}${away.length ? ` ${few(away, " and ")}, so ${away.length === 1 ? "it was" : "they were"} left out.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""}${unnoted.length ? ` We couldn’t note that ${few(unnoted, " and ")} ${unnoted.length === 1 ? "is in, so don’t bring it" : "are in, so don’t bring them"} in again if this list offers ${unnoted.length === 1 ? "it" : "them"} later.` : ""} ${wentWhere(t)}`).trim() || "Nothing came in.";
         busy.forEach((x) => { x.disabled = false; }); rows.forEach((r) => { if (r.done) r.cb.disabled = true; }); label(); prog.scrollIntoView({ block: "nearest" });
         if (some) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
       });

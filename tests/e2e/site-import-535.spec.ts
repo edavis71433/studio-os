@@ -259,6 +259,16 @@ test.describe('item 878: an old website with no page list', () => {
     await expect(prog).toHaveText('/about.html sends visitors to booking-company.example and /blog/pie-week leads to the home page, so they were left out.');
   });
 
+  test('what came in and couldn’t be noted is said, so nobody brings it in twice', async ({ page }) => {
+    // review of Dec 22, 14: the list of what came in is saved apart from the pages, and nothing said when it wasn't
+    await open(page, (path, body) => (path.endsWith('/plan') ? { status: 200, body: LINKED } : { status: 200, body: { data: { forwards: 0, room: NONE.room, ...(/about/.test(body.urls.join()) ? { unnoted: true } : {}),
+      results: body.urls.map((url: string) => ({ url, path: new URL(url).pathname, state: 'in', kind: 'page', slug: 'x', title: 'X', sections: 1, left_out: 0, photos: 0 })) } } }));
+    const { dlg, prog, row } = await readOld(page);
+    await row('/about.html').getByRole('checkbox').check();
+    await dlg.getByRole('button', { name: 'Bring in 1' }).click();
+    await expect(prog).toHaveText('Brought in 1 page, with 0 photos in Files. We couldn’t note that /about.html is in, so don’t bring it in again if this list offers it later. The page waits under Not in the menu.');
+  });
+
   test('an address with a folder in it says that only what is under it is listed', async ({ page }) => {
     const sent = await open(page, (path) => (path.endsWith('/plan') ? { status: 200, body: { data: { host: 'homepages.example', origin: 'https://homepages.example', from_home: true, under: 'homepages.example/~smith', left_out: 0, batch: 3, room: NONE.room, items: [
       { url: 'https://homepages.example/~smith/', path: '/~smith/', kind: 'page', done: false }, { url: 'https://homepages.example/~smith/about.html', path: '/~smith/about.html', kind: 'page', done: false }] } } } : null));

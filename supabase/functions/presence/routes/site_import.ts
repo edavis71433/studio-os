@@ -218,11 +218,13 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
   const forwards: string[] = [];
   let fwSaved = 0;
   // item 731 (L15 #8): what came in is saved after each page, merged with what is there now (another
-  // press may have saved since this one read it), so a press cut off part-way keeps what it did
-  const saveDone = () => updateReservedJson(site.id, RESERVED_NAMES.siteImport, (cur) => {
+  // press may have saved since this one read it), so a press cut off part-way keeps what it did.
+  // Each save carries every page of this press, so one that fails is made good by the next, or by one more at the end
+  let noted = true;
+  const saveDone = async () => { noted = !!(await updateReservedJson(site.id, RESERVED_NAMES.siteImport, (cur) => {
     const c = (cur && typeof cur === 'object' ? cur : {}) as ImportState;
     return { host: o.host, done: { ...(sameSiteName(c.host, o.host) && c.done ? c.done : {}), ...done } };
-  }, principal.email || principal.userId || 'studio').catch(() => null);
+  }, principal.email || principal.userId || 'studio').catch(() => null)); };
   for (const url of urls) {
     const at = new URL(url), path = oldAddress(at.pathname + at.search);
     // item 878: a page named after the "?" gets no forward: the host can't tell /?p=12 from /?p=13, so it would take both.
@@ -309,9 +311,10 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
     }
   }
   const fw = fwSaved + (forwards.length ? await addForwards(site, forwards) : 0);
+  if (!noted) await saveDone();   // still not: the answer says so, or the page could come in twice without a word
   const pages = results.filter((r) => r.state === 'in' && r.kind !== 'post').length, posts = results.filter((r) => r.state === 'in' && r.kind === 'post').length;
   if (pages || posts) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in ${[pages ? `${pages} page${pages === 1 ? '' : 's'}` : '', posts ? `${posts} post${posts === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} from ${o.host}`, principal, provenance: 'human', fields: ['pages', 'posts'] }).catch(() => {});
-  return json({ data: { results, forwards: fw, room } }, 200, cors);
+  return json({ data: { results, forwards: fw, room, ...(noted ? {} : { unnoted: true }) } }, 200, cors);
 }
 
 /** Append one draft page (hidden from the menu) with its Google headline and description, on the
