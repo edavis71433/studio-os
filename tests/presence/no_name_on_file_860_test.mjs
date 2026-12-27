@@ -86,6 +86,8 @@ for (const [why, over] of [['nothing saved in Business details', {}], ['a name o
 {
   seed();
   eq('every email a business sends takes the same name', (await loadEmailBrand(SID)).name, 'Corner Bakery');
+  const { handleStudioBrandGet } = await import('../../supabase/functions/presence/routes/studio_brand.ts');
+  eq('…and the answer a new invoice’s From line reads says the name its paper will (sales 439)', (({ name, is_default }) => [name, is_default])((await (await handleStudioBrandGet({ id: SID }, {})).json()).data), ['Corner Bakery', false]);
   broken = (u) => u.includes('/presence_identity');
   eq('…also when Business details can’t be read just now', (await loadEmailBrand(SID)).name, 'Corner Bakery');
   broken = (u) => u.includes('/presence_identity') || u.includes('/clients') || u.includes('/presence_sites');

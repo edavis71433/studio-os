@@ -616,9 +616,11 @@ const personOnClient=()=>!!(REC&&REC.identity&&REC.identity.person_site==='clien
 const personScope=()=>personOnClient()?scopeParam():ownBusiness();
 const apiP=(path,method,body)=>ddsApi(path,{method,body,scope:personScope()});
 const contactsHref=()=>'/contacts.html'+(personOnClient()?'?client='+encodeURIComponent(scopeParam()):'');
-// sales item 439: the studio's name as its papers print it (Business details), read when a form or an agreement wants it. The
-// From line on the document-shaped forms (sales item 164) asked the shell for it before the shell was in, and its answer has no such name
-const studioName=()=>apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
+// sales item 439: the studio's name, read when a form or an agreement wants it; the shell's answer has no such name. An
+// agreement's words take Business details'; the From line says what the paper will (paperName: the account's, with none there)
+const nameAt=(at)=>apiAg(at).then(r=>(r.ok&&r.body&&r.body.data)||{}).catch(()=>({}));
+const studioName=()=>nameAt('/identity').then(d=>d.business_name||'');
+const paperName=()=>nameAt('/brand/studio').then(d=>d.is_default?'':d.name||'');
 // Same doctrine for the outbound pipeline/projects links: the trailing `client=`
 // is deliberate — it pins these links UNSCOPED so shell.js's scope-carry
 // (carryScopeGlobally) doesn't rewrite them onto the customer's site.
@@ -2412,7 +2414,7 @@ function handBacks(v){
   return ((DEAL&&DEAL.returns)||[]).filter(r=>r.invoice_id===v.id&&r.by_hand&&r.kind==='refund').map(r=>act(`data-unback="${esc(r.id)}" data-inv="${esc(v.id)}" data-needs="delete"`,'Undo '+fmtC(r.amount_cents)+' given back','Recorded by mistake? It comes off the invoice and off that month’s figures')).join('');
 }
 // item 81: the studio's running invoice number — "#0013"; '' before the number exists (APPLY-0167)
-let IDENT_NAME='';   // the studio's name on the document-shaped forms, kept from the last one opened (studioName)
+let IDENT_NAME='';   // the studio's name on the document-shaped forms, kept from the last one opened (paperName)
 const invNo=(n)=>{const v=Math.trunc(Number(n));return v>0?'#'+String(v).padStart(4,'0'):'';};
 // item 77: how a payment came in; '' is a payment Stripe took (card or bank, online)
 const PAY_WORDS={check:'Paid by check',cash:'Paid in cash',bank_transfer:'Paid by bank transfer',zelle:'Paid by Zelle',other:'Paid'};
@@ -2645,7 +2647,7 @@ function billingForm(kind){
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>${(prop||est)?'':'<p class="muted" id="bf-costs" style="font-size:12.5px;margin:4px 0 0" hidden></p>'}
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
-    host.innerHTML=html;studioName().then(n=>{const f=$('bf-from');if(n&&f)f.textContent=IDENT_NAME=n;});
+    host.innerHTML=html;paperName().then(n=>{const f=$('bf-from');if(n&&f)f.textContent=IDENT_NAME=n;});
     const lines=$('bf-lines');
     total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
       // left blank, it bills what's left of what they accepted; the costs waiting ride on either
