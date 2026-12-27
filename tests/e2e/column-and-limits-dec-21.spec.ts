@@ -168,8 +168,9 @@ test.describe('builder 674: what a column holds stays in it', () => {
     await expect.poll(() => holds(kept)).toEqual(['richtext']);
   });
   test('a save refused while the question is up puts the page back, and no other section goes in its place', async ({ page }) => {
-    await open(page, [{ type: 'richtext', title: 'One', body: 'The first.' }, { type: 'richtext', title: 'Two', body: 'The second.' }]);
-    await page.route('**/functions/v1/presence/settings**', (route: Route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'locked', message: 'Your studio locked that section.' }) }) : route.fallback()));
+    const kept = await open(page, [{ type: 'richtext', title: 'One', body: 'The first.' }, { type: 'richtext', title: 'Two', body: 'The second.' }]);
+    let refused = 0;   // that one save only: one that took the wrong section out would go through, and stay
+    await page.route('**/functions/v1/presence/settings**', (route: Route) => (route.request().method() === 'PUT' && !refused++ ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'locked', message: 'Your studio locked that section.' }) }) : route.fallback()));
     await page.evaluate(() => { const w = window as any; w.dcMove(1, 0); void w.dcDelete(0); });   // Two stands first, and Delete asks about it
     const ask = question(page, 'Delete “Two”?'), titles = () => page.evaluate(() => (0, eval)('BLOCKS_WORK.map((b) => b.title)'));
     await expect(ask).toBeVisible();
@@ -178,6 +179,7 @@ test.describe('builder 674: what a column holds stays in it', () => {
     await expect(ask).toHaveCount(0);
     await settled(page);
     expect(await titles()).toEqual(['One', 'Two']);
+    expect(kept.settings.blocks.map((b: Block) => b.title)).toEqual(['One', 'Two']);
   });
 
   test('each column is a group with its number, and its Width chooser has a name', async ({ page }) => {
