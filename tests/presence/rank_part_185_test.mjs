@@ -113,7 +113,7 @@ function pretend({ isIn = false } = {}) {
     () => (going || (going = new Promise((yes, no) => { w.asked.push({ yes: () => { w.isIn = true; yes(); }, no: () => { going = null; no(new Error('no answer')); } }); }))),
     (words, bad) => w.said.push({ words, bad }), { querySelector: () => (w.box ? {} : null) },
     (f, ms) => { w.timers.set(++n, { f, at: w.now + ms }); return n; }, (id) => w.timers.delete(id)) : () => {};
-  w.press = (b) => door('rank', b, () => w.opened.push(b.name));
+  w.press = (b, card) => door('rank', b, () => w.opened.push(b.name), card);
   w.pass = async (ms) => { w.now += ms; for (const [id, t] of [...w.timers]) if (t.at <= w.now) { w.timers.delete(id); t.f(); } await turn(); };
   w.comes = async () => { w.asked[w.asked.length - 1].yes(); await turn(); };
   w.fails = async () => { w.asked[w.asked.length - 1].no(); await turn(); };
@@ -135,6 +135,8 @@ await run('a file that hangs: nothing is said for ten seconds, then the editor s
 await run('…a box never opens by itself after that, and the next press opens it at once', async () => { const w = pretend(); w.press(w.a); await w.pass(10000); await w.comes(); const none = !w.opened.length; w.press(w.a); return [none && w.opened.join() === 'a' && told(w), [none, w.opened]]; });
 await run('…a press after it waits ten seconds of its own', async () => { const w = pretend(); w.press(w.a); await w.pass(10000); w.press(w.a); await w.pass(9900); const still = busy(w.a) && w.said.length === 1; await w.pass(100); return [still && w.said.length === 2 && quiet(w), [still, w.said.length]]; });
 await run('the button is gone, or on a tab that was left, by the time the file comes: no box opens by itself', async () => { const w = pretend(); w.press(w.a); w.a.offsetParent = null; await w.comes(); return [!w.opened.length && quiet(w) && !w.said.length, w.opened]; });
+await run('the button is gone because its card was read again and drawn new, and the card is there: the box opens, for the press isn’t lost', async () => { const w = pretend(), card = { offsetParent: {} }; w.press(w.a, card); w.a.offsetParent = null; await w.comes(); return [w.opened.join() === 'a' && quiet(w) && !w.said.length, w.opened]; });
+await run('…and it stays shut when the card’s tab was left', async () => { const w = pretend(), card = { offsetParent: {} }; w.press(w.a, card); w.a.offsetParent = card.offsetParent = null; await w.comes(); return [!w.opened.length && quiet(w), w.opened]; });
 await run('another box is open by then: this one doesn’t open over it', async () => { const w = pretend(); w.press(w.a); w.box = true; await w.comes(); return [!w.opened.length && quiet(w) && !w.said.length, w.opened]; });
 
 console.log(`\nrank_part_185_test: ${pass} passed, ${fail} failed`);

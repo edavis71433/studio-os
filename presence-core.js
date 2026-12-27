@@ -11089,13 +11089,14 @@ const RG_NAMES = new Map();   // place id → { name, address, maps }, for this 
 // The boxes a press opens here (a spot's top 3, every scan, the settings, finding the business on Google) are in
 // presence-rank.js, reached only through window.ddsRank. Bump ?v= whenever that file changes.
 DDS_PART_SRC.rank = "/presence-rank.js?v=1";
-const rgSet = (e) => ddsBox("rank", e.currentTarget, () => ddsRank.settings());
+const rgSet = (e) => ddsBox("rank", e.currentTarget, () => ddsRank.settings(), $("rgCard"));
 // A press that opens a box out of a part that may not be in yet. Until it is, the button says it is at work and keeps the
 // keyboard's place, and the last button pressed is the one that counts. A part that is refused, or not here after ten
 // seconds, is said so, and the next press tries again. A box never opens by itself where it isn't wanted any more: its
-// button gone or on a tab that was left, or another box open.
+// button gone or on a tab that was left, or another box open. `by` stands for a button that goes when its card is read again
+// and drawn new, which is no reason to lose the press.
 let DDS_BOX_FOR = null;   // the button whose box is on its way
-function ddsBox(part, b, open) {
+function ddsBox(part, b, open, by = b) {
   if (ddsPartIn(part)) return open();
   if (DDS_BOX_FOR === b) return;
   if (DDS_BOX_FOR) DDS_BOX_FOR.removeAttribute("aria-busy");
@@ -11105,7 +11106,7 @@ function ddsBox(part, b, open) {
     if (DDS_BOX_FOR !== b) return;
     DDS_BOX_FOR = null; b.removeAttribute("aria-busy");
     if (came !== true) toast("Part of the editor didn’t load. Check your connection and try again.", true);
-    else if (b.offsetParent && !document.querySelector("dialog[open]")) open();
+    else if (by.offsetParent && !document.querySelector("dialog[open]")) open();
   };
   const late = setTimeout(end, 10000);
   ddsPart(part).then(() => end(true), end);
@@ -11158,7 +11159,7 @@ function rgMap(scan, studio, past) {
     const word = `${rgSpotWords(i, n, scan.spacing)}: ${rgPlace(v)}`, open = studio && !past;
     const cell = el(open ? "button" : "div", "rg-cell");
     const dot = el("span", `rg-dot ${rgBand(v)}${i === mid ? " home" : ""}`, v == null ? "?" : v === 0 ? "20+" : String(v));
-    if (open) { cell.type = "button"; cell.dataset.spot = String(i); cell.setAttribute("aria-label", word); cell.title = word; dot.setAttribute("aria-hidden", "true"); cell.addEventListener("click", () => ddsBox("rank", cell, () => ddsRank.spot(scan, i))); }
+    if (open) { cell.type = "button"; cell.dataset.spot = String(i); cell.setAttribute("aria-label", word); cell.title = word; dot.setAttribute("aria-hidden", "true"); cell.addEventListener("click", () => ddsBox("rank", cell, () => { if (cell.isConnected || (!RG_SHOW && RG.latest?.[RG_PICK]?.id === scan.id)) ddsRank.spot(scan, i); }, $("rgCard"))); }
     else { dot.setAttribute("role", "img"); dot.setAttribute("aria-label", word); dot.title = word; }
     cell.appendChild(dot); dots.appendChild(cell);
   });
@@ -11289,7 +11290,7 @@ function renderRankGrid() {
     hist.appendChild(c);
     const m = el("div");
     const mh = el("div", "rg-hist-h"); mh.appendChild(el("h4", null, `Earlier scans of “${scan.phrase}”`));
-    if (studio) { const all = el("button", "sv-linkbtn", "Every scan ›"); all.type = "button"; all.addEventListener("click", () => ddsBox("rank", all, () => ddsRank.history())); mh.appendChild(all); }
+    if (studio) { const all = el("button", "sv-linkbtn", "Every scan ›"); all.type = "button"; all.addEventListener("click", () => ddsBox("rank", all, () => ddsRank.history(), card)); mh.appendChild(all); }
     m.appendChild(mh);
     const row = el("div", "rg-minis");
     before.forEach((h) => {

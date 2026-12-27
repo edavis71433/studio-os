@@ -440,6 +440,31 @@ test.describe('The rank map’s boxes come when one is opened', () => {
     });
   }
 
+  for (const [door, title] of [['+ Add a search', 'Map rank grid · Copperline Plumbing'], ['Every scan ›', 'Every scan · Copperline Plumbing'], ['a spot', '3 miles south, 3 miles west']] as const) {
+    test(`the card is read again while the file is on its way, and draws itself new: ${door} still opens its box`, async ({ page }) => {
+      const file = await boxesFile(page, 'slow');
+      let answer = () => {}, waits = false;
+      try {
+        await openGrid(page, STUDIO()); await closeTip(page);
+        const card = page.locator('#rgCard');
+        await expect(card.locator('.rg-dots .rg-dot')).toHaveCount(49);
+        // back on the tab: the card of before stands there while it is read again
+        await page.route(/\/functions\/v1\/presence\/visibility\/maps(\?.*)?$/, async (route: Route) => { waits = true; await new Promise<void>((r) => { answer = r; }); return route.fallback().catch(() => {}); });
+        await go(page, 'business'); await go(page, 'search');
+        await expect.poll(() => waits).toBe(true);
+        const b = door === 'a spot' ? card.locator('.rg-dots button.rg-cell').nth(42) : card.getByRole('button', { name: door });
+        const was = await b.elementHandle();
+        await b.click();
+        await expect(b).toHaveAttribute('aria-busy', 'true');
+        answer();
+        await expect.poll(() => was!.evaluate((n) => n.isConnected), 'the card is drawn again, by itself').toBe(false);
+        file.let();
+        await expect(boxes(page).locator('h2')).toHaveText(title);
+        await expect(boxes(page)).toHaveCount(1);
+      } finally { answer(); file.let(); }
+    });
+  }
+
   test('a box that came late fits the screen, and its buttons can be reached', { tag: '@layout' }, async ({ page }) => {
     const file = await boxesFile(page, 'slow');
     try {
