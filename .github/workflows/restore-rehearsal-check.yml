@@ -1,0 +1,53 @@
+name: Restore rehearsal, checked with a made-up copy
+
+# Builder item 952. The weekly rehearsal (restore-rehearsal.yml) loads the real daily copy, so what stops it
+# shows only after a merge, on a Monday. This is the same thing before the merge: a made-up production on
+# GitHub's own machine, with every database change and with Supabase's own tables moved on past the version
+# our tools start, is copied by the daily copy's own step and loaded by the rehearsal's own three
+# (scripts/restore-rehearsal-check.sh says how). It runs when a pull request touches the copy, the
+# rehearsal, the drill's script or the database's structure, so a database change the daily copy couldn't
+# bring back is found here too.
+#
+# No repository secret, on purpose: every row and the passphrase are made up, and all of it goes with the
+# machine. Not a required check, so a Docker outage on GitHub's side doesn't block a merge.
+# tests/workflows/restore_rehearsal_test.mjs holds this file's shape and runs the script against stand-ins.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/restore-rehearsal-check.yml
+      - .github/workflows/restore-rehearsal.yml
+      - .github/workflows/database-copy.yml
+      - scripts/restore-rehearsal-check.sh
+      - scripts/restore-rehearsal.sh
+      - scripts/restore-drill.sh
+      - scripts/scratch-stack.sh
+      - tests/restore/**
+      - supabase/migrations/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request pushed again stops its older check.
+concurrency:
+  group: restore-rehearsal-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # The version the daily copy is made with and the rehearsal starts, so this proves what those two do.
+  SUPABASE_CLI_VERSION: "2.122.0"
+  SUPABASE_TELEMETRY_DISABLED: "1"
+
+jobs:
+  made-up-copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The one tool a machine may lack
+        run: command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client > /dev/null; }
+      - name: Make a made-up copy, load it, and check what came back
+        run: bash scripts/restore-rehearsal-check.sh

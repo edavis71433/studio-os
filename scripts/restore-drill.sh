@@ -26,6 +26,10 @@
 # apart are on. It ends with the number of the step that failed (AT, below). Its output goes to a
 # file only the rehearsal reads, never to that run's public log.
 #
+# Supabase moves its own tables on when it likes (sign-in, storage), in production and in a new project
+# each in its own time. What of Supabase's own the drill project doesn't have is left out and named, and
+# everything else comes back; a table or a column of ours that is missing always stops it.
+#
 # Run it from .github/workflows/restore-drill.yml (Actions, "Restore drill", Run workflow),
 # which has every tool it needs. docs/RUN-SHEET.md, "Restore", has the steps around it:
 # making the throwaway project (it costs money while it exists, about 1.4 cents an hour on
@@ -62,7 +66,7 @@ fail() {
   [ -z "$SCRATCH" ] || exit "$AT"
   exit 1
 }
-fact() { [ -z "$SCRATCH" ] || echo "$1" >> "$SCRATCH_OUT"; }   # what a rehearsal may repeat: a count of tables, a time, an error code
+fact() { [ -z "$SCRATCH" ] || echo "$1" >> "$SCRATCH_OUT"; }   # what a rehearsal may repeat: a count of tables, a time, an error code, a table's or a column's name
 say() { printf '\n── %s ──\n' "$*"; }
 note() { echo "$*"; echo "- $*" >> "$REPORT"; }
 # Builder item 1024: the passphrase stays with this script. Of everything it starts, only the program that
@@ -94,13 +98,17 @@ say "Opening the newest copy of the database"
 AT=11
 # The first read proves the copy opens, is whole, and holds every row its own list says. The
 # rows pass through awk only; what is kept is each table's name and count, for the check after.
-# (And, for a rehearsal: each table the structure makes, whether its row rules are on, and how many it has.)
-copyinfo=$(open_copy -in "$DB_ARCHIVE" 2> /dev/null | gzip -dc 2> /dev/null | awk -v list="$WORK/copy-rows.tsv" -v shapes="$WORK/copy-shape.tsv" '
+# (And: each table the structure makes, with its columns, whether its row rules are on and how many it has;
+# and the columns each table's rows come with.)
+: > "$WORK/shape-columns.tsv"; : > "$WORK/copy-columns.tsv"; : > "$WORK/copy-sequences.tsv"
+copyinfo=$(open_copy -in "$DB_ARCHIVE" 2> /dev/null | gzip -dc 2> /dev/null | awk -v list="$WORK/copy-rows.tsv" -v shapes="$WORK/copy-shape.tsv" -v made_cols="$WORK/shape-columns.tsv" -v cols="$WORK/copy-columns.tsv" -v seqs="$WORK/copy-sequences.tsv" '
     inside { if ($0 == "\\.") { inside = 0; got[name] = n } else n++; next }
-    /^CREATE TABLE IF NOT EXISTS "/ { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/)) shape[substr($0, RSTART, RLENGTH)] = 1; next }
+    making != "" { if (match($0, /^    "([^"]|"")+"/)) { print making "\t" substr($0, 5, RLENGTH - 4) "\t" ($0 ~ / GENERATED ALWAYS AS \(/ ? "worked out" : "") > made_cols; next } if ($0 !~ /^    /) making = "" }
+    /^CREATE TABLE IF NOT EXISTS "/ { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/)) { shape[substr($0, RSTART, RLENGTH)] = 1; if ($0 ~ /\($/) making = substr($0, RSTART, RLENGTH) } next }
     /^ALTER TABLE .* ENABLE ROW LEVEL SECURITY;$/ { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/)) on[substr($0, RSTART, RLENGTH)] = 1; next }
     /^CREATE POLICY "/ { sub(/^CREATE POLICY "([^"]|"")+" ON /, ""); if (match($0, /^"([^"]|"")+"\."([^"]|"")+"/)) rules[substr($0, 1, RLENGTH)]++; next }
-    /^COPY .* FROM stdin;$/ { match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/); name = substr($0, 6, RLENGTH - 5); n = 0; inside = 1; next }
+    /^COPY .* FROM stdin;$/ { match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/); name = substr($0, 6, RLENGTH - 5); n = 0; inside = 1; print name "\t" substr($0, RLENGTH + 3, length($0) - RLENGTH - 15) > cols; next }
+    /^SELECT pg_catalog\.setval\(\047"/ { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/)) print substr($0, RSTART, RLENGTH) > seqs; next }
     /^-- Studio OS database copy, made / { made = substr($0, 34); next }
     /^-- rows\t/ { split(substr($0, 9), f, "\t"); said[f[1]] = f[2]; order[++t] = f[1]; next }
     /^-- end of the copy: / { end = NR }
@@ -116,27 +124,105 @@ lines=$(( lines + 1 ))   # psql's lines: the BEGIN before the copy, then the cop
 note "The copy of the database, made ${made:-at an unknown time}, opened: $tables tables, $rows rows."
 fact "tables=$tables"; fact "made=${made:-}"
 
-say "Loading it into the drill project"
+# Supabase makes its own tables there (sign-in, storage), and moves them on when it likes, in this project and
+# in production each in its own time. So the two can differ by a table or a column, and COPY stops at the first
+# one that isn't there. They are compared before anything is loaded. Of Supabase's own, whatever this project
+# doesn't have is left out, named, and what the copy held in it is counted: every other value still comes back.
+# A table or a column of ours is never left out: the copy makes those itself, so one that is missing stops the load.
+# Nor are four of Supabase's own, whole: everybody who signs in, and the list of the uploaded files.
+say "Comparing Supabase's own tables with the copy's"
 AT=12
+schemas=$(cat "$WORK/copy-columns.tsv" "$WORK/copy-sequences.tsv" | cut -f1 | sed -E 's/^"(([^"]|"")+)"\..*$/\1/; s/""/"/g' | sort -u | paste -sd, -)
+cat > "$WORK/its-own.sql" <<'SQL'
+select '"' || replace(n.nspname, '"', '""') || '"."' || replace(c.relname, '"', '""') || '"' as name, '"' || replace(a.attname, '"', '""') || '"' as col,
+  case when a.attgenerated <> '' then 'worked out' when a.attnotnull and not a.atthasdef and a.attidentity = '' then 'wanted' else 'taken' end as kind, has_table_privilege(c.oid, 'insert')::int as may
+from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+where c.relkind in ('r', 'p') and n.nspname = any (string_to_array(:'schemas', ','))
+union all
+select '"' || replace(n.nspname, '"', '""') || '"."' || replace(c.relname, '"', '""') || '"', '', 'sequence', has_sequence_privilege(c.oid, 'update')::int
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where c.relkind = 'S' and n.nspname = any (string_to_array(:'schemas', ','));
+SQL
+"${PSQL[@]}" -q -At -F $'\t' -v schemas="$schemas" -f "$WORK/its-own.sql" > "$WORK/its-own.tsv" || { fact "stopped=compare"; fail "The drill project's own tables couldn't be read, so nothing was loaded."; }
+# plan.tsv, for the load: tables to pass over (skip), tables to load without some columns (cut: the columns that
+# stay, and where the others stand in a row), counters to pass over (quiet). apart.tsv: everything left out.
+# wanted.tsv: what stops it here: one of the four not there or not to be written, or a column that has to have a
+# value there, in a table the copy has rows for, and has none in the copy.
+: > "$WORK/plan.tsv"; : > "$WORK/apart.tsv"; : > "$WORK/wanted.tsv"
+awk -F '\t' -v plan="$WORK/plan.tsv" -v apart="$WORK/apart.tsv" -v wanted="$WORK/wanted.tsv" '
+  function schema(t) { return substr(t, 1, index(t, "\".\"")) }
+  BEGIN { four["\"auth\".\"users\""]; four["\"auth\".\"identities\""]; four["\"storage\".\"buckets\""]; four["\"storage\".\"objects\""] }
+  FILENAME == ARGV[1] { mine[schema($1)]; next }
+  FILENAME == ARGV[2] { if ($3 == "sequence") sequence[$1] = $4; else { there[$1] = $4; has[$1, $2] = $3; if ($3 == "wanted") wants[$1] = wants[$1] $2 "\t" } next }
+  FILENAME == ARGV[3] { rows[$1] = $2 + 0; next }
+  FILENAME == ARGV[4] { if (!(schema($1) in mine) && schema($1) != "\"public\"" && !sequence[$1]) { print "quiet\t" $1 > plan; print $1 "\t\tcounter\t0" > apart } next }
+  (schema($1) in mine) || schema($1) == "\"public\"" { next }
+  ($1 in four) && rows[$1] && !there[$1] { print $1 "\t" > wanted; next }
+  !($1 in there) { print "skip\t" $1 > plan; print $1 "\t\tgone\t" rows[$1] > apart; next }
+  # COPY into some of Supabase'"'"'s own tables is refused, empty or not (buckets_vectors, vector_indexes), so one the copy holds no rows for is passed over.
+  !rows[$1] { print "skip\t" $1 > plan }
+  rows[$1] && !there[$1] { print "skip\t" $1 > plan; print $1 "\t\tshut\t" rows[$1] > apart; next }
+  {
+    rest = $2; k = 0; stay = ""; out = ""; split("", given)
+    while (match(rest, /^"([^"]|"")+"/)) {
+      col = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 3); k++; given[col]
+      if (has[$1, col] == "taken" || has[$1, col] == "wanted") { stay = stay (stay == "" ? "" : ", ") col; continue }
+      out = out (out == "" ? "" : ",") k; print $1 "\t" col "\t" (has[$1, col] == "" ? "gone" : "worked out") "\t" k > apart
+    }
+    if (out != "" && rows[$1]) print "cut\t" $1 "\t" stay "\t" out > plan
+    n = split(wants[$1], want, "\t"); for (i = 1; i < n; i++) if (rows[$1] && !(want[i] in given)) print $1 "\t" want[i] > wanted
+  }' "$WORK/copy-shape.tsv" "$WORK/its-own.tsv" "$WORK/copy-rows.tsv" "$WORK/copy-sequences.tsv" "$WORK/copy-columns.tsv" || fail "The drill project's own tables couldn't be compared with the copy's. Nothing was loaded."
+facts() { local t all=""; while IFS= read -r t; do fact "$1=$t"; all="$all${all:+, }$t"; done; echo "$all"; }   # each name on its own line for a rehearsal, all of them in one for this log
+plain() { awk -F '\t' -v OFS='\t' '$1 ~ /^"[a-z_][a-z0-9_]*"(\."[a-z_][a-z0-9_]*")*$/ { gsub(/"/, "", $1) } { print }'; }   # "auth"."users" as auth.users; any less simple name stays in its quotes
+# The copy's structure and its rows are read one after the other. Where the two disagree about a table of ours: a
+# column only the rows have (rows), or only the structure has (structure), but for those the database works out itself.
+unlike() {
+  awk -F '\t' '
+    FILENAME == ARGV[1] { made[$1] = made[$1] $2 "\t"; kind[$1, $2] = $3 == "" ? "kept" : "worked out"; next }
+    $1 in made {
+      rest = $2; split("", given)
+      while (match(rest, /^"([^"]|"")+"/)) { col = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 3); given[col]; if (!(($1, col) in kind)) print $1 "\t" col "\trows" }
+      n = split(made[$1], c, "\t"); for (i = 1; i < n; i++) if (kind[$1, c[i]] == "kept" && !(c[i] in given)) print $1 "\t" c[i] "\tstructure"
+    }' "$1" "$2"
+}
+if [ -s "$WORK/wanted.tsv" ]; then
+  wants=$(awk -F '\t' '$2 != "" { print $1 "." $2 }' "$WORK/wanted.tsv" | plain | facts wants)
+  needs=$(awk -F '\t' '$2 == "" { print $1 }' "$WORK/wanted.tsv" | plain | facts needs)
+  [ -z "$needs" ] || fail "The drill project's Supabase doesn't have these, or doesn't let them be written, and nothing works without them: $needs. Nothing was loaded."
+  fail "The drill project's Supabase wants a value the copy doesn't have: $wants. Nothing was loaded."
+fi
+
+say "Loading it into the drill project"
 # One transaction: BEGIN, the copy, then the copy's scheduled jobs switched off (they would
 # call the old project's address), then COMMIT, sent only once the whole copy has gone in.
 # Anything short of that is rolled back, so a half-loaded project can't pass for a restore.
 # Builder item 952: a Supabase project lets its owner read cron.job but not write to it, so the
 # jobs go off through pg_cron's own function: an UPDATE is refused, even with no jobs there.
 OFF="DO \$drill\$ DECLARE j record; BEGIN IF to_regclass('cron.job') IS NOT NULL THEN FOR j IN SELECT jobid FROM cron.job WHERE active LOOP PERFORM cron.alter_job(job_id := j.jobid, active := false); END LOOP; END IF; END \$drill\$;"
-# Builder item 952: two of Supabase's own storage tables (buckets_vectors, vector_indexes) can be read
-# but not written to either, and COPY into them is refused, empty or not. So a table of Supabase's
-# own that the copy holds no rows for is left out: two blank lines, so psql's line numbers stay the
-# copy's. A table of ours always goes in, empty or not.
-ONLY_ROWS='
-  held != "" { if ($0 == "\\.") { print ""; print ""; held = ""; next } print held; held = ""; inside = 1 }
-  inside { print; if ($0 == "\\.") inside = 0; next }
-  /^COPY "public"\..* FROM stdin;$/ { inside = 1; print; next }
-  /^COPY .* FROM stdin;$/ { held = $0; next }
-  { print }'
+# What the plan above passes over goes in as blank lines, so psql's line numbers stay the copy's. Of a column
+# that is left out, the rows that held something in it are counted. A table of ours always goes in as it is.
+BY_PLAN='
+  BEGIN { while ((getline line < plan) > 0) { split(line, p, "\t"); does[p[2]] = p[1]; stay[p[2]] = p[3]; drop[p[2]] = p[4] } }
+  inside == "skip" { print ""; if ($0 == "\\.") inside = ""; next }
+  inside == "cut" && $0 != "\\." {
+    n = split($0, f, "\t"); row = ""; first = 1
+    for (i = 1; i <= n; i++) if (i in left) { if (f[i] != "\\N") held[name "\t" i]++ } else { row = row (first ? "" : "\t") f[i]; first = 0 }
+    print row; next
+  }
+  inside != "" { print; if ($0 == "\\.") inside = ""; next }
+  /^COPY .* FROM stdin;$/ {
+    match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/); name = substr($0, 6, RLENGTH - 5); inside = (name in does) ? does[name] : "keep"
+    if (inside == "skip") { print ""; next }
+    if (inside == "cut") { split("", left); n = split(drop[name], at, ","); for (i = 1; i <= n; i++) left[at[i]]; print "COPY " name " (" stay[name] ") FROM stdin;"; next }
+    print; next
+  }
+  /^SELECT pg_catalog\.setval\(\047"/ { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/) && does[substr($0, RSTART, RLENGTH)] == "quiet") { print ""; next } }
+  { print }
+  END { for (k in held) print k "\t" held[k] > counts }'
+: > "$WORK/held.tsv"
 started=$(date +%s)
 set +e
-{ echo 'BEGIN;' && open_copy -in "$DB_ARCHIVE" | gzip -dc | LC_ALL=C awk "$ONLY_ROWS" && echo 'RESET ALL;' && echo "$OFF" && echo 'COMMIT;'; } \
+{ echo 'BEGIN;' && open_copy -in "$DB_ARCHIVE" | gzip -dc | LC_ALL=C awk -v plan="$WORK/plan.tsv" -v counts="$WORK/held.tsv" "$BY_PLAN" && echo 'RESET ALL;' && echo "$OFF" && echo 'COMMIT;'; } \
   | PGOPTIONS='-c client_min_messages=warning' "${PSQL[@]}" -q -f - 2>&1 > /dev/null \
   | sed -nE 's/^psql:[^:]*:([0-9]+): (ERROR|FATAL): +([0-9A-Z]{5}).*$/\1 \3/p' > "$WORK/load-error"
 load=("${PIPESTATUS[@]}")
@@ -148,27 +234,64 @@ if [ "${load[1]}" != 0 ]; then
     AT=16
     fail "The copy loaded, but its scheduled jobs couldn't be switched off in the drill project (error code ${code:-unknown}), so nothing was kept."
   elif [ -n "${at:-}" ]; then
-    fail "Loading the copy into the drill project stopped at line $at of $lines (error code ${code:-unknown}). Nothing was kept: it loads in one go."
+    # Where that is, from the copy's own lines: the table whose rows were going in, or the last one the
+    # structure had named. Postgres's own words are never passed on: they can quote a row.
+    place=$(open_copy -in "$DB_ARCHIVE" | gzip -dc | LC_ALL=C awk -v at="$(( at - 1 ))" '
+      NR > at { next }
+      inside { if ($0 == "\\.") { if (NR < at) name = ""; inside = 0 } next }
+      /^COPY .* FROM stdin;$/ { match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/); name = substr($0, 6, RLENGTH - 5); inside = 1; next }
+      /^CREATE (EXTENSION|SCHEMA) / { if (match($0, /"([^"]|"")+"/)) near = substr($0, RSTART, RLENGTH); next }
+      /^(CREATE|ALTER|GRANT|REVOKE|COMMENT|SELECT) / { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/)) near = substr($0, RSTART, RLENGTH) }
+      END { if (name != "") print "rows\t" name; else if (near != "") print "near\t" near }') || true
+    where=""
+    case "$place" in
+      rows*) table=${place#rows$'\t'}
+        # A column of ours the rows come with and the structure doesn't make: a change that went in between the copy's two halves.
+        lacks=$(unlike "$WORK/shape-columns.tsv" "$WORK/copy-columns.tsv" | awk -F '\t' -v t="$table" '$1 == t && $3 == "rows" { print $1 "." $2 }' | plain | facts lacks)
+        fact "rows=$(printf '%s' "$table" | plain)"
+        where=", in the rows of $(printf '%s' "$table" | plain)"
+        [ -z "$lacks" ] || where="$where, which come with a column the copy's structure doesn't have: $lacks" ;;
+      near*) fact "near=$(printf '%s' "${place#near$'\t'}" | plain)"; where=", in the structure, at or after $(printf '%s' "${place#near$'\t'}" | plain)" ;;
+    esac
+    fail "Loading the copy into the drill project stopped at line $at of $lines (error code ${code:-unknown})$where. Nothing was kept: it loads in one go."
   fi
   fail "Loading the copy into the drill project failed (psql ended with ${load[1]}). Nothing was kept: it loads in one go."
 fi
 [ "${load[0]}" = 0 ] || fail "The copy couldn't be read a second time while loading. Nothing was kept: it loads in one go."
 note "Loaded into the drill project in one go, in $(( $(date +%s) - started )) seconds."
 
-# Every table in the copy, counted in the drill project, in the copy's order (-1: not there).
+# What was left out: each table and column by its name, and whether the copy held something in it.
+awk -F '\t' 'FILENAME == ARGV[1] { held[$1, $2] = $3; next }
+  { n = $2 == "" ? $4 : held[$1, $4] + 0; print $1 ($2 == "" ? "" : "." $2) "\t" ($3 == "worked out" ? 0 : n) "\t" $3 }' "$WORK/held.tsv" "$WORK/apart.tsv" | plain > "$WORK/left-out.tsv"
+while IFS=$'\t' read -r what held why; do
+  case "$why" in
+    'worked out') note "Left out, because the drill project's Supabase works it out itself: $what." ;;
+    shut) note "Left out, because Supabase lets nobody write it: $what ($held rows)." ;;
+    counter) note "Not set, because the drill project's Supabase doesn't have it or doesn't let it be set: the counter $what." ;;
+    *) if [ "$held" = 0 ]; then note "Not in the drill project's Supabase, and the copy holds nothing in it: $what."; else note "Left out, because the drill project's Supabase doesn't have it: $what ($held rows hold something in it). The copy still has it."; fi ;;
+  esac
+  case "$why:$held" in gone:0) fact "empty=$what" ;; gone:*) fact "held=$what" ;; *) fact "${why%% *}=$what" ;; esac   # shut, counter, worked
+done < "$WORK/left-out.tsv"
+
+# Every table in the copy, counted in the drill project, in the copy's order (-1: not there). Not the whole tables left out.
 AT=13
+in_copy=$tables
+awk -F '\t' 'FILENAME == ARGV[1] { if ($2 == "") out[$1]; next } !($1 in out)' "$WORK/apart.tsv" "$WORK/copy-rows.tsv" > "$WORK/copy-in.tsv"
+tables=$(wc -l < "$WORK/copy-in.tsv" | tr -d ' ')
 {
   printf "select case when to_regclass(t) is null then -1 else (xpath('/row/c/text()', query_to_xml('select count(*) as c from ' || t, false, true, '')))[1]::text::bigint end from (values "
-  cut -f1 "$WORK/copy-rows.tsv" | sed "s/'/''/g" | awk -v q="'" '{ printf "%s(%d, %s%s%s)", (NR > 1 ? ", " : ""), NR, q, $0, q }'
+  cut -f1 "$WORK/copy-in.tsv" | sed "s/'/''/g" | awk -v q="'" '{ printf "%s(%d, %s%s%s)", (NR > 1 ? ", " : ""), NR, q, $0, q }'
   printf ") as v(i, t) order by i;\n"
 } > "$WORK/count.sql"
 "${PSQL[@]}" -At -f "$WORK/count.sql" > "$WORK/drill-rows.txt" || fail "The drill project's tables couldn't be counted."
-paste <(cut -f1 "$WORK/copy-rows.tsv") "$WORK/drill-rows.txt" > "$WORK/drill-rows.tsv"
-same=$(comm -12 <(sort "$WORK/copy-rows.tsv") <(sort "$WORK/drill-rows.tsv") | wc -l | tr -d ' ')
-note "Tables holding the rows the copy says: $same of $tables."
+paste <(cut -f1 "$WORK/copy-in.tsv") "$WORK/drill-rows.txt" > "$WORK/drill-rows.tsv"
+same=$(comm -12 <(sort "$WORK/copy-in.tsv") <(sort "$WORK/drill-rows.tsv") | wc -l | tr -d ' ')
+note "Tables holding the rows the copy says: $same of $tables.$([ "$tables" = "$in_copy" ] || echo " The copy has $in_copy: the others are named above.")"
 if [ "$same" != "$tables" ]; then
   fact "wrong=$(( tables - same ))"; fact "absent=$(grep -c $'\t-1$' "$WORK/drill-rows.tsv" || true)"
-  comm -23 <(sort "$WORK/copy-rows.tsv") <(sort "$WORK/drill-rows.tsv") | cut -f1 | awk '{print "  differs: " $0}' | tee -a "$REPORT"
+  comm -23 <(sort "$WORK/copy-in.tsv") <(sort "$WORK/drill-rows.tsv") | cut -f1 > "$WORK/differs.txt"
+  plain < "$WORK/differs.txt" | facts differs > /dev/null
+  awk '{print "  differs: " $0}' "$WORK/differs.txt" | tee -a "$REPORT"
   fail "$(( tables - same )) tables in the drill project don't hold the rows the copy says (named above)."
 fi
 AT=16
@@ -203,10 +326,11 @@ SQL
   "${PSQL[@]}" -q -At -F $'\t' -v schemas="$schemas" -f "$WORK/there.sql" > "$WORK/there.tsv" || fail "The scratch database's own tables couldn't be listed."
   # beyond: a table of ours that production's structure doesn't have, or rows in a table the copy doesn't
   #   name. (Supabase writes three lists of its own updates as the database starts; no copy holds them.)
-  # missing: a table of ours that isn't there, or whose rows the copy never took. (The copies of Google
-  #   reviews are left out of it on purpose, builder item 545.)
+  # missing: a table of ours that isn't there, or whose rows the copy never took, or came without one of its
+  #   columns. (The copies of Google reviews are left out of it on purpose, builder item 545.)
   # open: a table whose row rules are off, or aren't as many as in production's structure.
-  found=$(awk -F '\t' '
+  unlike "$WORK/shape-columns.tsv" "$WORK/copy-columns.tsv" | awk -F '\t' '$3 == "structure" { print $1 "\t" $2 }' > "$WORK/short.tsv"
+  found=$(awk -F '\t' -v odd="$WORK/odd.txt" '
     function schema(t) { return substr(t, 1, index(t, "\".\"")) }
     BEGIN {
       theirs["\"auth\".\"schema_migrations\""]; theirs["\"storage\".\"migrations\""]; theirs["\"supabase_functions\".\"migrations\""]
@@ -214,22 +338,23 @@ SQL
     }
     FILENAME == ARGV[1] { said[$1]; next }
     FILENAME == ARGV[2] { ours[$1]; mine[schema($1)]; on[$1] = $2 + 0; rules[$1] = $3 + 0; next }
+    FILENAME == ARGV[3] { missing++; print $1 "." $2 > odd; next }
     {
       there[$1]
-      if (!($1 in said) && !($1 in ours) && schema($1) in mine) beyond++
-      else if (!($1 in said) && !($1 in theirs) && $2 + 0 > 0) beyond++
+      if (!($1 in said) && ((!($1 in ours) && schema($1) in mine) || (!($1 in theirs) && $2 + 0 > 0))) { beyond++; print $1 > odd }
       if ($1 in ours && (on[$1] > $3 + 0 || rules[$1] != $4 + 0)) open++
     }
     END {
-      for (t in ours) if (!(t in there) || (!(t in said) && !(t in left))) missing++
+      for (t in ours) if (!(t in there) || (!(t in said) && !(t in left))) { missing++; print t > odd }
       print beyond + 0, missing + 0, open + 0
-    }' "$WORK/copy-rows.tsv" "$WORK/copy-shape.tsv" "$WORK/there.tsv") || fail "The scratch database's tables couldn't be checked against the copy's."
+    }' "$WORK/copy-rows.tsv" "$WORK/copy-shape.tsv" "$WORK/short.tsv" "$WORK/there.tsv") || fail "The scratch database's tables couldn't be checked against the copy's."
   read -r beyond missing open <<< "$found"
   if [ "$beyond" != 0 ] || [ "$missing" != 0 ]; then
     fact "wrong=$(( beyond + missing ))"
-    fail "$beyond tables hold something the copy doesn't name, and $missing tables of ours are missing, there or in the copy."
+    odd=$(sort -u "$WORK/odd.txt" | plain | facts differs)
+    fail "$beyond tables hold something the copy doesn't name, and $missing tables or columns of ours are missing, there or in the copy: $odd."
   fi
-  AT=15
+  AT=15   # (how many only: which table has a rule missing is no thing for a public log)
   [ "$open" = 0 ] || { fact "wrong=$open"; fail "$open tables don't have the row rules production's structure gives them."; }
   note "Nothing is there that the copy doesn't name, and every table has the row rules the copy's structure gives it."
   exit 0

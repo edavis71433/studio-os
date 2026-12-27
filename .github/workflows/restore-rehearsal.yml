@@ -15,9 +15,13 @@ name: Restore rehearsal (weekly, scratch database)
 # internet before the copy is opened, so nothing in it can call anybody.
 #
 # This repository is public, so its logs are too. The log and the summary say passed or failed,
-# which step, how many tables, and how old the copy was. Nothing is uploaded or cached, and the last
-# step removes everything it unpacked, whatever happened before it.
-# tests/workflows/restore_rehearsal_test.mjs runs these steps against stand-ins and holds all of this.
+# which step, how many tables, how old the copy was, and the name of a table or a column where that
+# is public already. Nothing is uploaded or cached, and the last step removes everything it unpacked,
+# whatever happened before it.
+# Production's Supabase moves on before SUPABASE_CLI_VERSION does. What it has and the scratch one
+# hasn't is left out and named in a warning beside the pass (docs/RUN-SHEET.md, "Backups").
+# tests/workflows/restore_rehearsal_test.mjs runs these steps against stand-ins and holds all of this;
+# restore-rehearsal-check.yml runs them for real on a made-up copy, before a merge that touches them.
 
 on:
   schedule:

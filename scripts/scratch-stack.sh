@@ -2,7 +2,8 @@
 # ── A scratch Supabase that can always get its ports ──────────────────────────────
 # Sourced, not run, by the scripts that build a throwaway Supabase with Docker on the
 # machine they run on: scripts/isolation-scratch.sh (every release),
-# scripts/rehearse-changes.sh (every pull request), scripts/restore-rehearsal.sh (weekly),
+# scripts/rehearse-changes.sh (every pull request), scripts/restore-rehearsal.sh (weekly) and
+# scripts/restore-rehearsal-check.sh (before a merge that touches it),
 # scripts/load-rehearsal.sh (by hand) and scripts/publish-journey.sh (switched off). Each
 # defines `supabase` (the pinned CLI, run in its scratch folder) first, calls scratch_ports
 # on the config `supabase init` wrote, and starts the stack with scratch_start.
