@@ -6,12 +6,13 @@
 // always shipped in the snapshot; now the owner can manage them).
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { rateAllow } from '../lib/ratelimit.ts';
 import { siteVocab, vocabFor } from '../lib/industry_vocab.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin, hostedName, waitsForDomain } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { parseRedirectList, planImport, suggestTargets, sitemapLocs, REDIRECT_CAP, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
+import { parseRedirectList, planImport, suggestTargets, sitemapLocs, robotsLists, REDIRECT_CAP, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
 import { keptAddress, foldFolders, OLD_PAGES_MAX } from '../lib/old_addresses.ts';   // builder item 524
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
@@ -164,7 +165,7 @@ const SUGGEST_MAX_CHILDREN = 6;
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Forwards/1.0; +https://davisdigitalstudio.com)';
 /** The old website's page list, read through the public-address guard, and never this site
  *  itself. Item 524: each address keeps its "?" part and its capital letters (keptAddress). */
-export async function readOldPages(site: SiteRow, raw: string): Promise<{ ok: true; host: string; origin: string; pages: string[] } | { ok: false; status: number; error: string; message: string }> {
+export async function readOldPages(site: SiteRow, raw: string): Promise<{ ok: true; host: string; origin: string; pages: string[]; from_home?: true } | { ok: false; status: number; error: string; message: string }> {
   const origin = normalizeSiteUrl(raw);
   const bad = { ok: false as const, status: 422, error: 'bad_from', message: 'Type the old website’s address, like oldsite.com.' };
   if (!origin) return bad;
@@ -173,9 +174,13 @@ export async function readOldPages(site: SiteRow, raw: string): Promise<{ ok: tr
   if (mine.some((h) => sameSite(h, host)) || sameSite(new URL(siteOrigin(site) || 'https://invalid.example').hostname, host)) return { ok: false, status: 422, error: 'same_site', message: 'That’s this website’s own address. Type the old website’s address.' };
   const guard = (u: string) => assertPublicHttpUrl(u);
   const get = (u: string) => fetchPublic(u, guard, { ua: UA, accept: 'application/xml,text/xml,*/*;q=0.5', timeoutMs: 6000, maxBytes: 3 * 1024 * 1024 });
-  const base = new URL(origin).origin;
-  const robots = await fetchPublic(base + '/robots.txt', guard, { ua: UA, accept: 'text/plain,*/*;q=0.5', timeoutMs: 5000, maxBytes: 256 * 1024 }).catch(() => null);
-  const declared = robots && robots.status === 200 && !looksLikeHtml(robots.text) ? [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  // builder item 878, as Bring in an old website reads one: a site with no padlock answers only over http (an address typed
+  // with https:// is read as typed), and one with no page list has the pages its home page links to
+  const robotsAt = (at: string) => fetchPublic(at + '/robots.txt', guard, { ua: UA, accept: 'text/plain,*/*;q=0.5', timeoutMs: 5000, maxBytes: 256 * 1024 }).catch(() => null);
+  const safeAt = new URL(origin).origin, openAt = /^\s*https?:/i.test(raw) ? '' : safeAt.replace(/^https:/, 'http:');
+  const [safe, open] = await Promise.all([robotsAt(safeAt), openAt ? robotsAt(openAt) : null]);
+  const robots = safe || open, base = !safe && open ? openAt : safeAt;
+  const declared = robots && robots.status === 200 && !looksLikeHtml(robots.text) ? robotsLists(robots.text) : [];
   const tries = [...declared.filter((u) => { try { return sameSite(new URL(u).hostname, host); } catch { return false; } }), base + '/sitemap.xml'];
   const pages = new Set<string>();
   for (const url of [...new Set(tries)].slice(0, 3)) {
@@ -187,6 +192,15 @@ export async function readOldPages(site: SiteRow, raw: string): Promise<{ ok: tr
       try { const u = new URL(loc); const k = sameSite(u.hostname, host) ? keptAddress(u.href) : null; if (k && pages.size < OLD_PAGES_MAX) pages.add(k); } catch { /* not an address */ }
     }
     if (pages.size) break;
+  }
+  if (!pages.size) {
+    const home = await fetchPublic(base + '/', guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 6000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
+    if (home && home.status === 200 && looksLikeHtml(home.text) && sameSite(new URL(home.url).hostname, host)) {
+      const { homePageLinks, classifyOldAddress } = await import('../lib/site_import.ts');
+      // a menu to print is an address people kept; a sign-in or a cart isn't
+      for (const u of homePageLinks(home.text, home.url)) { const k = keptAddress(u); if (k && pages.size < OLD_PAGES_MAX && (classifyOldAddress(k) !== 'skip' || /\.(?:pdf|docx?|xlsx?|pptx?)$/i.test(k))) pages.add(k); }
+      if (pages.size) return { ok: true, host, origin: base, pages: [...pages], from_home: true };
+    }
   }
   if (!pages.size) return { ok: false, status: 422, error: 'no_sitemap', message: `We couldn’t find a list of pages on ${host}. Paste the old addresses instead, one per line.` };
   return { ok: true, host, origin: base, pages: [...pages] };
@@ -200,11 +214,13 @@ export async function ownPageList(site: SiteRow): Promise<Array<{ path: string; 
   return [...new Set([...FIXED, ...ownPagePaths(settings)])].map((path) => ({ path, title: titled.get(path) || '' }));
 }
 export async function handleRedirectSuggest(req: Request, site: SiteRow, cors: Record<string, string>) {
+  // one allowance with POST /redirects/old, which reads the same website
+  if (!(await rateAllow(`oldpages:${site.id}`, 20, 3600))) return json({ error: 'rate_limited', message: 'That was read a lot just now. Try again in an hour.' }, 429, cors);
   const read = await readOldPages(site, new URL(req.url).searchParams.get('from') || '');
   if (!read.ok) return json({ error: read.error, message: read.message }, read.status, cors);
   const own = await ownPageList(site);
   const lines = foldFolders(suggestTargets(read.pages, own), new Set(own.map((p) => p.path))).slice(0, IMPORT_MAX_LINES);
-  return json({ data: { host: read.host, found: read.pages.length, lines, sure: lines.filter((l) => l.sure).length } }, 200, cors);
+  return json({ data: { host: read.host, found: read.pages.length, ...(read.from_home ? { from_home: true } : {}), lines, sure: lines.filter((l) => l.sure).length } }, 200, cors);
 }
 
 export async function handleRedirectDelete(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {

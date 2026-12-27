@@ -94,7 +94,8 @@
     var tel=(B.reach&&B.reach.tel)||'', mail=(B.reach&&B.reach.mail)||'';
     if(!tel&&!mail){ p.appendChild(document.createTextNode(' Reply to your confirmation email to reach them.')); return p; }
     p.appendChild(document.createTextNode(' '+lead+' '));
-    if(tel){ p.appendChild(document.createTextNode('call ')); var a=node('a',null,tel); a.href='tel:'+tel.replace(/[^0-9+]/g,''); p.appendChild(a); }
+    // the server says which number to dial, and leaves it empty when it can't be sure: then it is words
+    if(tel){ var d=B.reach.dial, a=node(d?'a':'span',null,tel); p.appendChild(document.createTextNode('call ')); if(d) a.href='tel:'+d; p.appendChild(a); }
     if(tel&&mail) p.appendChild(document.createTextNode(' or '));
     if(mail){ p.appendChild(document.createTextNode('email ')); var m=node('a',null,mail); m.href='mailto:'+mail; p.appendChild(m); }
     p.appendChild(document.createTextNode('.')); return p;

@@ -135,7 +135,7 @@ ok('ttl-clamp: in range → honored', clampTtlSeconds(3600) === 3600);
 // ── structural wiring ──
 {
   const prev = read('supabase/functions/presence/routes/preview.ts');
-  ok('wiring: authed preview caches the render keyed by the M3 hash', /computeDraftHash\(snapshot\)/.test(prev) && /previewCache\.(get|set)/.test(prev) && /previewCacheKey\(site\.id, 'draft'/.test(prev));
+  ok('wiring: authed preview caches the render keyed by the M3 hash', /computeDrawnHash\(snapshot\)/.test(prev) && /previewCache\.(get|set)/.test(prev) && /previewCacheKey\(site\.id, 'draft'/.test(prev));
   ok('wiring: draft watermark injected in preview (draft/preview versions only)', /injectPreviewBadge\(/.test(prev) && /version === 'draft' \|\| version === 'preview'/.test(prev));
 
   const render = read('supabase/functions/presence/lib/render.ts');

@@ -104,6 +104,29 @@ test('649: a saved address can be changed or removed from its card', async ({ pa
   expect(sent).toEqual([{ method: 'POST', body: { address: 'maple-and-oak.example' } }, { method: 'DELETE', body: null }]);
 });
 
+// builder item 867 (night checks, Dec 21): "Change" beside a watched address was the browser's own grey button. The two
+// buttons are the page's quiet ones. (What the box says of the renewal watch is builder 945's: hosted-elsewhere-945.spec.ts.)
+test('867: the address buttons look like the page’s own', async ({ page }, info) => {
+  const phone = info.project.name === 'mobile';
+  const rows = [{ ...PINE, address: 'https://pineandpour.example', recorded: true }, site({ site_id: 's2', name: 'Cedar Dental' })];
+  await installApp(page, { api: {
+    '/portal/context': ctx,
+    '/agency/sites': { data: rows, partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 },
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    '/agency/site-numbers': NUMBERS as never,
+  } });
+  await page.goto('/sites.html');
+  const change = page.locator('.scard[data-site="s1"]').getByRole('button', { name: 'Change their address' }), add = page.locator('.scard[data-site="s2"]').getByRole('button', { name: 'Add their address' });
+  await settled(page);
+  for (const b of [change, add]) {
+    await expect(b).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(b).toHaveCSS('border-top-width', '0px');
+    await expect(b).toHaveCSS('cursor', 'pointer');
+    expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(phone ? 44 : 32);
+  }
+  expect(await change.evaluate((b) => getComputedStyle(b).color)).toBe(await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--p)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
+});
+
 test('361: in the table, Health says to add their address first', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-chromium', 'the desktop table');
   await installApp(page, { api: {

@@ -37,6 +37,7 @@ import { svc, svcCount, mustRows, isReadFailed, ReadFailed } from '../lib/db.ts'
 import { tableMissing } from '../lib/table_missing.ts';
 import { rateAllow, rateAllowBoth, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
+import { dialNumber } from '../lib/phone_bar.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { autoReplyVerdict, askSuppressed } from '../lib/auto_reply.ts';   // item 203
@@ -1266,7 +1267,7 @@ async function manageView(m: Managed): Promise<Record<string, unknown>> {
     status: String(appt.status), state, can_move: state === 'open' && !!settings?.enabled,
     date: String(appt.slot_start_local || '').slice(0, 10), today: nowLocal(cfg.timezone).slice(0, 10), max_days_ahead: cfg.max_days_ahead,
     duration_min: Number(appt.duration_min) || 30, price: priceText(appt.price_cents),
-    reach: { tel: bits.biz.tel, mail: bits.biz.mail },
+    reach: { tel: bits.biz.tel, dial: dialNumber(bits.biz.tel), mail: bits.biz.mail },   // builder item 1099: the number to dial; '' leaves it as words
     calendar: upcoming ? { google: links.google, outlook: links.outlook, ics: links.ics } : null,
     site_url: site && site.last_published_at ? siteOrigin(site) : '',
     pay: state === 'held' ? heldPay(appt) : pay || null,

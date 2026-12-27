@@ -81,7 +81,7 @@ table.hours{border-collapse:collapse;width:100%;max-width:420px}
 table.hours caption{text-align:left;font-weight:700;margin-bottom:10px;font-size:1.05rem}
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:600;font-size:.94rem}
 :root{--field-radius:9px}form.card input,form.card textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}
@@ -276,7 +276,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 <footer class="site"><div class="wrap">
   <div class="cols">
     <div><h2>Larkspur Tax &amp; Bookkeeping</h2><address>411 N Glenoaks Blvd, Suite 3<br>Burbank, CA 91502</address><p><a href="tel:8185550143">(818) 555-0143</a><br><a href="mailto:hello@larkspurtax.example">hello@larkspurtax.example</a></p><p><a href="https://linkedin.com/company/larkspurtax.example" rel="noopener">Linkedin</a> · <a href="https://facebook.com/larkspurtax.example" rel="noopener">Facebook</a></p></div>
-    <div><table class="hours" data-pr="location.hours"><caption>Hours</caption><tbody><tr data-day="mon"><th scope="row">Monday</th><td>9am–5:30pm</td></tr><tr data-day="tue"><th scope="row">Tuesday</th><td>9am–5:30pm</td></tr><tr data-day="wed"><th scope="row">Wednesday</th><td>9am–5:30pm</td></tr><tr data-day="thu"><th scope="row">Thursday</th><td>9am–5:30pm</td></tr><tr data-day="fri"><th scope="row">Friday</th><td>9am–5pm</td></tr><tr data-day="sat"><th scope="row">Saturday</th><td>10am–2pm</td></tr><tr data-day="sun"><th scope="row">Sunday</th><td>Closed</td></tr></tbody></table><div class="holiday" data-tz="America/Los_Angeles"><strong>Special hours</strong><ul><li><time datetime="2026-12-24">Thu Dec 24</time>: 9am–12pm<br>Christmas Eve</li></ul></div></div>
+    <div><table class="hours" data-pr="location.hours"><caption>Hours</caption><tbody><tr data-day="mon"><th scope="row">Monday</th><td>9am–5:30pm</td></tr><tr data-day="tue"><th scope="row">Tuesday</th><td>9am–5:30pm</td></tr><tr data-day="wed"><th scope="row">Wednesday</th><td>9am–5:30pm</td></tr><tr data-day="thu"><th scope="row">Thursday</th><td>9am–5:30pm</td></tr><tr data-day="fri"><th scope="row">Friday</th><td>9am–5pm</td></tr><tr data-day="sat"><th scope="row">Saturday</th><td>10am–2pm</td></tr><tr data-day="sun"><th scope="row">Sunday</th><td>Closed</td></tr></tbody></table><div class="holiday" data-tz="America/Los_Angeles"><strong>Special hours</strong><ul role="list"><li><time datetime="2026-12-24">Thu Dec 24</time>: 9am–12pm<br>Christmas Eve</li></ul></div></div>
   </div>
   <div class="credit"><span>© <span class="credit-year">2026</span> Larkspur Tax &amp; Bookkeeping</span><span><a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a></span></div>
 </div></footer>

@@ -40,10 +40,34 @@ ok('every delete, remove, replace or take-offline question is marked danger', ['
   // the page runs on while a question is up
   ok('a save that comes along during the contrast question shares its answer', /if \(!OV_ACK_ASKING\) OV_ACK_ASKING = askYes\(/.test(html) && /if \(BLOCKS_SAVING\) \{ blocksSaveSoon\(\); return true; \}   \/\/ a save that shared the question went first/.test(html));
   ok('…and reads the list again before marking it', /ovContrastFailing\(\)\.failing\.forEach\(/.test(html));
-  ok('a section delete finds its section again after the question', /bi = BLOCKS_WORK\.indexOf\(b\); if \(bi < 0\) return;/.test(html));
-  ok('a column change checks its section is still there', /if \(BLOCKS_WORK\.indexOf\(b\) < 0\) return;   \/\/ gone while the question was up/.test(html));
+  // Delete a section, fewer columns, Remove column and another component find their section again after the question:
+  // tests/e2e/column-and-limits-dec-21.spec.ts presses each of them while a save lands. The rule they share is run below.
   ok('a saved section replaces the one there now, not the one there before', /const now = BLOCKS_WORK\.findIndex\(\(b\) => b\.type === block\.type\);/.test(html));
-  ok('a form is removed by itself, not by its old place in the list', /const f = FORMS_WORK\[fi\]; if \(await askYes\("Remove this form\?"/.test(html) && /const at = FORMS_WORK\.indexOf\(f\); if \(at >= 0\) FORMS_WORK\.splice\(at, 1\);/.test(html));
+  ok('a form is removed by itself, not by its old place in the list', /const f = FORMS_WORK\[fi\]; if \(await askYes\("Remove this form\?"/.test(html) && /const at = FORMS_WORK\.findIndex\(\(x\) => x\.id === f\.id\); if \(at >= 0\) FORMS_WORK\.splice\(at, 1\);/.test(html));
+  // A save that lands meanwhile puts fresh copies of the sections in the list, so the one the question was about isn't in it
+  // any more: the answer went nowhere, without a word (Dec 26 2026)
+  const rule = /const BLOCK_NOW = new WeakMap\(\);\nfunction freshBlocks\(list\) \{[\s\S]*?\n\}\n[^\n]*\nfunction blockAt\(b\) \{[^\n]*\}\n/.exec(html);
+  const run = rule && new Function(`let BLOCKS_WORK = null; ${rule[0]} return { fresh: freshBlocks, at: blockAt, put: (l) => { BLOCKS_WORK = l; }, list: () => BLOCKS_WORK };`)();
+  const copy = (l) => JSON.parse(JSON.stringify(l)), cols = (n) => ({ type: 'columns', columns: Array.from({ length: n }, () => ({ body: 'x' })) });
+  if (!run) ok('the rule for a section’s place after a save is there to run', false);
+  else {
+    const first = [{ type: 'richtext', title: 'One' }, { type: 'richtext', title: 'Two' }, cols(3)], picked = first[1];
+    run.fresh(first);
+    ok('a section nobody swapped is where it stands', run.at(picked) === 1);
+    run.fresh(copy(first)); run.fresh(copy(first));
+    ok('after two saves it is found again, at its place, as the copy that is there now', run.at(picked) === 1 && run.at(first[2]) === 2 && run.list()[1] !== picked);
+    run.list().splice(0, 1);
+    ok('…and where it has moved to since', run.at(picked) === 0);
+    const held = run.list()[0]; run.put(copy(run.list()));
+    ok('a list put back or loaded afresh leads nowhere: gone is gone', run.at(held) === -1);
+    const a = [{ type: 'richtext' }, cols(3)], [text, three] = a;
+    run.put(a); run.fresh([{ type: 'video' }, cols(2)]);
+    ok('nor does another kind of section in its place, or one with fewer columns', run.at(text) === -1 && run.at(three) === -1);
+    const b = [{ type: 'richtext' }, { type: 'richtext' }], one = b[0];
+    run.put(b); run.fresh([{ type: 'richtext' }]);
+    ok('nor a list of another length', run.at(one) === -1);
+  }
+  ok('every save that lands goes through it', (html.match(/freshBlocks\(/g) || []).length >= 5 && !/(?:blocksDirty\(\)\)|else(?: if \(FORMS_PAGE === DC_PAGE\))?) \{ BLOCKS_WORK = /.test(html));
 }
 ok('the offline question names the button the panels show (item 111’s finding)', !html.includes('Bring my site back online') && html.includes('(or “Bring back online”) restores everything'));
 

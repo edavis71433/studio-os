@@ -1013,6 +1013,7 @@ html.dc-edit:not(.plan-watch) .dc-close{height:36px;padding:0 14px;font-size:13p
 .ins-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--ink-3)}
 #settingsPanel[data-mode="section"] #blocksCard input:not([type=checkbox]):not([type=color]):not([type=date]):not([type=number]):not([type=range]),#settingsPanel[data-mode="section"] #blocksCard textarea,#settingsPanel[data-mode="section"] #blocksCard select{background:var(--dc-raised,var(--paper)) !important;border:1px solid var(--hair) !important;border-radius:12px !important;padding:11px 12px !important;font-size:14px !important;line-height:1.5 !important;color:var(--ink) !important;margin-bottom:10px !important}
 #settingsPanel[data-mode="section"] #blocksCard .ins-field input{margin-bottom:0 !important}
+#settingsPanel[data-mode="section"] #blocksCard select{padding-block:0 !important}   /* builder item 290: a chooser is as tall as the boxes beside it, and its words were cut off at the bottom */
 #settingsPanel[data-mode="section"] #blocksCard input:focus-visible,#settingsPanel[data-mode="section"] #blocksCard textarea:focus-visible,#settingsPanel[data-mode="section"] #blocksCard select:focus-visible{outline:2px solid var(--plum);outline-offset:0}
 #settingsPanel[data-mode="section"] #blocksCard .hint{font-size:12px;color:var(--ink-3)}
 /* builder item 315: the list sections' item cards */
@@ -1535,6 +1536,9 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .cnt{font-size:12px;color:var(--ink-2);margin-top:6px}
 .cnt.good{color:var(--sage)}
 .cnt.warn{color:var(--amber)}
+.cap-note{width:100%;margin:0;line-height:1.45}.cap-note.on{margin-bottom:8px}   /* builder item 667: how much of its limit a box of words uses, under it. Empty, it takes no room */
+.ins-field>.cap-note,.rw-card>.cap-note{margin-top:-6px}.gal-cell>.cap-note{margin-top:-4px}.ins-pane>.cap-note{margin-top:-14px}
+.ins-field>.cap-note.on,.rw-card>.cap-note.on,.gal-cell>.cap-note.on{margin:0}.ins-pane>.cap-note.on{margin:-8px 0 0}
 .seo-setup{max-width:560px;border:1px solid var(--hair);border-radius:var(--dds-r-xl,14px);padding:var(--dds-s4,16px) var(--dds-s5,20px);margin:0 0 var(--dds-s6,24px);background:var(--sheet)}
 .seo-setup h3{font-size:15px;font-weight:600;margin:0 0 var(--dds-s1,4px)}
 .seo-setup .field{margin-bottom:var(--dds-s4,16px)}
@@ -1714,6 +1718,7 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .sv-dlg-h h2{margin:0;font-family:var(--serif,inherit);font-size:21px;line-height:1.25;flex:1}
 .sv-dlg-h p{margin:4px 0 0;font-size:13px;color:var(--ink-2)}
 .sv-dlg-x{font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--ink-3);cursor:pointer;padding:4px 6px}
+@media (pointer:coarse){.sv-dlg-x{min-width:44px;min-height:44px;margin:-10px -12px 0 0}}
 .sv-dlg textarea{width:100%;min-height:240px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--hair);border-radius:12px;padding:12px;background:var(--paper);color:var(--ink);resize:vertical}
 .sv-dlg .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .sv-dlg .hint{font-size:12px;color:var(--ink-2)}
@@ -2115,7 +2120,8 @@ html.plan-watch #svWords{display:none}
 html.dds-has-shell .stage{top:var(--dds-shell-h)}
 html.dds-has-shell.dds-has-ctxbar .stage{top:calc(var(--dds-shell-h) + var(--dds-ctxbar-h))}
 @media (min-width:761px){html.dds-side.dds-has-shell .stage,html.dds-side.dds-has-shell.dds-has-ctxbar .stage{top:0;left:var(--page-left)}}
-@media (max-width:760.98px){html.dds-has-shell .stage{bottom:calc(72px + env(safe-area-inset-bottom,0px))}}
+@media (max-width:760.98px){html.dds-has-shell .stage{bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+  html.dds-has-shell body.ver-sheet-open .stage{bottom:0}}   /* builder item 880: an open version covers that bar with its own buttons (Publish again among them), so Look covers those */
 /* ≥761px the sidebar floats: its card and a gap either side are --page-left, and the page
    starts past them. Everything that covers the page starts there too, because the shell sits
    above all of it: the stage, the sheets, the publish ritual, page settings and the action
@@ -2969,11 +2975,21 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .si-k{color:var(--ink-2)}
 .si-go{justify-self:start;min-height:40px;border-radius:999px}
 .si-prog{font-size:13px;margin:0;color:var(--ink)}
+.si-add{display:grid;gap:6px;margin:12px 0}.si-add .si-row{margin-top:0}.si-add label{font-size:13px;font-weight:600}.si-add .hint{margin:0}.si-add .hint:empty{display:none}   /* builder item 878: a page of the old website, by its address */
+@media (pointer:coarse){.si-row input[type=text],.si-row .pillbtn,.si-go{height:44px}.si-row input[type=text]{font-size:16px}}   /* under 16, an iPhone zooms in on a press */
 .si-all{align-self:flex-start;font:inherit;font-size:13px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 
 /* Builder item 554: the editor's new section options and the own fonts box, styled here, never inline
    (tests/presence/colour_literals_test.mjs counts the inline ones) */
 .f554-in{display:block;width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin:6px 0;box-sizing:border-box;background:var(--card,#fff);color:inherit}
+/* builder item 290: the line under a link box: what the link does, or why it can't go there */
+.ins-field>.paste-say{margin:0}.map-why:empty{display:none}
+#settingsPanel[data-mode="section"] #blocksCard .paste-say{margin-top:-10px}   /* right under its own box, whose margin the panel sets */
+#settingsPanel #blocksCard .paste-say:empty{margin-top:-6px !important}   /* empty it takes no room, and stays: a screen reader reads the words that arrive in it */
+#settingsPanel #blocksCard .paste-say.no{color:var(--dds-bad,#b3261e)}
+.ins-field>.f554-in{margin:0}
+.stk-photo>span:empty{display:none}.vid-cover>.ins-lbl{color:var(--ink-3)}
+.vid-cell{display:flex;flex-direction:column;gap:12px;margin-bottom:10px}
 .f554-in.f554-sm{padding:5px 6px;font-size:12px;margin:4px 0 0}
 .f554-btn{font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;cursor:pointer}
 .f554-row{display:flex;align-items:center;gap:8px;margin-top:6px}

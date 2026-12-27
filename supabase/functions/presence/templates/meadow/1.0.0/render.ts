@@ -60,7 +60,7 @@ nav.primary a[aria-current="page"]{color:#fff;background:var(--accent)}
 .open-now{font-weight:700}.open-now.yes{color:#8fd0a5}.open-now.no{color:#f0b9ad}
 .block{padding-top:calc(76px * var(--spacing-scale,1));padding-bottom:calc(76px * var(--spacing-scale,1))}
 .block.alt{background:var(--wash)}
-.block>.wrap>h1::before,.block.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h2::before{content:"";display:block;width:46px;height:10px;margin-bottom:14px;background:radial-gradient(9px 10px at 5px 5px,var(--accent) 60%,transparent 64%),radial-gradient(9px 10px at 22px 5px,var(--sprout) 60%,transparent 64%),radial-gradient(9px 10px at 39px 5px,var(--seed) 60%,transparent 64%)}
+.block>.wrap>h1::before,.block.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h2::before{content:"";display:block;width:46px;height:10px;margin:0 var(--mark-r,0) 14px var(--mark-l,0);background:radial-gradient(9px 10px at 5px 5px,var(--accent) 60%,transparent 64%),radial-gradient(9px 10px at 22px 5px,var(--sprout) 60%,transparent 64%),radial-gradient(9px 10px at 39px 5px,var(--seed) 60%,transparent 64%)}
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:var(--radius,24px);padding:26px;box-shadow:0 1px 3px rgba(53,92,66,.05),0 6px 18px rgba(53,92,66,.05);transition:transform .12s,box-shadow .12s}
 .svc:hover{transform:translateY(-3px);box-shadow:0 2px 6px rgba(53,92,66,.07),0 20px 44px rgba(53,92,66,.12)}
@@ -83,7 +83,7 @@ table.hours{border-collapse:collapse;width:100%;max-width:420px}
 table.hours caption{text-align:left;font-weight:700;margin-bottom:10px;font-size:1.05rem}
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.94rem}
 :root{--field-radius:14px}form.card input,form.card textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}

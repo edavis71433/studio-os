@@ -6,7 +6,7 @@
 // template passes its own hours table, so the card looks like the rest of its page.
 // The phone bar, the emails and the legal pages keep reading locations[0]. Pure.
 import { attr, esc } from './markdown.ts';
-import { dialNumber } from './phone_bar.ts';
+import { dialNumber, isAllDay } from './phone_bar.ts';
 import { townLine } from './second_location.ts';
 import type { LocationContent, SiteConfig, SnapshotContent } from './render_types.ts';
 
@@ -47,6 +47,10 @@ export function contactPlace(c: SnapshotContent, hoursTable: (c: SnapshotContent
   return `<div class="card place2"><h2>${esc(l.label || 'Our second location')}</h2><address>${addrHtml(l)}</address>${tel ? `<p>${tel}</p>` : ''}<p><a href="${attr(placeMapsHref(c.identity.business_name, l))}" rel="noopener">Get directions</a></p>${hours}</div>`;
 }
 
+/** Builder item 723 (review Dec 13, 02 #11e): Google reads opens 00:00, closes 00:00 as closed all day, while the
+ *  page said Open now; it reads 00:00 to 23:59 as open 24 hours. Builder item 867: the second place too. Pure. */
+export const ldTimes = (i: { open: string; close: string }): { opens: string; closes: string } => (isAllDay(i) ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });
+
 /** What Google reads about the second place: the same kind of business at its own
  *  address, phone and hours, part of the first. [] with none, so a template spreads it
  *  into a page's list. Pure. */
@@ -54,7 +58,7 @@ export function ldPlaces(c: SnapshotContent, site: SiteConfig, schemaType: strin
   const l = secondPlace(c); if (!l) return [];
   const name = c.identity.business_name;
   const spec = (l.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
-    d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_SCHEMA[d.day], opens: i.open, closes: i.close })));
+    d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_SCHEMA[d.day], ...ldTimes(i) })));
   return [{
     '@context': 'https://schema.org', '@type': schemaType,
     name: l.label ? `${name} (${l.label})` : name, url: `${site.baseUrl}/contact/`,

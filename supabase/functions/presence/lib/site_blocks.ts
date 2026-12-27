@@ -40,13 +40,14 @@ import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';   // builder item
 import { parseWindow, isVisibleNow, boundAt } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
+import { cutAt } from './cut_at.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
 import { notWords } from './not_words.ts';   // builder item 776: a file's name in a section gives way to the photo's own words
 import { GOOGLE_WALL_CSS, googleReviewsEndpoint, googleWallPart, googleWallScript } from './google_wall.ts';   // builder item 545
 import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice, photoSteps } from './photo_files.ts';
-import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
+import { toolUrl, openWords, toolNote, pastedAddress, playableVideo, shortListTool, SHORT_LIST_WORDS } from './outside_tools.ts';   // builder items 554, 290
 
 /** The block types this engine realizes (⊆ the site_components catalog keys). */
 export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
@@ -72,6 +73,9 @@ export const MAX_BLOCKS = 64;
 /** Review Dec 13, 25 #3: the Text section's words, in characters. At 4,000 (about 650 words) a pasted
  *  privacy policy or terms page was cut; 20,000 holds about 3,300 words. */
 export const TEXT_MAX = 20000;
+/** Builder item 667: a link is an address, so cut short it leads nowhere. At 300 a long one (a map's directions, a
+ *  booking page with its own settings) reached the page broken; 2,000 is as long as browsers and other sites take. */
+export const LINK_MAX = 2000;
 // Item 329: a printed price list (pricing 'menu') holds more rows than the four tier cards do.
 const CAP = { features: 8, stats: 6, team: 12, process: 10, pricing: 4, menuRows: 16, certifications: 12, service_areas: 40, tierFeatures: 8, gallery: 16, beforeAfter: 8, partners: 12, social: 8, events: 12, accordion: 10, tabs: 6, carousel: 12, progress: 8, buttons: 3, columns: 6, cards: 8, linkList: 16, tableCols: 6, tableRows: 24, freeformElements: 12, freeformSections: 4, stackItems: 20, stackForms: 2 };
 // Layout Container: a column's optional width on a 12-unit responsive grid (AEM's
@@ -111,7 +115,7 @@ const SINGLETON = new Set<string>(['toc', 'reviews_wall']);
 // Item 57: the Blocks section joins it too: a column cell is one small stack already.
 const NOT_IN_CELL = new Set<string>(['columns', 'cards', 'form', 'toc', 'freeform', 'stack']);
 
-const s = (x: unknown, max: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const s = (x: unknown, max: number): string => cutAt(String(x ?? '').replace(/\s+/g, ' ').trim(), max);
 /** Builder item 747 (review Dec 13, 25 #20b): a link as an owner types it in a banner's link box.
  *  "contact" is this site's Contact page, "www.partner.com" or "partner.com/menu" a website over
  *  https, "http://" becomes "https://". The banner's button was dropped without a word for each of
@@ -130,11 +134,11 @@ export function typedLink(raw: string): string {
 // two fifths of the limit, else at the last word, with "…"; one long word is cut with "…". Pure.
 export function clipWords(t: string, max: number): string {
   if (t.length <= max) return t;
-  const cut = t.slice(0, max);
+  const cut = cutAt(t, max);
   const end = Math.max(...['. ', '! ', '? ', '.\n', '!\n', '?\n', '\n'].map((m) => cut.lastIndexOf(m)));
   if (end >= max * 0.6) return cut.slice(0, end + 1).trimEnd();
   const sp = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
-  return (sp >= max * 0.6 ? cut.slice(0, sp) : cut.slice(0, max - 1)).trimEnd() + '…';
+  return (sp >= max * 0.6 ? cut.slice(0, sp) : cutAt(t, max - 1)).trimEnd() + '…';
 }
 // a line of words in a section (a feature's line, a bio, a banner): s() with a clean end
 const sw = (x: unknown, max: number): string => clipWords(String(x ?? '').replace(/\s+/g, ' ').trim(), max);
@@ -301,7 +305,10 @@ interface StoredTeam { type: 'team'; title?: string; members: Array<{ name: stri
 // photos: the gallery titled "From our Instagram", its photos picked by hand. Never a live feed.
 interface StoredGallery { type: 'gallery'; title?: string; image_ids: string[]; captions?: string[]; zoom?: true; follow?: string }
 interface StoredBeforeAfter { type: 'before_after'; title?: string; items: Array<{ before_id: string; after_id: string; caption?: string }> }
-interface StoredVideo { type: 'video'; title?: string; url: string; caption?: string; poster_id?: string }
+// Builder item 290: `thumb`, the video's own picture, copied into the site's files when the link was saved
+// (lib/video_picture.ts): `of` names the video it belongs to, so a link that changes never shows the last one's.
+interface VideoThumb { of: string; id: string }
+interface StoredVideo { type: 'video'; title?: string; url: string; caption?: string; poster_id?: string; thumb?: VideoThumb }
 // Builder item 554: `links`, each logo's own link (a BBB or Angi badge opens the business's profile),
 // index-aligned with image_ids like a gallery's captions; absent when none has one.
 interface StoredPartners { type: 'partners'; title?: string; image_ids: string[]; links?: string[] }
@@ -345,7 +352,7 @@ type StoredStackItem = { align?: 'left' | 'center' | 'right'; hide_on_phone?: tr
   | { kind: 'text'; body: string; size?: 'l' }
   | { kind: 'image'; image_id?: string; alt?: string; caption?: string; link?: string; decorative?: true; width?: 's' | 'm' }
   | { kind: 'button'; buttons: Array<{ label: string; url: string; style: 'primary' | 'outline' }> }
-  | { kind: 'video'; url: string; caption?: string; poster_id?: string }
+  | { kind: 'video'; url: string; caption?: string; poster_id?: string; thumb?: VideoThumb }
   | { kind: 'form'; form?: FormDefinition }
   | { kind: 'spacer'; size?: 's' | 'l' }
   | { kind: 'divider'; width?: 's' }
@@ -379,6 +386,11 @@ export type StoredBlock = WithLook<
 // link rules as the section it's a small version of (links go through safeHref at render).
 // Returns null only for a kind that doesn't exist. An empty block comes back empty, so it
 // keeps its place: the editor's item numbers on the page never shift under the owner.
+/** Item 290: a video's own picture as it is kept, or null. */
+const thumbOf = (t: any): VideoThumb | null => {
+  const id = uid(t?.id), of = String(t?.of ?? '');
+  return id && /^(?:youtube|vimeo):[\w/-]{1,40}$/.test(of) ? { of, id } : null;
+};
 function stackItem(it: Record<string, any>): StoredStackItem | null {
   const base = {
     ...(it.align === 'left' || it.align === 'center' || it.align === 'right' ? { align: it.align as 'left' | 'center' | 'right' } : {}),
@@ -391,16 +403,16 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
     case 'text':
       return { kind: 'text', body: ml(it.body, 4000), ...(it.size === 'l' ? { size: 'l' as const } : {}), ...base };
     case 'image': {
-      const image_id = uid(it.image_id), caption = s(it.caption, 200), alt = s(it.alt, 200), link = s(it.link, 300);
+      const image_id = uid(it.image_id), caption = s(it.caption, 200), alt = s(it.alt, 200), link = s(it.link, LINK_MAX);
       return { kind: 'image', ...(image_id ? { image_id } : {}), ...(alt ? { alt } : {}), ...(caption ? { caption } : {}), ...(link ? { link } : {}),
         ...(it.decorative === true ? { decorative: true as const } : {}), ...(it.width === 's' || it.width === 'm' ? { width: it.width as 's' | 'm' } : {}), ...base };
     }
     case 'button':   // one to three in a row; a half-made one keeps its place (it draws nothing)
       return { kind: 'button', buttons: arr(it.buttons).filter((bt) => bt && typeof bt === 'object').slice(0, CAP.buttons)
-        .map((bt) => ({ label: s(bt.label, 40), url: s(bt.url, 300), style: bt.style === 'outline' ? 'outline' as const : 'primary' as const })), ...base };
-    case 'video': {   // a link out to the video, never a player from another company (constitution Part 4)
-      const caption = s(it.caption, 200), poster_id = uid(it.poster_id);
-      return { kind: 'video', url: http(it.url, 400), ...(caption ? { caption } : {}), ...(poster_id ? { poster_id } : {}), ...base };
+        .map((bt) => ({ label: s(bt.label, 40), url: s(bt.url, LINK_MAX), style: bt.style === 'outline' ? 'outline' as const : 'primary' as const })), ...base };
+    case 'video': {   // a YouTube or Vimeo video plays in the page once pressed (item 290); any other is a link out
+      const caption = s(it.caption, 200), poster_id = uid(it.poster_id), thumb = thumbOf(it.thumb);
+      return { kind: 'video', url: http(pastedAddress(it.url), LINK_MAX), ...(caption ? { caption } : {}), ...(poster_id ? { poster_id } : {}), ...(thumb ? { thumb } : {}), ...base };
     }
     case 'form': {   // the whole definition, through the same gate as a Form section
       const r = it.form && typeof it.form === 'object' ? normalizeFormDefinition(it.form) : null;
@@ -411,7 +423,7 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
     case 'divider':
       return { kind: 'divider', ...(it.width === 's' ? { width: 's' as const } : {}), ...base };
     case 'map': {   // the owner's own picture, the address, a directions link out: no map from another company
-      const address = s(it.address, 200), directions_url = http(it.directions_url, 400), image_id = uid(it.image_id);
+      const address = s(it.address, 200), directions_url = http(it.directions_url, LINK_MAX), image_id = uid(it.image_id);
       return { kind: 'map', ...(address ? { address } : {}), ...(directions_url ? { directions_url } : {}), ...(image_id ? { image_id } : {}), ...base };
     }
   }
@@ -467,7 +479,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
     switch (type as SiteBlockType) {
       case 'features': {
         // item 304: an icon is one of the line icons ("icon:<name>") or, as before, a few typed characters
-        const iconOf = (v: unknown) => { const t = s(v, 20); return /^icon:/.test(t) ? (LINE_ICONS[t.slice(5)] ? t : '') : t.slice(0, 12); };
+        const iconOf = (v: unknown) => { const t = s(v, 20); return /^icon:/.test(t) ? (LINE_ICONS[t.slice(5)] ? t : '') : cutAt(t, 12); };
         const items = arr((b as any).items).map((it) => ({ title: s(it?.title, 80), text: sw(it?.text, 240) || undefined, icon: iconOf(it?.icon) || undefined })).filter((it) => it.title).slice(0, CAP.features);
         if (items.length) block = { type: 'features', title, items } as SiteBlockFeatures;
         break;
@@ -518,7 +530,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'cta': {
         const text = sw((b as any).text, 160);
-        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: typedLink(s((b as any).url, 300)) || undefined } as SiteBlockCtaBanner;
+        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: typedLink(s((b as any).url, LINK_MAX)) || undefined } as SiteBlockCtaBanner;
         break;
       }
       case 'gallery': {
@@ -536,7 +548,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           block = { type: 'gallery', title, image_ids };
           if (captions.some(Boolean)) (block as StoredGallery).captions = captions;
           // item 554: the Follow button's link, a secure address only
-          const follow = s((b as any).follow, 300); if (/^https:\/\//i.test(follow)) (block as StoredGallery).follow = follow;
+          const follow = s((b as any).follow, LINK_MAX); if (/^https:\/\//i.test(follow)) (block as StoredGallery).follow = follow;
           // zoom: strict boolean true only (same allowlist posture as `variant` —
           // anything else is dropped, so existing sites store/render byte-identically).
           if ((b as any).zoom === true) (block as StoredGallery).zoom = true;
@@ -550,12 +562,13 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'video': {
-        const url = s((b as any).url, 400);
-        // Only http(s) links — the block renders a poster + link-out (never an
-        // external iframe: constitution Part 4 requires zero external origins).
+        const url = s(pastedAddress((b as any).url), LINK_MAX);
+        // Only http(s) links. Nothing loads from outside with the page (constitution Part 4): the section
+        // is a picture and a link, and a YouTube or Vimeo video plays in its place once pressed (item 290).
         if (/^https?:\/\//i.test(url)) {
           block = { type: 'video', title, url, caption: s((b as any).caption, 160) || undefined };
           const pid = uid((b as any).poster_id); if (pid) (block as StoredVideo).poster_id = pid;
+          const thumb = thumbOf((b as any).thumb); if (thumb) (block as StoredVideo).thumb = thumb;
         }
         break;
       }
@@ -566,7 +579,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         arr((b as any).image_ids).forEach((v, i) => {
           const id = uid(v);
           if (!id || image_ids.length >= CAP.partners) return;
-          image_ids.push(id); links.push(s(rawLinks[i], 300));   // safeHref decides at render
+          image_ids.push(id); links.push(s(rawLinks[i], LINK_MAX));   // safeHref decides at render
         });
         if (image_ids.length) {
           block = { type: 'partners', title, image_ids };
@@ -588,7 +601,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'appointment': {   // booking button — link-out only (zero external origins)
-        const url = s((b as any).url, 300);
+        const url = s((b as any).url, LINK_MAX);
         if (/^https?:\/\//i.test(url)) block = { type: 'appointment', title, url, text: s((b as any).text, 200) || undefined, button: s((b as any).button, 40) || undefined } as SiteBlockAppointment;
         break;
       }
@@ -599,7 +612,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'newsletter': {   // item 146: the email collected here, into the site's own list (the
         // default), or an ESP sign-up button — the same link-out posture as appointment
-        const url = s((b as any).url, 300), collect = (b as any).collect === true;
+        const url = s((b as any).url, LINK_MAX), collect = (b as any).collect === true;
         const text = s((b as any).text, 200) || undefined, button = s((b as any).button, 40) || undefined;
         if (/^https?:\/\//i.test(url) && !collect) block = { type: 'newsletter', title, url, text, button } as SiteBlockNewsletter;
         else if (!url || collect) block = { type: 'newsletter', title, collect: true, text, button } as SiteBlockNewsletter;
@@ -607,7 +620,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'social': {   // profile icon strip — links out only, never an embedded feed
         const links = arr((b as any).links)
-          .map((l) => ({ network: s(l?.network, 24).toLowerCase(), url: s(l?.url, 300) }))
+          .map((l) => ({ network: s(l?.network, 24).toLowerCase(), url: s(l?.url, LINK_MAX) }))
           .filter((l) => /^https?:\/\//i.test(l.url)).slice(0, CAP.social);
         if (links.length) block = { type: 'social', title, links } as SiteBlockSocial;
         break;
@@ -618,7 +631,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const time = s(it?.time, 40); if (time) ev.time = time;
           const detail = sw(it?.detail, 240); if (detail) ev.detail = detail;
           const place = s(it?.place, 160); if (place) ev.place = place;   // item 299: where it happens
-          const url = s(it?.url, 300); if (/^https?:\/\//i.test(url)) ev.url = url;
+          const url = s(it?.url, LINK_MAX); if (/^https?:\/\//i.test(url)) ev.url = url;
           // item 554: a weekly night repeats on its date's weekday; it needs a real date to name the day
           if (it?.repeat === 'weekly' && ISO_DATE_RE.test(ev.date) && humanDate(ev.date)) ev.repeat = 'weekly';
           return ev;
@@ -631,7 +644,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         // Part 4: zero external origins; embeds would put trackers on customer sites).
         const address = s((b as any).address, 200) || undefined;
         const image_media_id = uid((b as any).image_media_id) || undefined;
-        const du = s((b as any).directions_url, 400);
+        const du = s((b as any).directions_url, LINK_MAX);
         const directions_url = /^https?:\/\//i.test(du) ? du : undefined;
         // builder item 749: a Map section with no address and no picture of its own is kept: it shows the
         // map drawn of the business's address (lib/place_map.ts), with its Directions
@@ -649,7 +662,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           type: 'image', title, image_id,
           caption: s((b as any).caption, 200) || undefined,
           alt: s((b as any).alt, 200) || undefined,
-          link: s((b as any).link, 300) || undefined,   // validated by safeHref at render
+          link: s((b as any).link, LINK_MAX) || undefined,   // validated by safeHref at render
           ...((b as any).decorative ? { decorative: true } : {}),   // a11y: alt="" + role="presentation"
           ...((b as any).size === 's' || (b as any).size === 'm' ? { size: (b as any).size } : {}),   // builder item 587: small or medium; full width when unset
         } as StoredImage;
@@ -662,7 +675,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const side = (b as any).side === 'right' ? 'right' : 'left';
           const st: StoredImageText = { type: 'image_text', title, image_id, body, side };
           const bl = s((b as any).button?.label, 40);
-          const bu = s((b as any).button?.url, 300);
+          const bu = s((b as any).button?.url, LINK_MAX);
           if (bl && bu) st.button = { label: bl, url: bu };   // url validated by safeHref at render
           // item 329: the big number and its line, each kept on its own (the 'frame' design shows both)
           const num = s((b as any).number, 12), numLabel = s((b as any).number_label, 60);
@@ -709,7 +722,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'buttons': {   // a small row of real links; each label required, url via safeHref at render
         const buttons = arr((b as any).buttons).map((bt) => ({
-          label: s(bt?.label, 40), url: s(bt?.url, 300),
+          label: s(bt?.label, 40), url: s(bt?.url, LINK_MAX),
           style: bt?.style === 'outline' ? 'outline' as const : 'primary' as const,
         })).filter((bt) => bt.label && bt.url).slice(0, CAP.buttons);
         if (buttons.length) block = { type: 'buttons', title, buttons } as SiteBlockButtons;
@@ -731,7 +744,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         const cols = arr((b as any).columns).map((c) => {
           const col: StoredColumns['columns'][number] = { body: ml(c?.body, 1200) };
           const image_id = uid(c?.image_id); if (image_id) col.image_id = image_id;
-          const bl = s(c?.button?.label, 40), bu = s(c?.button?.url, 300);
+          const bl = s(c?.button?.label, 40), bu = s(c?.button?.url, LINK_MAX);
           if (bl && bu) col.button = { label: bl, url: bu };   // url validated by safeHref at render
           const span = clampSpan(c?.span); if (span !== undefined) col.span = span;   // 12-grid width (optional)
           // #184: a cell may instead hold a nested COMPONENT (any block except the
@@ -754,14 +767,16 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const card: StoredCards['cards'][number] = { heading: s(c?.heading ?? c?.title, 80) };
           const text = s(c?.text, 240); if (text) card.text = text;
           const image_id = uid(c?.image_id); if (image_id) card.image_id = image_id;
-          const link = s(c?.link, 300); if (link) card.link = link;   // validated by safeHref at render
+          const link = s(c?.link, LINK_MAX); if (link) card.link = link;   // validated by safeHref at render
           return card;
         }).filter((c) => c.heading || c.text || c.image_id).slice(0, CAP.cards);
         if (cards.length) block = { type: 'cards', id: uniqueId('cards', (b as any).id, 'cards'), title, cards };
         break;
       }
-      case 'tool': {   // item 554: an outside tool the studio named for this site, shown when the visitor presses
-        const name = s((b as any).name, 40), url = toolUrl((b as any).url);
+      case 'tool': {   // item 554: an outside tool the studio named for this site, shown when the visitor presses;
+        // item 290: or one on the short list (Calendly, OpenTable, a Google map), its link or its own code pasted
+        const given = pastedAddress((b as any).url), short = shortListTool(given);
+        const name = s((b as any).name, 40) || short?.name, url = (given.length <= 500 && toolUrl(given)) || short?.open || short?.link;
         const h = (b as any).height;
         if (name && url) block = { type: 'tool', title, name, url, intro: s((b as any).intro, 300) || undefined, button: s((b as any).button, 40) || undefined, ...(h === 's' || h === 'l' ? { height: h } : {}) } as SiteBlockTool;
         break;
@@ -781,7 +796,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'link_list': {   // a titled list of links — each label required, url via safeHref at render
-        const links = arr((b as any).links).map((lk) => ({ label: s(lk?.label, 80), url: s(lk?.url, 300) }))
+        const links = arr((b as any).links).map((lk) => ({ label: s(lk?.label, 80), url: s(lk?.url, LINK_MAX) }))
           .filter((lk) => lk.label && lk.url).slice(0, CAP.linkList);
         if (links.length) block = { type: 'link_list', title, links } as SiteBlockLinkList;
         break;
@@ -800,7 +815,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const sp: SiteBlockSpotlight = { type: 'spotlight', title: heading };
           const eyebrow = s((b as any).eyebrow, 60); if (eyebrow) sp.eyebrow = eyebrow;
           const body = ml((b as any).body, 800); if (body) sp.body = body;
-          const bl = s((b as any).button?.label, 40), bu = s((b as any).button?.url, 300);
+          const bl = s((b as any).button?.label, 40), bu = s((b as any).button?.url, LINK_MAX);
           if (bl && bu) sp.button = { label: bl, url: bu };
           block = sp;
         }
@@ -848,7 +863,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
               el = { id: '', kind: 'image', x, y, w, h, z: 0, image };
             }
           } else if (kind === 'button') {
-            const label = s(e.button?.label, 40), url = s(e.button?.url, 300);   // url validated by safeHref at render
+            const label = s(e.button?.label, 40), url = s(e.button?.url, LINK_MAX);   // url validated by safeHref at render
             if (label && url) el = { id: '', kind: 'button', x, y, w, h, z: 0, button: { label, url, style: e.button?.style === 'outline' ? 'outline' : 'primary' } };
           }
           if (!el) continue;
@@ -1003,11 +1018,24 @@ export function wordsCut(raw: unknown, clean: unknown, depth = 0): boolean {
   if (typeof raw === 'string') return typeof clean === 'string' && flat(raw).length > flat(clean).length + 1 && flat(clean).length >= 40;
   if (Array.isArray(raw)) return Array.isArray(clean) && raw.length === clean.length && raw.some((x, i) => wordsCut(x, clean[i], depth + 1));
   if (typeof raw === 'object' && typeof clean === 'object') {
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (wordsCut(v, (clean as Record<string, unknown>)[k], depth + 1)) return true;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (k === 'url' && /<[a-z!]/i.test(String(v))) continue;   // item 290: a company's code, pasted: read down to its one link, and no words are lost
+      if (wordsCut(v, (clean as Record<string, unknown>)[k], depth + 1)) return true;
+    }
   }
   return false;
 }
 
+/** Item 290: a video's cover: the picture the owner chose, else the video's own (thumb), while it is still
+ *  this link's. The video's own says which video it is of (`video`), for the way back: on the picture, not
+ *  beside it, so what lists a section's changes sees a new photo and nothing else. */
+type VideoCover = MediaRef & { video?: string };
+function videoCover(v: { url: string; poster_id?: string; thumb?: VideoThumb }, ref: MediaRefFn): VideoCover | null {
+  const chosen = v.poster_id ? ref(v.poster_id) : null;
+  if (chosen || !v.thumb || v.thumb.of !== playableVideo(v.url)?.key) return chosen;
+  const own = ref(v.thumb.id);
+  return own ? { ...own, video: v.thumb.of } : null;
+}
 /** The publish's photo resolver: `original` asks for the uploaded file too (a Download section's). */
 export type MediaRefFn = (id: string, opts?: { original?: boolean }) => MediaRef | null;
 export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras?: BlockResolveExtras): SiteBlock[] {
@@ -1041,11 +1069,16 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
         break;
       }
       case 'video':
-        out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, poster: b.poster_id ? ref(b.poster_id) : null, ...lk(b) });
+        out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, poster: videoCover(b, ref), ...lk(b) });
         break;
       case 'tool': {   // item 554: a tool the studio no longer names for this site draws nothing
         const origin = (u: string) => { try { return new URL(u).origin; } catch { return ''; } };
-        if (!extras?.tools || extras.tools.some((t) => origin(t.url) === origin(b.url))) out.push(b);
+        const named = extras?.tools?.some((t) => origin(t.url) === origin(b.url)), list = shortListTool(b.url);
+        // item 290: one on the short list needs no naming; it goes by its maker's name (`short`: what a press opens
+        // is read off its link when it is drawn). One the studio named itself, this link or by a name of its own, stays the studio's
+        const short = named && (b.name !== list?.name || extras!.tools!.some((t) => t.url === b.url)) ? null : list;
+        if (short) out.push({ ...b, name: short.name, short: true } as SiteBlock);
+        else if (named || !extras?.tools) out.push(b);
         break;
       }
       case 'partners': {   // item 554: links stay index-aligned as logos that are gone drop out
@@ -1136,7 +1169,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
         // description folds into it, the free-form way, and stays on the block for the way back.
         out.push({ type: 'stack', items: b.items.map((it): SiteBlockStackItem => { if (it.kind === 'image' && notWords(it.alt)) { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
           if (it.kind === 'image') { const { image_id, ...rest } = it; const m = image_id ? ref(image_id) : null; return { ...rest, image: m && it.alt ? { ...m, alt: it.alt } : m }; }
-          if (it.kind === 'video') { const { poster_id, ...rest } = it; return { ...rest, poster: poster_id ? ref(poster_id) : null }; }
+          if (it.kind === 'video') { const { poster_id: _p, thumb: _t, ...rest } = it; return { ...rest, poster: videoCover(it, ref) }; }
           if (it.kind === 'map') { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
           return it;
         }), ...(b.column ? { column: b.column } : {}), ...(b.gap ? { gap: b.gap } : {}), ...lk(b) });
@@ -1178,6 +1211,8 @@ export function resolveBlockMediaTracked(blocks: StoredBlock[], ref: MediaRefFn,
 export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => string | null, altOf?: (id: string) => string | undefined): StoredBlock[] {
   const id = (m: MediaRef | null | undefined): string | null => (m && typeof m === 'object' ? idOf(m) : null);
   const put = (key: string, m: MediaRef | null | undefined): Record<string, string> => { const v = id(m); return v ? { [key]: v } : {}; };
+  // item 290: a video's own picture goes back as that, never as one the owner chose
+  const cover = (v: { poster?: VideoCover | null }) => { const m = id(v.poster), of = v.poster?.video; return !m ? {} : of ? { thumb: { of, id: m } } : { poster_id: m }; };
   const out: StoredBlock[] = [];
   for (const raw of arr(blocks)) {
     if (!raw || typeof raw !== 'object') continue;
@@ -1199,7 +1234,7 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
         break;
       }
       case 'video':
-        out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, ...put('poster_id', b.poster), ...lk(b) });
+        out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, ...cover(b), ...lk(b) });
         break;
       case 'tool':   // item 554: no photos in it; it goes back as it was drawn
         out.push({ type: 'tool', title: b.title, name: b.name, url: b.url, ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...lk(b) } as StoredBlock);
@@ -1258,7 +1293,7 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
       case 'stack':   // a block's photo goes back to its id; one that's gone leaves the block empty, in its place
         out.push({ type: 'stack', items: arr(b.items).filter((it) => it && typeof it === 'object').map((it) => {
           if (it.kind === 'image') { const { image, ...rest } = it; return { ...rest, ...put('image_id', image) }; }
-          if (it.kind === 'video') { const { poster, ...rest } = it; return { ...rest, ...put('poster_id', poster) }; }
+          if (it.kind === 'video') { const { poster: _p, ...rest } = it; return { ...rest, ...cover(it) }; }
           if (it.kind === 'map') { const { image, ...rest } = it; return { ...rest, ...put('image_id', image) }; }
           return { ...it };
         }), ...(b.column ? { column: b.column } : {}), ...(b.gap ? { gap: b.gap } : {}), ...lk(b) } as StoredBlock);
@@ -1455,12 +1490,8 @@ const humanDateLong = (d: string): string | null => {
   const m = ISO_DATE_RE.exec(d); if (!m) return null;
   const short = humanDate(d); return short ? `${short}, ${m[1]}` : null;
 };
-/** Item 554: the press that shows an outside tool. One copy works for every tool on the page; the tool's
- *  address rides on the box (data-tool), never in the script, so the site's script rule can name it by its
- *  hash. The frame may run the tool's own scripts and forms, and open its own windows, but never move the page. */
-export const TOOL_JS = "(function(){if(window.ddsTool)return;window.ddsTool=1;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.tool-box .tool-go a');if(!a)return;var box=a.closest('.tool-box'),u=box&&box.getAttribute('data-tool');if(!u)return;e.preventDefault();"
-  + "var f=document.createElement('iframe');f.src=u;f.title=box.getAttribute('data-tool-name')||'';f.className='tool-frame';f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');f.setAttribute('allow','payment');"
-  + "while(box.firstChild)box.removeChild(box.firstChild);box.appendChild(f);box.classList.add('tool-on');try{f.focus();}catch(_){}});})();";
+/** Item 290: the play mark, drawn: the ▶ letter turns into a coloured sticker on an iPhone. */
+const PLAY_MARK = (px: number) => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z"/></svg>`;
 /** Item 554: a Follow button's words, by the site it goes to. */
 export function followWords(href: string): string {
   const host = (/^https:\/\/(?:www\.|m\.)?([^/?#]+)/i.exec(href) || [])[1]?.toLowerCase() || '';
@@ -1610,13 +1641,13 @@ function lookClasses(look?: BlockLook): string {
 const EMPTY_WORDS: Record<string, [string, string]> = {
   gallery: ['Photo gallery', 'Add photos to this gallery from its panel.'],
   video: ['Video', 'Paste a link to your video in this section’s panel.'],
-  map: ['Map and directions', 'Add your address, or a picture of your map, in this section’s panel.'],
+  map: ['Map and directions', 'Add an address, or a picture of your map, in this section’s panel.'],
   team: ['Team', 'Add the people on your team in this section’s panel.'],
   reviews_wall: ['Reviews wall', 'Your approved reviews show here. Approve some under Reviews and they appear.'],
   image: ['Image', 'Choose a photo for this section from its panel.'],
   before_after: ['Before and after', 'Add a before photo and an after photo in this section’s panel.'],
   partners: ['Partners', 'Add the logos in this section’s panel.'],
-  tool: ['Outside tool', 'Pick the tool in this section’s panel. Your studio names the ones this site may show.'],
+  tool: ['Outside tool', 'Paste your Calendly, OpenTable or Google Maps link in this section’s panel, or choose a tool your studio added.'],
   carousel: ['Carousel', 'Add slides to this carousel from its panel.'],
 };
 // ── Item 276: a section's colour theme (tint, accent, dark) or its own background colour
@@ -1772,6 +1803,22 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
   const signupHtml = (b: SiteBlockNewsletter, n: number): string =>
     `<section class="block wrap block-newsletter">${h2(b.title, 'Get updates from us', 'title')}${b.text ? `<p class="nl-text"${dds('text')}>${esc(b.text)}</p>` : ''}` +
     `${signupForm(`nl-${n}`, ctx.formEndpoint, b.button || 'Sign up', dds('button'))}</section>`;
+  // Item 290: a video, in a Video section or a Blocks section. Nothing of YouTube or Vimeo loads with the page:
+  // it's the site's own picture (or a line, with none) and a link to the video, and on a published page a press
+  // plays it right there (PRESS_JS, lib/outside_tools.ts, which reads the player's address off the link). With
+  // scripts off, or a video held anywhere else, the link opens it on its own site. The caption shows once, under it.
+  const videoHtml = (v: { url: string; title?: string; caption?: string; poster?: VideoCover | null }, sizes: string, capAt: string): string => {
+    const play = playableVideo(v.url), href = v.url ? safeHref(play?.page || v.url) : null;
+    if (!href) return '';
+    const what = v.caption || v.title || '';
+    const inner = v.poster
+      ? `<span class="v-poster">${blockImg(v.poster, esc, attr, sizes)}<span class="v-play" aria-hidden="true">${PLAY_MARK(30)}</span></span>`
+      : `<span class="v-textlink">${PLAY_MARK(18)}Watch the video</span>`;
+    // its name for a screen reader starts with the words on it, when it has any
+    const name = !what ? (v.poster ? 'Watch the video' : '') : `Watch${v.poster ? '' : ' the video'}: ${what}`;
+    return `<a class="v-link${play && v.poster?.video ? ' vid-pic' : ''}${play?.tall ? ' vid-tall' : ''}" href="${attr(href)}" rel="noopener"${name ? ` aria-label="${attr(name)}"` : ''}${play ? ` data-open="${attr(play.player)}" data-from="${play.name}"` : ''}>${inner}</a>`
+      + (v.caption ? `<p class="v-cap"${dds(capAt)}>${esc(v.caption)}</p>` : '');
+  };
   // Item 57: one block of a Blocks section. Its root carries its place in the section
   // (data-dds-item, the editor's handle for the block toolbar and Layers) and the same field
   // stamps as the section it's a small version of, so typing on the page works the same way.
@@ -1808,14 +1855,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         }).filter(Boolean);
         return btns.length ? `<p class="${cls('stk-btns')}"${at}>${btns.join('')}</p>` : '';
       }
-      case 'video': {   // a poster and a link out, as the Video section draws it
-        const href = it.url ? safeHref(it.url) : null;
-        if (!href) return '';
-        const label = it.caption || 'Watch the video';
-        const inner = it.poster
-          ? `<span class="v-poster">${blockImg(it.poster, esc, attr, `(max-width:620px) 100vw, ${wide}`)}<span class="v-play" aria-hidden="true">▶</span></span>`
-          : `<span class="v-textlink">▶ ${esc(label)}</span>`;
-        return `<div class="${cls('stk-video')}"${at}><a class="v-link" href="${attr(href)}" rel="noopener" aria-label="${attr('Watch: ' + label)}">${inner}</a>${it.caption ? `<p class="v-cap"${dds(f + 'caption')}>${esc(it.caption)}</p>` : ''}</div>`;
+      case 'video': {   // as the Video section draws it
+        const video = videoHtml(it, `(max-width:620px) 100vw, ${wide}`, f + 'caption');
+        return video ? `<div class="${cls('stk-video')}"${at}>${video}</div>` : '';
       }
       case 'form':
         return it.form ? `<div class="${cls('stk-form')}"${at}>${renderForm(withServiceChoices(it.form, ctx.services || []), { esc, attr, safeHref, formEndpoint: ctx.formEndpoint })}</div>` : '';
@@ -1988,16 +2030,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           `<div class="ba-pair">${['Before', 'After'].map((lab, k) => { const m = k ? it.after : it.before; return `<figure class="ba-fig"><span class="ba-lab">${lab}</span>${blockImg(m, esc, attr, '(max-width:640px) 100vw, 340px')}</figure>`; }).join('')}${it.caption ? `<p class="ba-cap"${dds(`items.${i}.caption`)}>${esc(it.caption)}</p>` : ''}</div>`).join('')}</div></section>`;
         break;
       case 'video': {
-        // Poster + link-out — NEVER an external iframe (constitution Part 4: zero
-        // external origins on the published site). The link opens the video.
-        const href = safeHref(b.url);
-        if (href) {
-          const label = b.caption || b.title || 'Watch the video';
-          const inner = b.poster
-            ? `<span class="v-poster">${blockImg(b.poster, esc, attr, '(max-width:900px) 100vw, 820px')}<span class="v-play" aria-hidden="true">▶</span></span>`
-            : `<span class="v-textlink">▶ ${esc(label)}</span>`;
-          html = `<section class="block wrap block-video">${h2(b.title, 'Video', 'title')}<a class="v-link" href="${attr(href)}" rel="noopener" aria-label="${attr('Watch: ' + label)}">${inner}</a>${b.caption ? `<p class="v-cap"${dds('caption')}>${esc(b.caption)}</p>` : ''}</section>`;
-        }
+        const video = videoHtml(b, '(max-width:900px) 100vw, 820px', 'caption');
+        if (video) html = `<section class="block wrap block-video">${h2(b.title, 'Video', 'title')}${video}</section>`;
         break;
       }
       case 'newsletter': {   // item 146: the "Join our list" box, else the calm ESP link-out
@@ -2334,12 +2368,17 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         html = `<section class="block wrap block-cards">${b.title ? h2(b.title, '', 'title') : ''}<div class="card-grid">${cards}</div></section>`;
         break;
       }
-      case 'tool': {   // item 554: the button first; the tool itself only once the visitor presses (TOOL_JS)
-        const href = safeHref(b.url);
+      case 'tool': {   // item 554: the button first; the tool itself only once the visitor presses (PRESS_JS, lib/outside_tools.ts)
+        // item 290: one on the short list has an address of its own for the page (`open`; null when its link can only open
+        // on the tool's own site) and one for scripts off (`link`). One the studio named has its one address for both.
+        const short = (b as { short?: true }).short ? shortListTool(b.url) : null;
+        const href = safeHref(short?.link || b.url), show = short ? short.open : href;
         if (!href) break;
-        html = `<section class="block wrap block-tool">${h2(b.title, b.name, 'title')}${b.intro ? `<p class="tool-intro"${dds('intro')}>${esc(b.intro)}</p>` : ''}`
-          + `<div class="tool-box${b.height ? ` tool-${b.height}` : ''}" data-tool="${attr(href)}" data-tool-name="${attr(b.name)}"><p class="tool-go"><a class="btn" href="${attr(href)}" rel="noopener" target="_blank"${dds('button')}>${esc(b.button || openWords(b.name))}</a></p>`
-          + `<p class="tool-note">${esc(toolNote(b.name))}</p></div><script>${TOOL_JS}</script></section>`;
+        const words = short ? SHORT_LIST_WORDS[b.name] : undefined;
+        const size = b.height ? ` tool-${b.height}` : words && show && b.name === 'OpenTable' ? ' tool-t' : '';
+        html = `<section class="block wrap block-tool">${h2(b.title, words?.heading || b.name, 'title')}${b.intro ? `<p class="tool-intro"${dds('intro')}>${esc(b.intro)}</p>` : ''}`
+          + `<div class="tool-box${size}"><p class="tool-go"><a class="btn" href="${attr(href)}" rel="noopener" target="_blank"${show ? ` data-open="${attr(show)}" data-from="${attr(b.name)}"` : ''}${dds('button')}>${esc(b.button || words?.button || openWords(b.name))}</a></p>`
+          + `<p class="tool-note">${esc(show ? toolNote(b.name) : `It opens on ${b.name}’s own website.`)}</p></div></section>`;
         break;
       }
       case 'download': {   // an accessible download link to a first-party file (zero external origins)
@@ -2564,7 +2603,7 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .partners{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:26px;align-items:center}
 .partners li{margin:0}
 .partners img{height:44px;width:auto;max-width:150px;object-fit:contain;display:block}
-.block-reviews .rev-inner{text-align:center}
+.block-reviews .rev-inner{text-align:center;--mark-l:auto;--mark-r:auto}
 .rev-stars{font-size:1.6rem;letter-spacing:4px;color:var(--accent);margin:6px 0 2px}
 .rev-text{color:var(--soft);margin:0;font-size:1.02rem}
 .block-reviews-wall .rw-head{text-align:center;margin-bottom:8px}
@@ -2582,7 +2621,7 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .rw-reply{margin-top:10px;padding:10px 12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:0 8px 8px 0}
 .rw-reply-lbl{margin:0 0 3px;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-dark,var(--accent))}
 .rw-reply-body{margin:0;font-size:.9rem;color:var(--soft)}
-.block-appt{text-align:center}
+.block-appt{text-align:center;--mark-l:auto;--mark-r:auto}
 .appt-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
 .appt-cta{margin-top:14px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
@@ -2601,10 +2640,18 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .v-link{display:block;text-decoration:none;color:inherit;margin-top:6px}
 .v-poster{position:relative;display:block}
 .v-poster img{width:100%;height:auto;border-radius:12px;display:block}
-.v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px}
+.v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center}
 .v-textlink{display:inline-block;font-weight:700;color:var(--accent-dark,var(--accent));border:2px solid var(--accent);border-radius:999px;padding:10px 20px}
+.v-textlink svg{vertical-align:-3px;margin-right:6px}
+/* item 290: the cover and the player that takes its place are the same shape, so nothing on the page moves. The video's
+   own picture, fetched by us, is cut to the player's; what the owner chose shows whole, and the player takes its shape (PRESS_JS).
+   (vid-, not v-: v-frame and the like are the section layouts' own names) */
+.vid-pic .v-poster img{aspect-ratio:16/9;min-height:200px;object-fit:cover}
+.vid-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;min-height:200px;margin-top:6px;border:0;border-radius:12px;background:#000}
+.vid-tall.vid-pic,.vid-frame.vid-tall{max-width:360px}.vid-tall.vid-pic .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}.block--align-center .vid-tall,.stk-ac .vid-tall{margin-left:auto;margin-right:auto}
+.way-out{display:inline-block;padding:10px 0;font-size:.95rem;color:var(--accent-dark,var(--accent))}
 .v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}
-.block-newsletter{text-align:center}
+.block-newsletter{text-align:center;--mark-l:auto;--mark-r:auto}
 .nl-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
 .nl-cta{margin-top:14px}
 .nl-form{max-width:480px;margin:16px auto 0;text-align:left}
@@ -2624,8 +2671,8 @@ ul.events .ev{display:flex;gap:16px;padding:12px 0;border-bottom:1px solid var(-
 .ev-when.ev-weekly{flex-basis:116px}
 .gal-follow{margin:18px 0 0}
 .tool-intro{margin:6px 0 0}.tool-box{margin:14px 0 0;padding:22px 18px;border:1px dashed var(--line);border-radius:14px;text-align:center}
-.tool-box.tool-on{padding:0;border:0}.tool-go{margin:0 0 10px}.tool-note{margin:0 auto;max-width:520px;font-size:.85rem;color:var(--soft)}
-.tool-frame{display:block;width:100%;height:640px;border:0;border-radius:12px;background:var(--card,#fff)}.tool-s .tool-frame{height:460px}.tool-l .tool-frame{height:860px}
+.tool-box.tool-on{padding:0;border:0}.tool-on .tool-note{display:none}.tool-go{margin:0 0 10px}.tool-note{margin:0 auto;max-width:520px;font-size:.85rem;color:var(--soft)}
+.tool-frame{display:block;width:100%;height:640px;border:0;border-radius:12px;background:var(--card,#fff)}.tool-s .tool-frame{height:460px}.tool-l .tool-frame{height:860px}.tool-t .tool-frame{height:301px;max-width:224px;margin:0 auto}
 @media (max-width:640px){.tool-frame{height:min(640px,80vh)}}
 .ev-name{display:block;font-weight:700}
 .ev-detail{display:block;color:var(--soft);font-size:.95rem;margin-top:2px}
@@ -2866,8 +2913,10 @@ ${onBands('.pgb-track')}{background:rgba(255,255,255,.22)}
 @media(max-width:620px){.block--hide-mobile{display:none!important}}
 @media(min-width:621px){.block--hide-desktop{display:none!important}}
 /* align: center the section's heading + short text; structured content (grids,
-   lists, tables, prose bodies) stays left-aligned so it never turns ragged. */
-.block--align-center{text-align:center}
+   lists, tables, prose bodies) stays left-aligned so it never turns ragged.
+   Builder item 867: --mark-l and --mark-r go with every rule that turns a section's
+   words: the line or dots four looks draw by a heading take their sides from them. */
+.block--align-center{text-align:center;--mark-l:auto;--mark-r:auto}
 .block--align-center .svc-grid,.block--align-center .cards,.block--align-center .card-grid,.block--align-center .cols,.block--align-center .accordion,.block--align-center .prose,.block--align-center ul,.block--align-center ol,.block--align-center table,.block--align-center .it-row{text-align:left}
 .block--align-center .btn-row,.block--align-center .cta-inner{justify-content:center}
 /* item 225: a shaped bottom edge (EDGE_CSS above) */
@@ -3006,9 +3055,9 @@ ${['.block.ov-bg', '.block.block--bg-accent.ov-accent', '.block.block--bg-photo.
    ((0,2,0) after .block--align-center's (0,1,0)); the SAME guarded child-reset keeps
    structured content (grids, lists, tables, prose bodies) left-aligned so it never
    turns ragged; button rows follow the chosen edge. */
-.block.ov-align-left{text-align:left}
-.block.ov-align-center{text-align:center}
-.block.ov-align-right{text-align:right}
+.block.ov-align-left{text-align:left;--mark-l:0;--mark-r:0}
+.block.ov-align-center{text-align:center;--mark-l:auto;--mark-r:auto}
+.block.ov-align-right{text-align:right;--mark-l:auto;--mark-r:0}
 .block.ov-align-center .svc-grid,.block.ov-align-center .cards,.block.ov-align-center .card-grid,.block.ov-align-center .cols,.block.ov-align-center .accordion,.block.ov-align-center .prose,.block.ov-align-center ul,.block.ov-align-center ol,.block.ov-align-center table,.block.ov-align-center .it-row,.block.ov-align-right .svc-grid,.block.ov-align-right .cards,.block.ov-align-right .card-grid,.block.ov-align-right .cols,.block.ov-align-right .accordion,.block.ov-align-right .prose,.block.ov-align-right ul,.block.ov-align-right ol,.block.ov-align-right table,.block.ov-align-right .it-row{text-align:left}
 .block.ov-align-center .btn-row,.block.ov-align-center .cta-inner{justify-content:center}
 .block.ov-align-left .btn-row,.block.ov-align-left .cta-inner{justify-content:flex-start}
@@ -3068,7 +3117,7 @@ a.ff-el.btn{display:inline-flex;align-items:center;justify-content:center;text-a
 .stk-btns{display:flex;flex-wrap:wrap;gap:12px}
 .block-stack.block--align-center .stk-btns,.stk .stk-btns.stk-ac{justify-content:center}
 .stk .stk-btns.stk-al{justify-content:flex-start}.stk .stk-btns.stk-ar{justify-content:flex-end}
-.stk-video .v-link{margin-top:0}
+.stk-video .v-link,.stk-video .vid-frame{margin-top:0}
 .stk-video .v-poster img{height:auto}
 .stk-space-s{height:12px}.stk-space-m{height:32px}.stk-space-l{height:72px}
 .stk-hr{border:0;border-top:1px solid var(--line);height:0;width:100%}
@@ -3140,8 +3189,7 @@ export const DESIGN_CSS = `/* IW-A 'overlap': the photo runs off the page's edge
 .block.block-features.v-tiles.block--bg-accent .ft-tile{background:var(--band-box,rgba(0,0,0,.08));border-color:rgba(255,255,255,.22)}
 .block.block-features.v-tiles.block--bg-accent .ft-ic{background:rgba(255,255,255,.14);color:inherit}
 /* PR-A 'menu' and PR-B 'plans' centre their heading, and the little rule some templates draw by it */
-.block-pricing:is(.v-menu,.v-plans) h2{text-align:center}
-.block-pricing:is(.v-menu,.v-plans) h2::before,.block-pricing:is(.v-menu,.v-plans) h2::after{margin-left:auto;margin-right:auto}
+.block-pricing:is(.v-menu,.v-plans) h2{text-align:center;--mark-l:auto;--mark-r:auto}
 /* PR-A 'menu': a printed price list, dotted lines between each name and its price */
 .block-pricing.v-menu .pm-cols{display:grid;gap:0 64px;max-width:560px;margin:14px auto 0}
 .block-pricing.v-menu .pm-cols.pm-two{max-width:none}

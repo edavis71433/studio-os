@@ -151,7 +151,7 @@ export async function handleOldPagesRead(req: Request, site: SiteRow, principal:
   if (kept.added) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Kept ${kept.added} page address${kept.added === 1 ? '' : 'es'} of ${read.host}`, principal, provenance: 'human', fields: ['old_pages'] }).catch(() => {});
   const own = await ownPageList(site);
   const lines = foldFolders(suggestTargets(read.pages, own), new Set(own.map((p) => p.path))).slice(0, IMPORT_MAX_LINES);
-  return json({ data: { host: read.host, found: read.pages.length, kept_now: kept.added, kept: kept.total, lines, sure: lines.filter((l) => l.sure).length, facts } }, 200, cors);
+  return json({ data: { host: read.host, found: read.pages.length, ...(read.from_home ? { from_home: true } : {}), kept_now: kept.added, kept: kept.total, lines, sure: lines.filter((l) => l.sure).length, facts } }, 200, cors);
 }
 
 // ═══ POST /redirects/old/check {paths} ════════════════════════════════════════════

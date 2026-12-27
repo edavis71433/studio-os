@@ -121,6 +121,8 @@ jobs:
               supabase/functions/presence/lib/site_header.ts) run=true ;;
               # builder-phone-bar.spec.ts opens a page drawn with this on a phone (builder item 122).
               supabase/functions/presence/lib/phone_bar.ts) run=true ;;
+              # ...and looks at a version with this line at its foot (builder item 880).
+              supabase/functions/presence/lib/preview_env.ts) run=true ;;
               # dev-html-clean.spec.ts hands this cleaner's result to a real browser (builder item 190).
               supabase/functions/presence/lib/dev_html.ts) run=true ;;
               # draft-looks-879.spec.ts and draft-presses-918.spec.ts (both through helpers/draft.ts) and portal-in-place-179.spec.ts put a draft's own files into its page with the first of these; the second draws the draft's badge, and reaches the third (builder items 879 and 918).
@@ -164,6 +166,7 @@ jobs:
               # sites-fixes-dec-13.spec.ts draws a form, its rules and its words with these (review Dec 13, L06 #2).
               supabase/functions/presence/lib/forms.ts) run=true ;;
               supabase/functions/presence/lib/markdown.ts) run=true ;;
+              supabase/functions/presence/lib/cut_at.ts) run=true ;;
               # built-in-address-309.spec.ts draws a site at its free address with the first of these, which reaches the rest (builder item 309).
               supabase/functions/presence/lib/built_in_address.ts) run=true ;;
               supabase/functions/presence/lib/render_types.ts) run=true ;;
@@ -175,6 +178,7 @@ jobs:
               supabase/functions/presence/lib/section_changes.ts) run=true ;;
               supabase/functions/presence/lib/section_words.ts) run=true ;;
               supabase/functions/presence/lib/page_access.ts) run=true ;;
+              supabase/functions/presence/lib/place_map_core.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;

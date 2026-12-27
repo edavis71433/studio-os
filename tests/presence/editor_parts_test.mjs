@@ -9,7 +9,8 @@
 //     door answers a promise and any other stand-in answers nothing), except where SAFE says why;
 //   • presence-edit.js marks itself in only with its last statement, after all of it has run;
 //   • presence-pages.js (builder item 979: what the Pages card's lower rows open) puts one name in that scope,
-//     window.ddsPageBoxes, which presence-edit.js reaches it through, and every name it takes from the other two is there.
+//     window.ddsPageBoxes, which presence-edit.js reaches it through, and every name it takes from the other two is there;
+//   • presence-tools.js (builder items 554 and 290: an Outside tool section's options) the same, window.ddsToolOptions.
 // Then it runs the core's own loader and stand-ins against a pretend page: before the part is in,
 // a door loads it and then answers with the part's own function, any other stand-in does nothing;
 // once it's in, every stand-in hands its call straight to the part's own; a failed load can be
@@ -21,11 +22,12 @@ import * as walk from 'https://cdn.jsdelivr.net/npm/acorn-walk@8.3.4/dist/walk.m
 const ROOT = new URL('../../', import.meta.url);
 const core = Deno.readTextFileSync(new URL('presence-core.js', ROOT));
 const edit = Deno.readTextFileSync(new URL('presence-edit.js', ROOT));
+const oldSite = Deno.readTextFileSync(new URL('presence-import.js', ROOT));
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
 
 const parse = (s) => acorn.parse(s, { ecmaVersion: 2023, sourceType: 'script', locations: true });
-const C = parse(core), E = parse(edit);
+const C = parse(core), E = parse(edit), I = parse(oldSite);
 const R = parse(Deno.readTextFileSync(new URL('presence-reviews.js', ROOT)));   // the Reviews page, which the core loads when it's opened
 const idsIn = (node) => { const out = []; walk.full(node, (x) => { if (x.type === 'Identifier') out.push(x.name); }); return out; };
 const declared = (ast) => {
@@ -149,6 +151,23 @@ ok('…with its last statement, after all of it has run', !!last && last.type ==
   ok('…which brings it, and opens the page as it was asked for', loads.length === 2 && JSON.stringify(opened) === '[true]' && given.length === 1, JSON.stringify([opened, given]));
 }
 
+// ═══ presence-import.js, the box for an old website, which presence-core.js loads when it's opened (item 878) ═══
+const iMarks = [];
+walk.simple(I, { AssignmentExpression(x) { if (x.left.type === 'MemberExpression' && x.left.computed && x.left.property.value === 'import' && x.right.value === true) iMarks.push(x); } });
+const iLast = I.body[I.body.length - 1];
+ok('the old website part marks itself in once, with its last statement', iMarks.length === 1 && iLast.type === 'ExpressionStatement' && iLast.expression === iMarks[0]);
+ok('…and declares nothing in the scope the parts share', declared(I).all.size === 0 && I.body.length === 2, [...declared(I).all].join(', '));
+const iGiven = [], iTaken = [];   // what it hands out (window.ddsSiteImport = { … }), and what the editor asks of it
+walk.simple(I, { AssignmentExpression(x) { if (x.left.type === 'MemberExpression' && x.left.object.name === 'window' && x.left.property.name === 'ddsSiteImport') iGiven.push(...x.right.properties.map((p) => p.key.name)); } });
+for (const ast of [C, E]) walk.simple(ast, { MemberExpression(n) { if (n.object.type === 'Identifier' && n.object.name === 'ddsSiteImport') iTaken.push(n.property.name); } });
+ok('…the editor uses only what it hands out, and all of it', iGiven.length > 0 && iTaken.length > 0 && iTaken.every((n) => iGiven.includes(n)) && iGiven.every((n) => iTaken.includes(n)), JSON.stringify({ iGiven, iTaken }));
+const iBrowser = new Set(['window', 'document', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'Promise', 'Map', 'Set', 'Array', 'Object', 'JSON', 'Date', 'Math', 'String', 'Number', 'Error', 'RegExp', 'Boolean', 'URL', 'undefined']);
+const iStrangers = new Set();
+walk.ancestor(I, { Identifier(n, _s, anc) {
+  if (!iBrowser.has(n.name) && !dc.all.has(n.name) && !shadowed(anc, n.name)) iStrangers.add(`${n.name}:${n.loc.start.line}`);
+} });
+ok('…and every name it takes is the core’s, never Edit mode’s, which may not be in yet', iStrangers.size === 0, [...iStrangers].slice(0, 12).join(', '));
+
 // ═══ the core's loader and stand-ins, run against a pretend page ═══
 const nodeText = (n) => core.slice(n.start, n.end);
 const pieces = ['ddsPartIn', 'ddsPart', 'ddsWith', 'ddsStub', ...STANDINS].map((n) => nodeText(topFn(C, n)));
@@ -176,7 +195,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const door = doors[0], skip = skips[0];
   ok(`before the part is in, a do-nothing (${skip}) does nothing and loads nothing`, pg.window[skip]('x') === undefined && pg.added.length === 0);
   const answer = pg.window[door]('a', 2);
-  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=13' && answer instanceof Promise);
+  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=15' && answer instanceof Promise);
   const again = pg.window[doors[1]]();
   ok('a second door while it loads asks for it once', pg.added.length === 1);
   pg.arrive({});
@@ -254,6 +273,29 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   ok('a row pressed twice while the part loads opens its box once', JSON.stringify(run(true, 'a', 'a').open) === '["a"]' && run(true, 'a').part === 'pages', JSON.stringify(run(true, 'a', 'a')));
   ok('…two rows pressed: the last one opens', JSON.stringify(run(true, 'a', 'b').open) === '["b"]' && JSON.stringify(run(true, 'a', 'b', 'a').open) === '["a"]', JSON.stringify(run(true, 'a', 'b').open));
   ok('…the card put away meanwhile: nothing opens', run(false, 'a').open.length === 0);
+}
+
+// ═══ presence-tools.js, which presence-edit.js loads for a page with an Outside tool section (builder items 554 and 290) ═══
+{
+  const T = parse(Deno.readTextFileSync(new URL('presence-tools.js', ROOT)));
+  const said = [], given = [], loose = new Set(), inside = new Set();
+  walk.simple(T, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'tools' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && !x.left.computed && x.left.property.name !== '__ddsParts') given.push(x.left.property.name);
+  } });
+  const end = T.body[T.body.length - 1];
+  ok('the tool options’ part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…declares nothing in the scope the parts share, and hands out one name', declared(T).all.size === 0 && T.body.length === 2 && given.join() === 'ddsToolOptions', [...declared(T).all, ...given].join(', '));
+  const BROWSER = new Set(['window', 'undefined', 'Array', 'Boolean', 'String', 'URL', 'encodeURIComponent']);
+  const names = (node, out, skip = () => false) => { const see = (n, _s, anc) => { if (!skip(n.name) && !shadowed(anc, n.name)) out.add(n.name); }; walk.ancestor(node, { Identifier: see, VariablePattern: see }); };
+  names(T, loose, (n) => BROWSER.has(n) || dc.all.has(n) || de.all.has(n));
+  ok('…every name it takes is the core’s, Edit mode’s or the browser’s', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  for (const st of T.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
+  ok('…and Edit mode holds none of its lines still', inside.size > 5 && ![...inside].some((n) => dc.all.has(n) || de.all.has(n)), [...inside].filter((n) => dc.all.has(n) || de.all.has(n)).join(', '));
+  // who asks for it: the card of sections alone, as it draws one of these (tests/e2e/video-editor-290.spec.ts: a page without one never does)
+  const asks = []; for (const [ast, src] of [[C, core], [E, edit]]) for (const st of ast.body) if (/ddsToolOptions|dds(?:Part|With|PartIn)\("tools"/.test(src.slice(st.start, st.end))) asks.push(st.id ? st.id.name : st.type);
+  ok('…the card of a page’s sections is all that asks for it', asks.join() === 'renderBlocksCard', asks.join());
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

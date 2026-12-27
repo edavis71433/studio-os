@@ -49,10 +49,11 @@ function text(v: unknown, max: number): string {
 }
 
 /** One date as it is kept: closed, or open at up to three times; a date with no time that
- *  can be used is closed. */
+ *  can be used is closed. Midnight to midnight is the whole day (builder item 867), as in the
+ *  week's hours; any other time given twice is no opening. */
 function cleanOne(e: Record<string, unknown>): HolidayException {
   const intervals: HoursInterval[] = e.closed === true ? [] : (Array.isArray(e.intervals) ? e.intervals : [])
-    .filter((iv) => iv && TIME_RE.test(String(iv.open)) && TIME_RE.test(String(iv.close)) && String(iv.open) !== String(iv.close))
+    .filter((iv) => iv && TIME_RE.test(String(iv.open)) && TIME_RE.test(String(iv.close)) && (String(iv.open) !== String(iv.close) || String(iv.open) === '00:00'))
     .slice(0, 3).map((iv) => ({ open: String(iv.open), close: String(iv.close) }));
   return { date: String(e.date), label: text(e.label, SPECIAL_NOTE_MAX), closed: intervals.length === 0, intervals };
 }

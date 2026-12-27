@@ -6,6 +6,7 @@
 // can find the person after a restore brings their rows back, and the words for the list of erases.
 // Pure, apart from reading the server's key for the fingerprints.
 import { toCsv, zipStore } from './zip_csv.ts';
+import { dialNumber, ownDots } from './phone_bar.ts';
 import { filesOf } from './form_files.ts';
 import { maybeArrived } from './email_log.ts';
 import { dayIn, clockIn, zoneWords } from './day_in.ts';
@@ -29,12 +30,40 @@ export function cleanEmail(v: unknown): string {
 // linked across them either.
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-const digitsOf = (p: unknown) => { const d = String(p ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : ''; };
+// A US number, whatever stands between its parts (818 • 555-0142, 818 / 555-0142, (818): 555-0142): its last seven digits
+// alone are other people's too, and an erase can't be undone. An extension is no area code (x212, 555-0199), and neither is
+// the end of a longer number (+61 412 345 678, 555-0199).
+const US_NUMBER = /(?<![\d+]|(?<![a-z])(?:ext(?:n|ension)?|x)\.?\s?)(?:\+?1|\+)?\(?([2-9]\d\d)\)?[\s\u00b7\u2022:\/,;|#.\u2010-\u2015-]*([2-9]\d\d)[\s\u00b7\u2022:\/.\u2010-\u2015-]*(\d{4})(?!\d)/gi;
+/** The numbers in a phone box, as a person is matched by them: each by its last ten digits, so a leading 1 or +1 drops.
+ *  Builder item 1026: every digit typed was counted, an extension's too, so "Nothing is kept" was said of a record with
+ *  (818) 555-0142 ext. 5. Now it is what a Call link would dial (lib/phone_bar.ts: an extension, "(cell)" and other words
+ *  left out), and every number when the box holds two. A row of digits alone is read whole as well: a country code may
+ *  stand there without its "+". A label ends at its colon ("Cell 1:"), and a dot parts two numbers as a comma does. A box
+ *  where no part holds a number is read for a US number in it (#2 818-555-0142 ext 55), and else as it was before 1026:
+ *  the last ten of every digit typed. Pure. */
+export const phoneTails = (p: unknown): string[] => {
+  const box = String(p ?? '').slice(0, 200), typed = box.replace(/\D/g, ''), us: string[] = [];
+  let end = 0;
+  const whole = box.replace(US_NUMBER, (m, a, b, c, at) => {
+    // the three digits end a number from abroad when the digits in front, since the last US number, make one with them (9 to 13)
+    const before = (box.slice(end, at).match(/\d[\d\s().\u00b7\u2022-]*$/)?.[0] || '').replace(/\D/g, '').length + 3;
+    if (/[\u00b7\u2022:\/,;|#\n]/.test(m) && before > 8 && before < 14) return m;
+    end = at + m.length;
+    us.push(a + b + c); return `${a}-${b}-${c}`;
+  });
+  const each = ownDots(whole).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:\u00b7\u2022\n]/i).flatMap((one) => {
+    const dial = dialNumber(one).replace(/\D/g, ''), all = /[a-z]/i.test(one) ? '' : one.replace(/\D/g, '');
+    return (all.length > 11 && all.length < 16 ? [all, dial] : [dial, all]).filter((d) => d.length >= 7).map((d) => d.slice(-10));
+  });
+  return [...new Set(each.length || us.length || typed.length < 7 ? [...each, ...us] : [typed.slice(-10)])];   // 818-555-0142 cell 747-555-0133: both
+};
+/** The first of them; '' for none. Pure. */
+export const phoneTail = (p: unknown): string => phoneTails(p)[0] || '';
 export const markOf = (key: string, siteId: string, value: string) => hex(hmacSha256(utf8(key), utf8(`studio-os/erase-mark/v1/${siteId}/${value}`))).slice(0, 40);
 /** The fingerprints for one person: each address, and their phone's digits. Empty when the server holds no key. */
 export function eraseMarks(siteId: string, emails: string[], phone: string, key = linkKey('erase_mark')): string[] {
   if (!key || !siteId) return [];
-  const vals = [...new Set(emails.map(cleanEmail).filter(Boolean).map((e) => `e:${e}`).concat(digitsOf(phone) ? [`p:${digitsOf(phone)}`] : []))];
+  const vals = [...new Set(emails.map(cleanEmail).filter(Boolean).map((e) => `e:${e}`).concat(phoneTail(phone) ? [`p:${phoneTail(phone)}`] : []))];
   return vals.map((v) => markOf(key, siteId, v));
 }
 /** Every key a fingerprint may have been made with: the one used now, then the same kind from the
@@ -48,7 +77,9 @@ export function marked(siteId: string, values: string[], marks: string[], keys: 
   return [...new Set(values)].filter((v) => keys.some((k) => want.has(markOf(k, siteId, v))));
 }
 export const emailValue = (e: string) => `e:${cleanEmail(e)}`;
-export const phoneValue = (p: unknown) => (digitsOf(p) ? `p:${digitsOf(p)}` : '');
+export const phoneValues = (p: unknown): string[] => phoneTails(p).map((d) => `p:${d}`);
+/** How a number was read before builder item 1026: the last ten of every digit typed. An erase from then keeps its fingerprint that way. */
+export const phoneValueWas = (p: unknown): string => { const d = String(p ?? '').replace(/\D/g, ''); return d.length >= 7 ? `p:${d.slice(-10)}` : ''; };
 
 // ── the words for the list of erases (Settings) ──────────────────────────────
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
@@ -98,6 +129,13 @@ export interface PersonCopy {
   reviewAsks: Array<{ at: string; project: string }>;
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
+  /** builder item 867: they are known here by their number, so what was left with it and no email is in the copy */
+  byNumber?: boolean;
+  /** a number of theirs somebody else here has too: what was left with it is not in the copy, and the copy, which goes to
+   *  the person who asked, doesn't say that somebody else has it */
+  numberLeftOut?: boolean;
+  /** builder item 1026: a booking or review with an address of theirs that hangs on somebody else's record is not in the copy */
+  addressLeftOut?: boolean;
 }
 
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
@@ -168,7 +206,9 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
     // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
-    'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
+    c.byNumber ? `Messages and bookings left with ${c.numberLeftOut ? 'one of their phone numbers' : 'their phone number'} and no email are in it. Check they are theirs: people can share a number.${c.numberLeftOut ? ' What was left with another number of theirs is left out: it may be someone else’s.' : ''}`
+      : 'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
+    ...(c.addressLeftOut ? ['A booking or review with an address of theirs that is on another record here is left out: it may be someone else’s.'] : []),
     // sales item 199
     ...(c.timeLeft?.maybe ? [`${n(c.timeLeft.maybe, 'note on time logged may be about them and is left out', 'notes on time logged may be about them and are left out')}. Erase this person shows ${c.timeLeft.maybe === 1 ? 'it' : 'them'}.`] : []),
     ...(c.timeLeft?.hidden ? [`${n(c.timeLeft.hidden, 'note on time logged is about them, or may be, and is left out', 'notes on time logged are about them, or may be, and are left out')}: only the studio’s own team can read ${c.timeLeft.hidden === 1 ? 'it' : 'them'}. Ask someone on it to download this copy.`] : []),

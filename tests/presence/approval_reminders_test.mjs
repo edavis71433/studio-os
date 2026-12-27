@@ -79,7 +79,7 @@ const { approvalReminderDue, approvalReminderCopy, cleanDueDate, dueDateText, da
   const cd = read('supabase/functions/presence/routes/client_delivery.ts');
   ok('B1: a deliverable subject is looked up with project_id=eq.${projectId} (a file from another project is refused)', /presence_deliverables\?id=eq\.\$\{subjectId\}&project_id=eq\.\$\{projectId\}&site_id=eq\.\$\{siteId\}/.test(pd));
   ok('B2: subjectVersion is handed the project id', /subjectVersion\(site\.id, projectId, b\.subject_type/.test(pd));
-  ok('B3: a deliverable approval defaults its title to the file\'s', /const title = clean\(b\.title, 200\) \|\| ver\.title/.test(pd));
+  ok('B3: a deliverable approval defaults its title to the file\'s', /const said = asKept\(\{ title: clean\(b\.title, 200\)/.test(pd) && /const title = said\.title \|\| ver\.title/.test(pd));
   ok('B4: due_date is cleaned (cleanDueDate) and a bad one is refused with 422', /cleanDueDate\(b\.due_date\)/.test(pd) && /The due date needs to be a real date/.test(pd));
   ok('B5: due_date is written on the approval row only when given', /if \(dueDate\) row\.due_date = dueDate;/.test(pd));
   ok('B6: pre-0135 degrade — a 400 naming due_date retries the insert without it', /ins\.status === 400 && \/due_date\/\.test\(ins\.text/.test(pd) && /delete row\.due_date;/.test(pd));

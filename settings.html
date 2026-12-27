@@ -269,6 +269,7 @@
   .plan-ended section.card:not(#personData),.plan-ended #cards,.plan-ended .setnav{display:none!important}
   .pdrow{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap;align-items:center}.pdrow input{flex:1 1 220px;min-height:44px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:0 12px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}.pdrow input:focus{outline:2px solid var(--p);outline-offset:1px;border-color:var(--p)}.pdrow input[aria-invalid="true"]{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}   /* builder 828: the same box as the rest of Settings */.pdrow .btn{min-height:44px}
   .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdshops{border:0;margin:8px 0 10px;padding:0}.pdshops legend{padding:0}.pdshops label{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:6px 0;overflow-wrap:anywhere}.pdshops input{width:20px;height:20px;margin:2px 0 0;flex:0 0 auto}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
+  .pdfound .pdmany{list-style:none;padding:0;display:grid;gap:var(--dds-s2,8px);justify-items:start}.pdmany .btn{min-height:44px;height:auto;white-space:normal;text-align:left;overflow-wrap:anywhere}#pdFound:focus{outline:none}   /* builder item 867 */
   #personData .btn.danger{color:var(--bad,#b3261e)}   /* readable in dark too: --bad turns light there */
   .pdlog{list-style:none;margin:6px 0 0;padding:0;font-size:13.5px}.pdlog li{display:flex;gap:var(--dds-s3,12px);align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}.pdlog .by{color:var(--faint);font-size:12.5px}.pdlog .btn{min-height:44px}
   .closeacct summary{cursor:pointer;font-size:12.5px;color:var(--faint)}
@@ -941,16 +942,16 @@
       <button class="btn sm" type="button" id="dlData">Download my data</button>
     </div>
   </section>
-  <!-- builder item 794: a customer asks what you keep about them, or to be deleted. Found by their email,
+  <!-- builder item 794: a customer asks what you keep about them, or to be deleted. Found by their email or phone number,
        with a record or none (someone who only sent a message has none); each erase listed, dated, never who -->
   <section class="card" id="personData" aria-labelledby="pdHead" hidden data-needs="business">
     <div class="card-h"><h2 id="pdHead" tabindex="-1">Someone asks about their data</h2><span class="hint">When a customer asks what you keep about them, or asks to be deleted.</span></div>
     <form id="pdFind" novalidate>
-      <label for="pdEmail">Their email address</label>
-      <div class="pdrow"><input id="pdEmail" type="email" inputmode="email" autocomplete="off" spellcheck="false" maxlength="320" placeholder="name@example.com" aria-describedby="pdSaid"><button class="btn sm" type="submit" id="pdLook">Look them up</button></div>
+      <label for="pdEmail">Their email address or phone number</label>
+      <div class="pdrow"><input id="pdEmail" type="text" inputmode="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="320" placeholder="name@example.com or (818) 555-0142" aria-describedby="pdSaid"><button class="btn sm" type="submit" id="pdLook">Look them up</button></div>
       <p class="hint" id="pdSaid" role="status" aria-live="polite"></p>
     </form>
-    <div class="pdfound" id="pdFound" hidden></div>
+    <div class="pdfound" id="pdFound" tabindex="-1" hidden></div>
     <h3 id="pdLogHead" style="margin:var(--dds-s5,20px) 0 0;font-size:14px">Erased so far</h3>
     <p class="hint" style="margin:2px 0 0">Each erase, when and by whom. Who was erased isn’t kept. If your studio brings this business’s records back from a backup, it will ask you to press Erase again on each erase made since that backup; after a restore of everything, it tells you who to erase again.</p>
     <div id="pdLog" aria-live="polite"></div>
@@ -1036,7 +1037,7 @@ function saidRefused(slot, r, again, field) {
   const why = own && typeof own.message === 'string' ? own.message : (st >= 400 && st < 500 && st !== 408 && st !== 429 ? nice(b, '') : '');
   if (why) saidFailed(slot, null, 'Couldn’t save. ' + why); else saidFailed(slot, again);
 }
-// ── Builder item 794: someone asks about their data. Look them up by their email (a record or none),
+// ── Builder item 794: someone asks about their data. Look them up by their email or phone (a record or none),
 //    then Download what we keep or Erase this person (person-data.js, the record page's own dialog,
 //    loaded on the first press), and the list of erases: when, by whom and what went, never who. ──
 let PKIT = null;
@@ -1046,20 +1047,31 @@ function personKit() {
   PKIT = new Promise((res) => { const sc = document.createElement('script'); sc.src = '/person-data.js'; sc.onload = () => res(!!window.ddsPersonData); sc.onerror = () => { PKIT = null; res(false); }; document.head.appendChild(sc); });
   return PKIT;
 }
-let PD_EMAIL = '';
-async function lookPerson(e) {
+// Builder item 867: who was looked up, as the server takes it: { email }, { phone }, or one picked from the people a number
+// belongs to ({ contact }, or { email } for an address with no record).
+let PD_WHO = {};
+async function lookPerson(e, picked) {
   if (e) e.preventDefault();
   const box = $('pdEmail'), said = $('pdSaid'), found = $('pdFound'), b = $('pdLook');
-  const email = String(box.value || '').trim().toLowerCase();
+  const typed = String(box.value || '').trim(), digits = typed.replace(/\D/g, '').length;
+  const who = picked || (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) ? { email: typed.toLowerCase() } : !typed.includes('@') && digits >= 7 ? { phone: typed } : null);
   found.hidden = true; found.innerHTML = '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { said.textContent = 'Type the email address they use, like name@example.com.'; markBad(box, true); box.focus(); return; }
+  if (!who) { said.textContent = 'Type the email address or phone number they use, like name@example.com or (818) 555-0142.'; markBad(box, true); box.focus(); return; }
+  let email = who.email || (window.ddsPhoneWords ? window.ddsPhoneWords(typed) : typed);   // what they were looked up by, in words
   markBad(box, false); said.textContent = 'Looking…'; b.disabled = true;
-  const r = await api('/people/find', 'POST', { email });   // review of 794a (L7): in the body, out of the logs
+  const r = await api('/people/find', 'POST', who);   // review of 794a (L7): in the body, out of the logs
   b.disabled = false;
   if (!r.ok || !r.body || !r.body.data) { said.textContent = nice(r.body, 'We couldn’t look just now. Try again in a moment.'); return; }
   const d = r.body.data;
-  if (d.nothing) { said.textContent = 'Nothing is kept about ' + email + ' here.'; return; }
-  PD_EMAIL = email; said.textContent = '';
+  if (d.several) {
+    said.textContent = 'More than one person here has ' + email + '. Pick who is asking.';
+    found.innerHTML = `<ul class="pdmany">${d.several.map((x, i) => `<li><button class="btn sm" type="button" data-i="${i}">${esc(x.label)}${x.added ? ', added ' + esc(ddsDate.short(x.added)) : ''}</button></li>`).join('')}</ul>`;
+    found.hidden = false;
+    found.querySelectorAll('button').forEach((x) => x.addEventListener('click', () => { const p = d.several[Number(x.dataset.i)]; lookPerson(null, p.contact ? { contact: p.contact } : { email: p.email }); }));
+    return;
+  }
+  if (d.nothing) { said.textContent = 'Nothing is kept about ' + email + ' here' + ((d.stays || []).length ? ' by itself. ' + d.stays.join('. ') + '.' : '.') + (who.phone && digits < 10 ? ' Try the whole number, with its area code.' : ''); return; }   // builder item 1026: a booking on somebody else's record
+  PD_WHO = who; said.textContent = ''; email = who.email || d.email || email;
   // builder 828: the lines come from the erase's own list. What only the erase does stays out; another record of the same person
   // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
   const keptLines = (d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off)/.test(g))
@@ -1072,16 +1084,16 @@ async function lookPerson(e) {
   found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here' + (sure ? ', only what they sent or were sent' : '')}</p>
     ${sure ? `<p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>` : ''}${mayLine ? `<p class="hint" style="margin:8px 0 0">${mayLine}</p>` : ''}${shops.length ? `<fieldset class="pdshops"><legend class="hint">On your Prospects list, and maybe theirs. Tick the ones that are, and the download has them</legend>${shops.map((x) => `<label><input type="checkbox" value="p:${esc(x.id)}"><span>${esc(x.name)}: ${esc(x.why)}</span></label>`).join('')}</fieldset>` : ''}${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="pdacts">${sure || shops.length ? '<button class="btn sm" type="button" id="pdCopy">Download what we keep</button>' : ''}${sure || shops.length || d.time_words !== false ? '<button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button>' : ''}</div>`;
-  found.hidden = false;
+  found.hidden = false; if (picked) found.focus();   // the name that was pressed is gone
   found.querySelectorAll('.pdshops input').forEach((x) => x.addEventListener('change', () => { said.textContent = ''; }));
   if ($('pdCopy')) $('pdCopy').addEventListener('click', async () => {
     const also = [...found.querySelectorAll('.pdshops input:checked')].map((x) => x.value);
     if (!sure && !also.length) { said.textContent = 'Tick the business that is theirs first.'; return; }
     said.textContent = '';
-    if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL, ...(also.length ? { also } : {}) }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
+    if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { ...PD_WHO, ...(also.length ? { also } : {}) }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
   if ($('pdErase')) $('pdErase').addEventListener('click', async () => {
     if (!(await personKit())) { toast('That couldn’t open just now. Nothing was erased.', true); return; }
-    ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
+    ddsPersonData.erase({ find: { path: '/people/find', body: { ...PD_WHO } }, post: '/people/erase', body: { ...PD_WHO }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });
   });
 }

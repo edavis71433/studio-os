@@ -74,7 +74,7 @@ export interface SiteReach { tel: string; mail: string; dial: string }
 export function siteReach(c: ReachContent | null | undefined): SiteReach {
   const tel = String(c?.locations?.[0]?.phone || c?.identity?.phone || '').trim().slice(0, 40);
   const mail = String(c?.identity?.email || '').trim().slice(0, 254);
-  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber)
+  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber); '' leaves `tel` as words
   return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '', dial: dialNumber(tel) };
 }
 
@@ -102,7 +102,7 @@ var SAY={gone:'Your message didn’t send. What you wrote is still here, so you 
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 function txt(p,s){p.appendChild(document.createTextNode(s));}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
-txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
+txt(p,' You can also ');if(tel){txt(p,'call ');var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
@@ -237,6 +237,10 @@ export function withBookingData(html: string, data: unknown): string {
 // no check (the server reads the same JSON), and a send that got no answer at all is tried once more
 // by itself, SEND_RETRY_MS later. A retry can't book twice: the same person on the same time in the
 // last ten minutes hears it went through (routes/booking.ts sameBookingAgain).
+// Builder item 867: with online booking off, Book a visit still said "Pick a time that suits you." and "Choose a time"
+// above the words that booking is off. The ready-made words (lib/page_layouts.ts, and the section's usual heading) follow
+// the switch, and the line that introduces the picker goes with it; a heading or a line the owner wrote stays.
+export const BOOKING_READY_WORDS = { heads: ['Choose a time', 'Book an appointment'], under: 'Pick a time that suits you.' };
 export const BOOKING_JS = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
 var EP=W.getAttribute('data-book');var stage=W.querySelector('.bk-stage');
@@ -254,14 +258,16 @@ function getj(u){return call(u,{headers:{accept:'application/json'}}).then(funct
 function ticket(){if(TK&&Date.now()-TKAT<${TICKET_FRESH_MS})return Promise.resolve(TK);return getj(EP+'/ticket').then(function(j){TK=((j&&j.data)||{}).ticket||'';TKAT=Date.now();return TK;});}
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+${TICKET_SETTLE_MS}-Date.now()));});}
 function reach(p,lead){var B=document.body,tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return p;
-p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
+p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)p.appendChild(document.createTextNode(' or '));if(mail){p.appendChild(document.createTextNode('email '));var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}
 p.appendChild(document.createTextNode('.'));return p;}
 function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';var h12=(h%12===0)?12:(h%12);return h12+':'+m+' '+ap;}
 function fdate(d){var p=d.split('-');return MO[(+p[1])-1]+' '+(+p[2]);}
 function fday(d){var p=d.split('-');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]+', '+fdate(d);}
 function back(fn){var b=el('button','bk-back','← Back');b.type='button';b.addEventListener('click',fn);return b;}
-function off(){var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
+function quiet(){var sec=W.closest('.block-booking'),h=sec&&sec.querySelector('h2'),ip=W.querySelector('.bk-intro');if(ip)ip.remove();if(h&&${JSON.stringify(BOOKING_READY_WORDS.heads)}.indexOf(h.textContent)>-1)h.textContent='How to book';
+[].forEach.call(document.querySelectorAll('.title-sub'),function(u){if(u.textContent===${JSON.stringify(BOOKING_READY_WORDS.under)})u.remove();});}
+function off(){quiet();var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
 function use(d){if(!d.enabled||!d.types||!d.types.length){off();return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
 var IN=W.querySelector('script.bk-data'),D0=null;try{D0=IN&&JSON.parse(IN.textContent);}catch(e){D0=null;}
 if(D0&&D0.enabled){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}

@@ -5,11 +5,17 @@
 // drawing every page again. One reserved row ('__usable_check__'), no migration. Pure.
 export const USABLE_TICKS = ['photo_words', 'zoom', 'captions'] as const;
 export type UsableTick = typeof USABLE_TICKS[number];
-export interface UsableLast { at: string; fix: number; passed: number; worst: string }
+/** `read` of `pages`: how many pages the check read, of how many the draft had (builder item 864). A check kept from
+ *  before then has neither: it read Home and the pages the owner added, no more. */
+export interface UsableLast { at: string; fix: number; passed: number; worst: string; read?: number; pages?: number }
 export interface UsableCheck { ticks: Record<UsableTick, boolean>; last: UsableLast | null }
 
 const WORST_MAX = 200;
 const count = (v: unknown) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, 9999) : 0; };
+const kept = (l: Record<string, unknown>, at: string): UsableLast => {
+  const fix = count(l.fix), pages = count(l.pages);
+  return { at, fix, passed: count(l.passed), worst: fix ? line(l.worst) : '', ...(pages ? { read: Math.min(count(l.read), pages), pages } : {}) };
+};
 const line = (v: unknown) => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, WORST_MAX);
 
 /** What's stored, made safe to hand back. */
@@ -20,7 +26,7 @@ export function normalizeUsable(raw: unknown): UsableCheck {
   const at = l && typeof l.at === 'string' && !Number.isNaN(Date.parse(l.at)) ? l.at : null;
   return {
     ticks: { photo_words: t.photo_words === true, zoom: t.zoom === true, captions: t.captions === true },
-    last: l && at ? { at, fix: count(l.fix), passed: count(l.passed), worst: count(l.fix) ? line(l.worst) : '' } : null,
+    last: l && at ? kept(l, at) : null,
   };
 }
 
@@ -40,8 +46,7 @@ export function applyUsable(current: unknown, asked: unknown, now: string): Usab
   let last = cur.last;
   if (a.last !== undefined) {
     if (!a.last || typeof a.last !== 'object') return { error: 'Say what the check found.' };
-    const l = a.last as Record<string, unknown>;
-    last = { at: now, fix: count(l.fix), passed: count(l.passed), worst: count(l.fix) ? line(l.worst) : '' };
+    last = kept(a.last as Record<string, unknown>, now);
   }
   return { ticks, last };
 }

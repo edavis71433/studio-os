@@ -4,6 +4,8 @@
 // Installed as globalThis.fetch so the real handlers run unmodified with no
 // network. Used by free_tools_test.mjs (CI) and the local browser check.
 
+import { HALF_REFUSED, halfEmojiIn } from '../fake_pgrst.mjs';
+
 export const SB = 'https://fake-project.supabase.co';
 
 export function makeFake(opts = {}) {
@@ -38,6 +40,7 @@ export function makeFake(opts = {}) {
     const method = (init?.method || 'GET').toUpperCase();
     const path = url.pathname.replace(/^\/rest\/v1\//, '');
     const body = init?.body ? JSON.parse(init.body) : null;
+    if (halfEmojiIn(body)) return reply(HALF_REFUSED, 400);   // as the real database does
 
     if (path === 'rpc/rate_hit') {
       const key = `${body.p_bucket}@${body.p_window}`;

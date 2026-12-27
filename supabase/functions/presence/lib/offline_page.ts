@@ -27,7 +27,7 @@ export function renderOfflinePage(input: OfflinePageInput = {}): string {
   const phone = String(input.phone || '').trim(), dial = dialNumber(phone);   // review Dec 13, 02 #5
   const contact = [
     email ? `<a href="mailto:${esc(email)}" style="color:${accent};text-decoration:none;font-weight:600">${esc(email)}</a>` : '',
-    dial ? `<a href="tel:${esc(dial)}" style="color:${accent};text-decoration:none;font-weight:600">${esc(phone)}</a>` : '',
+    dial ? `<a href="tel:${esc(dial)}" style="color:${accent};text-decoration:none;font-weight:600">${esc(phone)}</a>` : /\d/.test(phone) ? esc(phone) : '',
   ].filter(Boolean).join(' · ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(name)} — temporarily offline</title></head>
 <body style="margin:0;background:#faf9f7;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1b1525">

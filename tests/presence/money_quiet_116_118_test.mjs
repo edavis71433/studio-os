@@ -13,6 +13,7 @@
 //      receipt note and a private note; Undo of a deposit puts the deal back.
 // Stripe, the mail service and the database are all fakes in this file. Every name
 // and number is made up.
+import { HALF_REFUSED, halfEmojiIn } from './fake_pgrst.mjs';
 const SECRET = 'test-commerce-secret';
 const HOOK_SECRET = 'whsec_test_fake';
 Deno.env.set('SUPABASE_URL', 'https://example.supabase.co');
@@ -111,6 +112,7 @@ globalThis.fetch = async (input, init) => {
   if (method === 'GET') return jres(200, hit());
   if (method === 'POST') {
     const body = JSON.parse(init.body);
+    if (halfEmojiIn(body)) return jres(400, HALF_REFUSED);   // as the real database does
     if (table === 'presence_plan_notices' && bucket.some((r) => r.client_id === body.client_id && r.kind === body.kind && r.period === body.period)) return jres(200, []);
     if (table === 'stripe_webhook_events' && bucket.some((r) => r.event_id === body.event_id)) return jres(200, []);
     const row = { id: crypto.randomUUID(), deleted_at: null, created_at: new Date().toISOString(), ...body }; bucket.push(row); return jres(201, [row]);
@@ -220,6 +222,17 @@ const intent = (over = {}) => ({ id: 'pi_1', object: 'payment_intent', amount: 2
   ok('the same payment again (its other event) is silent', world.notices.length === 0);
   await stripeEvent('payment_intent.succeeded', intent({ id: 'pi_second' }));
   ok('a different payment on the paid invoice: "Paid twice, refund one"', world.notices.length === 1 && /^Paid twice, refund one/.test(world.notices[0].headline) && world.notices[0].period === `paidtwice:${INV}:pi_second`);
+}
+{
+  // the line is cut at 200 letters, and this invoice's name has an emoji right there. The database refuses half an emoji, so
+  // the studio never heard that somebody had paid twice
+  seed([invoice({ status: 'paid', paid_method: 'check', paid_at: '2026-11-08T12:00:00Z', title: `${'New website '.repeat(15).slice(0, 175)}\u{1F389} and more` })]);
+  await stripeEvent('payment_intent.succeeded', intent({ id: 'pi_card' }));
+  const nt = notice(/^paidtwice:/);
+  ok('paid twice, on an invoice whose name is cut in the middle of an emoji: the studio is still told', !!nt && nt.headline.length === 199 && nt.headline.isWellFormed(), JSON.stringify(nt?.headline));
+  seed([invoice({ status: 'void', title: 'New website \u{1F389}'.slice(0, 13) })]);   // the webhook's other door to the database
+  await stripeEvent('payment_intent.succeeded', intent({ id: 'pi_card' }));
+  ok('…and of money on a withdrawn invoice', /^Payment received on a withdrawn invoice — New website  \(\$2,000\.00\)$/.test(notice(/^voidpaid:/)?.headline || ''), JSON.stringify(world.notices));
 }
 {
   // a part payment was recorded, and the client paid the old, higher amount from an open page

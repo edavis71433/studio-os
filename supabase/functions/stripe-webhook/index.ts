@@ -62,6 +62,7 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { fetchT } from '../_shared/fetch_t.ts';   // builder item 726: a call out gives up after its time limit
+import { withoutHalves } from '../_shared/half_emoji.ts';
 import { paidHeadline } from '../_shared/paid_words.ts';   // sales item 283: the bell's paid line, named as the app names it
 const SB_URL = Deno.env.get('SB_URL') || Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -243,14 +244,14 @@ async function verifyStripeSignature(rawBody: string, header: string | null, sec
 }
 
 async function db(path: string, method: string, payload: unknown): Promise<boolean> {
-  const r = await fetch(`${SB_URL}/rest/v1/${path}`, {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}`, withoutHalves({
     method,
     headers: {
       apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`,
       'Content-Type': 'application/json', Prefer: 'return=minimal',
     },
     body: JSON.stringify(payload),
-  });
+  }));
   return r.ok;
 }
 
@@ -259,11 +260,11 @@ async function db(path: string, method: string, payload: unknown): Promise<boole
 // error (4xx/5xx) — e.g. a column that doesn't exist yet (migration not applied).
 async function dbInsertReturning(path: string, payload: unknown, prefer: string): Promise<{ code: number; rows: any[] }> {
   try {
-    const r = await fetch(`${SB_URL}/rest/v1/${path}`, {
+    const r = await fetch(`${SB_URL}/rest/v1/${path}`, withoutHalves({
       method: 'POST',
       headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json', Prefer: prefer },
       body: JSON.stringify(payload),
-    });
+    }));
     if (!r.ok) return { code: r.status, rows: [] };
     return { code: r.status, rows: await r.json().catch(() => []) };
   } catch { return { code: 0, rows: [] }; }

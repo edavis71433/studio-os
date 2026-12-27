@@ -55,7 +55,7 @@ export function renderComingSoonPage(input: ComingSoonPageInput = {}): string {
   const tel = dialNumber(phone);   // review Dec 13, 02 #5: the one rule for every Call link
   const year = input.year || new Date().getUTCFullYear();
   const reach = [
-    tel ? `<a class="cs-btn cs-fill" href="tel:${esc(tel)}">${ICON_PHONE}<span>Call ${esc(phone)}</span></a>` : '',
+    tel ? `<a class="cs-btn cs-fill" href="tel:${esc(tel)}">${ICON_PHONE}<span>Call ${esc(phone)}</span></a>` : /\d/.test(phone) ? `<span class="cs-tel">Call ${esc(phone)}</span>` : '',
     email ? `<a class="cs-btn cs-out" href="mailto:${esc(email)}">${ICON_MAIL}<span class="cs-wide">${esc(email)}</span><span class="cs-narrow">Email us</span></a>` : '',
   ].filter(Boolean).join('');
   const list = input.list && input.formEndpoint
@@ -74,6 +74,7 @@ h1{margin:0;color:${accent};font:600 clamp(40px,9vw,64px)/1.05 Palatino,Georgia,
 .cs-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .cs-fill{background:${accent};color:#fff}
 .cs-out{border:1.5px solid ${accent};color:${accent};background:transparent}
+.cs-tel{align-self:center;padding:0 6px;color:${accent};font-size:15px;font-weight:600}
 .cs-narrow{display:none}
 .cs-list{width:100%;max-width:420px;margin-top:10px}
 .cs-list-h{margin:0 0 8px;font-weight:600}
@@ -92,7 +93,7 @@ footer{padding:20px 24px 28px;text-align:center;color:${accent};font-size:13px}
   .nl-row{flex-direction:column}
 }
 </style></head>
-<body${tel ? ` data-reach-tel="${esc(tel)}"` : ''}${email ? ` data-reach-mail="${esc(email)}"` : ''}>
+<body${/\d/.test(phone) ? ` data-reach-tel="${esc(phone)}"` : ''}${tel ? ` data-reach-dial="${esc(tel)}"` : ''}${email ? ` data-reach-mail="${esc(email)}"` : ''}>
 <!-- presence-coming-soon -->
 <main>
 <span class="cs-name">${esc(name)}</span>

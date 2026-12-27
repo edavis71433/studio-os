@@ -80,7 +80,7 @@ const erase = (more = {}) => ask('POST', '/people/erase', { email: PAT, confirm:
 {
   fresh();
   const look = await ask('POST', '/people/find', { email: PAT });
-  ok('the look-up counts what waits in Recently deleted, their older record and the summary', look.status === 200 && look.body.data.goes.includes('2 messages they sent, with their files') && look.body.data.goes.some((x) => /^1 older record/.test(x)) && look.body.data.goes.some((x) => /^1 AI summary/.test(x)), `${look.status} ${look.text.slice(0, 400)}`);
+  ok('the look-up counts what waits in Recently deleted, their older record and the summary', look.status === 200 && look.body.data.goes.includes('2 messages they sent, with their files, 1 of them in Recently deleted') && look.body.data.goes.some((x) => /^1 older record/.test(x)) && look.body.data.goes.some((x) => /^1 AI summary/.test(x)), `${look.status} ${look.text.slice(0, 400)}`);
   const copy = await ask('POST', '/people/data', { email: PAT });
   ok('the download has the message in Recently deleted, the agreement and what was written in their conversation', copy.zip && ['An older one', 'Catering agreement', 'Thanks for the quick answer'].every((w) => copy.text.includes(w)), `${copy.status} ${copy.text.slice(0, 200)}`);
   const r = await erase();
@@ -92,7 +92,7 @@ const erase = (more = {}) => ask('POST', '/people/erase', { email: PAT, confirm:
 const PLACES = [
   ['Recently deleted', /\/presence_deleted_rows\?/, 'Recently deleted'],
   ['the list of deleted customers', /\/presence_deleted_customers\?/, 'your list of deleted customers'],
-  ['the older records merged into theirs', /\/presence_contacts\?.*merged_into=eq\./, 'their older records'],
+  ['the older records merged into theirs', /\/presence_contacts\?.*merged_into=in\.\(/, 'their older records'],
   ['the AI summaries', /\/presence_sales_ai\?/, 'the AI summaries'],
   ['the agreements', /\/presence_contracts\?/, 'their agreements'],
   ['the testimonials', /\/presence_testimonials\?/, 'your testimonials and Google reviews'],

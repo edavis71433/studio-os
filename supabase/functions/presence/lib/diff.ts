@@ -3,9 +3,11 @@
 // and history summaries all speak through it. Sentences are computed at read
 // time by diffing the draft snapshot against the live snapshot — NEVER from
 // provenance (which stores field names only, by contract G1 §14).
+import { placeMapShown } from './place_map_core.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
+import { hoursWords } from './phone_bar.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 import { companionKind } from './page_access.ts';
 
@@ -27,13 +29,7 @@ export interface ChangeSet { count: number; changes: Change[]; first_publish: bo
 
 const DAY: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 
-function fmtT(t: string): string {
-  const [h, m] = t.split(':').map(Number);
-  const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
-  return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
-}
-const dayText = (d: HoursDay | undefined): string =>
-  !d || d.closed || !d.intervals?.length ? 'Closed' : d.intervals.map((i) => `${fmtT(i.open)}–${fmtT(i.close)}`).join(', ');
+const dayText = (d: HoursDay | undefined): string => (!d || d.closed ? 'Closed' : hoursWords(d.intervals));   // builder item 867: said as the site says it
 const q = (s: string, max = 48): string => `“${s.length > max ? s.slice(0, max - 1) + '…' : s}”`;
 // builder item 643: the owner's own words, quoted at the end of a sentence; words that already
 // end with a full stop keep it inside the quote, and no second one is added after it
@@ -266,6 +262,8 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     swap(a.icon, b.icon, 'Your own browser-tab icon goes on your site.', 'Your browser-tab icon is changed.', 'Your site goes back to its usual browser-tab icon.');
     swap(a.cover, b.cover, 'The photo at the top of your home page is changed.', 'The photo at the top of your home page is changed.', 'The photo you picked for the top of your home page comes off.');
     swap(a.og_image, b.og_image, 'The picture shown when your site is shared is changed.', 'The picture shown when your site is shared is changed.', 'The picture you picked for when your site is shared comes off.');
+    const map = placeMapShown(b);   // builder item 749: the server draws it, so nobody saved it
+    swap(placeMapShown(a).image, map.image, `Your ${map.contact ? 'Contact page' : 'site'} gets a map of your address.`, 'The map of your address is drawn again.', 'The map of your address comes off your site.');
     for (const [k, who] of [['google', 'Google'], ['bing', 'Bing']] as const) say((a.verification?.[k] || '') !== (b.verification?.[k] || ''), b.verification?.[k] ? `Your verification code for ${who} goes on your site.` : `Your verification code for ${who} comes off your site.`);
   }
 
