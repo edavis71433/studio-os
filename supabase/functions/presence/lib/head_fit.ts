@@ -28,7 +28,10 @@ const DEVICE: Array<[RegExp, string[]]> = [[/^georgia/, ['georgia']], [/^iowan/,
   [/^(system-ui|-apple-system|segoe|roboto|helvetica|arial|sans-serif)/, ['system', 'arial']], [/^(courier|ui-monospace|monospace)/, ['ibm-plex-mono']]];   // every fixed-width face gives each letter .6 em
 
 /** A site's own CSS that sets how its headline's letters look: their size, font, room or capitals. How wide a word is then, nobody here can know. */
-const OWN = /(?:^|[{},\s>+~(])(?:h1|\.hero[\w-]*|body|html|:root|\*)(?![\w-])[^{}]*\{[^{}]*(?:font(?!-smoothing)|letter-spacing|text-transform)/i;
+const OWN_PLACE = /(?:^|[;,\s>+~(])(?:h1|\.hero[\w-]*|body|html|:root|\*)(?![\w-])/i, OWN_LETTERS = /font(?!-smoothing)|letter-spacing|text-transform/i;
+/** Rule by rule and without its notes: one that says "Buttons" before .btn{font-weight:600} is not about the headline, and the longest CSS is read at once. */
+const ownHead = (css: string): boolean => css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ').split('}').some((rule) =>
+  rule.split('{').some((says, i, part) => i > 0 && OWN_LETTERS.test(says) && OWN_PLACE.test(part[i - 1])));
 /** The face a site's headline is drawn in, from its design, its style settings and how its home page opens. Pure. */
 export function headFace(slug = '', tokens: Record<string, unknown> = {}, opening = '', ownCss = ''): HeadFace {
   const [track, usual] = DESIGN[slug] || [0, 'Georgia,system-ui'], weight = headingFace(slug, tokens);
@@ -37,7 +40,7 @@ export function headFace(slug = '', tokens: Record<string, unknown> = {}, openin
   const names = lib ? [lib.id] : known[0] ? [...new Set(known.flatMap((k) => k || []))] : [], sure = names.length > 0;
   const rows = (sure ? names : ['georgia', 'system', 'arial']).map((n) => `${n}-${lib && !lib.weights.includes(weight) ? lib.weights[0] : n === 'system' && weight === 700 && HEAVY.has(slug) ? 800 : weight}`).filter((r) => WIDTHS[r]);
   const caps = tokens.heading_case === 'upper', scale = Number(tokens.font_scale) || 1, spaced = /letter-spacing/.test(ownCss);
-  return { rows, track: spaced ? null : caps ? .01 : opening === 'type' ? -.02 : track, caps, scale, sure: sure && !spaced && !/font-family/.test(ownCss), own: OWN.test(ownCss) };
+  return { rows, track: spaced ? null : caps ? .01 : opening === 'type' ? -.02 : track, caps, scale, sure: sure && !spaced && !/font-family/.test(ownCss), own: ownHead(ownCss) };
 }
 
 /** How wide one letter is, in ems. An accent takes no room of its own; a letter none of the faces has comes from another font. */
