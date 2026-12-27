@@ -166,15 +166,18 @@ const slots = async (date) => (await out(await R.handleBookingSlots(new Request(
 
 // ═══ D. Bookings goes by it ═══
 {
+  // the first time left today, open 9 to 5, on that clock: none in the evening, when these run once more (scripts/evening-suites.txt)
+  const left = (tz) => { const at = new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }); return at < '17:00' ? `2027-01-04T${at}` : undefined; };
   seed({ zone: LA, book: NY });
   const s = await settings();
+  if (!Deno.env.get('PINNED_AT')) eq('D0: at 10 am in Burbank the two clocks tell apart', [left(LA), left(NY)], ['2027-01-04T10:00', '2027-01-04T13:00']);
   eq('D1: two clocks today: Bookings says which it is on and asks, and nothing has moved', [s.data.timezone, s.data.clock.words, s.data.clock.say, s.data.clock.offers.map((o) => o.zone), bk().timezone, loc().timezone], [NY, 'Eastern time', 'Bookings are on Eastern time, and the rest of your website is on Pacific time. Which one is your business on?', [NY, LA], NY, LA]);
-  eq('D2: …a visitor’s times stay on the one they were on: it is 1 pm there, so that is the first left today', (await slots('2027-01-04')).slots[0], '2027-01-04T13:00');
+  eq('D2: …a visitor’s times stay on the one they were on: at 1 pm there, that is the first left today', (await slots('2027-01-04')).slots[0], left(NY));
   const mine = await place({ timezone: NY });
   eq('D3: …and the answer settles both, with nothing said of bookings that never moved', [loc().timezone, bk().timezone, (await settings()).data.clock.say, mine.clock.said], [NY, NY, '', 'Your business is on Eastern time now, and so are new bookings.']);
 
   seed();
-  eq('D4: the address says another clock: both pages offer it', [(await settings()).data.clock.say, (await slots('2027-01-04')).slots[0]], ['New York is on Eastern time, and your website is set to Pacific time.', '2027-01-04T10:00']);
+  eq('D4: the address says another clock: both pages offer it', [(await settings()).data.clock.say, (await slots('2027-01-04')).slots[0]], ['New York is on Eastern time, and your website is set to Pacific time.', left(LA)]);
   const no = await saveSettings({ keep_zone: true });
   eq('D5: told no, it stays quiet, on the same clock', [no.status, (await settings()).data.clock.say, bk().timezone, loc().timezone], [200, '', LA, LA]);
   await place({ city: 'Austin', region: 'TX' });
