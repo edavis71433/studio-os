@@ -732,6 +732,8 @@ async function withoutTimeWords(p: ErasePlan, site: SiteRow, principal: Principa
 /** Nothing is surely theirs, but a business on the Prospects list (builder item 871) or a note on time logged may be. */
 const onlyMaybe = (p: ErasePlan) => nothingKept(p) && !!(p.maybe?.prospects?.length || p.maybe?.time?.length || p.time_hidden);
 const keyWords = (key: PersonKey) => (key.phone ? 'Nothing is kept about that number here.' : key.email ? 'Nothing is kept about that address here.' : 'That person isn’t here any more.');
+/** The same when something was looked through: what they left on somebody else's record stays, and is named as the look-up names it. */
+const nothingWords = (key: PersonKey, p: ErasePlan) => (p.stay_lines?.length && (key.phone || key.email) ? `${keyWords(key).slice(0, -1)} by itself. ${p.stay_lines.map((x) => x.replace(/\.$/, '')).join('. ')}.` : keyWords(key));
 /** GET: what goes and what stays (review of 794a, M2: whoever may download may look). POST: the erase, once their
  *  email (or the word erase) is typed, by the owner, a co-owner or the studio. */
 async function eraseFor(req: Request, method: string, site: SiteRow, principal: Principal, key: PersonKey, cors: Record<string, string>, body: Record<string, unknown> = {}): Promise<Response> {
@@ -749,7 +751,7 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
       time_maybe: plan.time_hidden ?? plan.maybe?.time?.length ?? 0, time_words: plan.time_hidden === undefined, kept: words.kept, stays: plan.stay_lines || [],
       confirm_with: plan.email ? 'email' : 'word', maybe: plan.maybe || { testimonials: [], google: [], time: [], prospects: [], packs: [] } } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
-  if (nothing) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
+  if (nothing) return json({ error: 'not_found', message: nothingWords(key, plan) }, 404, cors);
   const typed = String(body.confirm ?? '').trim().toLowerCase();
   // review of 794a (L2): any address they are known by here confirms it, the one they were found by included
   const fits = plan.email ? typed === plan.email.toLowerCase() || plan.emails.includes(typed) : typed === 'erase';
@@ -849,7 +851,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   if (!who || !g) return json({ error: 'read_failed', message: 'We couldn’t gather what is kept about them just now. Try again in a moment.' }, 502, cors);
   const seen = await withoutTimeWords(planOf(g), site, principal);
   if (onlyMaybe(seen)) return json({ error: 'not_found', message: seen.maybe?.prospects?.length ? 'Nothing here is surely theirs yet. Tick the business on your Prospects list that is theirs, then download.' : 'Nothing here is surely theirs. A note on time logged may be about them: Erase this person says how many.' }, 404, cors);
-  if (nothingKept(seen)) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
+  if (nothingKept(seen)) return json({ error: 'not_found', message: nothingWords(key, seen) }, 404, cors);
   const timeHidden = seen.time_hidden === undefined ? 0 : g.timeNotes.length + seen.time_hidden;
   // what only the copy needs: each conversation's messages, each newsletter's subject, the signing records, the do-not-email mark, the business's name
   const threadIds = g.threads.map((t) => String(t.id)).filter((x) => UUID_RE.test(x));

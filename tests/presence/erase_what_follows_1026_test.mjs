@@ -206,6 +206,10 @@ const twice = (over = {}) => world({
   eq('D7: an address with no record: nothing of its own is here, and the visit on Bob’s record is named', [d.nothing, d.goes, d.stays], [true, [], ['1 booking left with an address of theirs is on the record of Bob Bell, bob@example.com, and stays there']]);
   const r = await erase({ email: 'home@example.com', confirm: 'home@example.com' });
   eq('D8: an erase of that address takes nothing', [r.status, left()], [404, { people: [BOB], messages: [], visits: [B(1)] }]);
+  // the look-up named the visit, and the erase and the download of the same address said "Nothing is kept about that address here."
+  const c = await answer(await quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', { email: 'home@example.com' }), 'POST', SITEROW, OWNER, {}).catch(stopped)));
+  const said = 'Nothing is kept about that address here by itself. 1 booking left with an address of theirs is on the record of Bob Bell, bob@example.com, and stays there.';
+  eq('D8b: …and says what stays and where, as the look-up does; so does the download', [r.body.message, c.status, c.body.message], [said, 404, said]);
   const v = w(); v.presence_contacts = [];
   db.reset(v);
   eq('D9: with that record gone, the visit is the address’s own again', (await look({ email: 'home@example.com' })).goes?.includes('1 booking'), true);
