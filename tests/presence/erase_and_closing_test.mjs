@@ -104,7 +104,8 @@ const enquiry = (id, email, phone = '', over = {}) => ({ id, site_id: SITE, form
   ok('…and none is both', both.length === 0, both.join(', '));
   const gone = [...named].filter((t) => !withSite.has(t));
   ok('…and every name on the lists is a real table with a site id', gone.length === 0, gone.join(', '));
-  ok('the review\'s seven are cleared: Google reviews, Recently deleted (both), AI drafts, costs, the team, portal questions', ['presence_google_reviews', 'presence_deleted_rows', 'presence_deleted_customers', 'presence_sales_ai', 'presence_customer_costs', 'presence_site_members'].every((t) => ERASE_TABLES.includes(t)) && ERASE_OTHER_KEYS.some(([t]) => t === 'presence_portal_asks'));
+  ok('the review\'s seven are cleared: Google reviews, Recently deleted, AI drafts, costs, the team, portal questions', ['presence_google_reviews', 'presence_deleted_rows', 'presence_sales_ai', 'presence_customer_costs', 'presence_site_members'].every((t) => ERASE_TABLES.includes(t)) && ERASE_OTHER_KEYS.some(([t]) => t === 'presence_portal_asks'));
+  ok('of a customer a studio deleted, only that it did stays (builder item 750), until the studio closes too', 'presence_deleted_customers' in KEPT_TABLES && ERASE_OTHER_KEYS.some(([t, k]) => t === 'presence_deleted_customers' && k === 'studio_site_id'));
 }
 
 // ═══ 3b. builder item 863: the tables kept by client, with no site id ═══

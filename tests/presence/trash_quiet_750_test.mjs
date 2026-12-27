@@ -214,21 +214,34 @@ for (const job of JOBS) {
   const { handleCustomerDelete, handleCustomerRestore } = await import(`${P}/routes/customers.ts`);
   const { runCustomerTrashSweep } = await import(`${P}/ops/customer_trash.ts`);
   const { runSiteTrashPurge } = await import(`${P}/ops/site_trash.ts`);
+  const { runDeletionSweep } = await import(`${P}/commerce/deletion.ts`);
   const WORK = JOBS.filter((j) => ['invoice reminders', 'a late fee and its email', 'a payment plan’s next part', 'an agreement not signed yet', 'an estimate about to run out'].includes(j.name));
   const STORIES = [
     { name: 'deleted with their website' },
     { name: 'deleted with their website, and nobody had ever invited them', bare: true },
     { name: 'deleted when their website was in the Trash already', already: true, site: 'keep' },
+    // nobody had invited them, so the account closes 30 days after the Trash emptied, and what Recently deleted knew goes with it
+    { name: 'deleted, nobody had ever invited them, and their account has closed', bare: true, closed: true },
+    { name: 'deleted, and they closed their own account later', closed: true },
+    // their website is on another studio's list, or they are its customer: that says nothing about the one that deleted them
+    { name: 'deleted, and a customer of another studio now', other: ['link', 'list'] },
+    { name: 'deleted, and their website is on another studio’s Sites', other: ['list'] },
     // these four are no different from before
     { name: 'deleted, their website kept on Sites', site: 'keep', hears: true },
     { name: 'deleted, and never had a website here', none: true, hears: true },
     { name: 'deleted, and restored within the 30 days', restored: true, hears: true },
     { name: 'deleted, and added again after the Trash was emptied', again: true, hears: true },
   ];
-  /** One customer in use, and one the studio deleted 92 days ago: what is due for each today, after the clearing up. */
+  // the closing also asks the file store and the sign-in service, which have nothing of theirs
+  const rest = globalThis.fetch, nothing = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const closing = async (job) => {
+    globalThis.fetch = async (u, init) => (/\/storage\/v1\/object\//.test(String(u)) ? nothing([]) : /\/auth\/v1\/admin\/users/.test(String(u)) ? nothing({ users: [] }) : rest(u, init));
+    try { return await quiet(job); } finally { globalThis.fetch = rest; }
+  };
+  /** One customer in use, and one the studio deleted 92 days ago (123 when their account has closed since): what is due for each today, after the clearing up. */
   const story = async (k, job) => {
-    world('2026-09-04T18:00:00Z');
-    for (const t of ['presence_deleted_customers', 'presence_account_deletions', 'presence_estimates', 'presence_contracts', 'presence_invoices', 'presence_deal_events']) T()[t] ||= [];
+    world(k.closed ? '2026-08-04T18:00:00Z' : '2026-09-04T18:00:00Z');
+    for (const t of ['presence_deleted_customers', 'presence_account_deletions', 'presence_estimates', 'presence_contracts', 'presence_invoices', 'presence_deal_events', 'survey_responses', 'presence_stripe_accounts', 'presence_media', 'contacts']) T()[t] ||= [];
     const used = client({ name: 'In Use Bakery' }), gone = client({ name: 'Deleted Bakery', domain: 'deleted.example', trashed: !!k.already, ...(k.bare ? { email: null } : {}) });
     gone.email ||= 'dana@deleted.example';
     if (k.already) T().presence_agency_clients.find((x) => x.site_id === gone.ws).trashed_at = '2026-09-03T18:00:00+00:00';
@@ -236,12 +249,26 @@ for (const job of JOBS) {
     for (const c of [used, gone]) { job.due(c); T().presence_contacts.find((p) => p.email === c.email).client_id = c.cid; }
     const press = await front(() => handleCustomerDelete(req('POST', `/sales/customers/${gone.cid}/delete`, k.none ? {} : { site: k.site || 'trash' }), site, owner, gone.cid, {}));
     if (k.restored) { clock('2026-09-20T18:00:00Z'); await front(() => handleCustomerRestore(site, owner, gone.cid, {})); }
-    clock('2026-10-10T18:00:00Z'); await quiet(() => runCustomerTrashSweep());
-    clock(NOW); await quiet(() => runSiteTrashPurge()); await settled();
+    clock(k.closed ? '2026-09-10T18:00:00Z' : '2026-10-10T18:00:00Z'); await quiet(() => runCustomerTrashSweep());
+    clock(k.closed ? '2026-11-03T18:00:00Z' : NOW); await quiet(() => runSiteTrashPurge()); await settled();
+    let closed = true;
+    if (k.closed) {
+      if (!k.bare) T().presence_account_deletions.push({ id: uid(), client_id: gone.cid, site_id: gone.ws, status: 'pending', reason: 'their own wish', requested_at: '2026-11-03T18:00:00Z', effective_at: '2026-12-03T18:00:00Z', completed_at: null, error: null });
+      clock(NOW); await closing(() => runDeletionSweep()); await settled();
+      const left = JSON.stringify(T().presence_deleted_customers);
+      closed = T().presence_account_deletions.length === 1 && T().presence_account_deletions[0].status === 'completed' && !left.includes(gone.name) && !left.includes(gone.email);
+    }
+    if (k.other) {   // Oak Studio, with a website list and customers of its own
+      const home = '44444444-4444-4444-8444-444444444444', oak = 'aaaaaaaa-0000-4000-8000-000000000009', theirs = '55555555-5555-4555-8555-555555555555';
+      T().presence_sites.push({ id: home, client_id: theirs, edition: 'presence', status: 'live', custom_domain: null }); T().clients.push({ id: theirs, name: 'Oak Studio', email: 'oak@oak.example', status: 'active' });
+      T().presence_agencies.push({ id: oak, name: 'Oak Studio', status: 'active', client_limit: 25, seat_limit: 5, plan: 'agency', branding: {}, home_site_id: home });
+      if (k.other.includes('link')) T().presence_service_links.push({ id: uid(), agency_site_id: home, customer_client_id: gone.cid, customer_site_id: gone.ws, project_id: uid(), status: 'active', created_at: NOW });
+      T().presence_agency_clients.push({ agency_id: oak, site_id: gone.ws, status: 'active', portal_only: false, tags: [], owner_email: '', assigned: [], notes: '' });
+    }
     if (k.again) T().presence_service_links.push({ id: uid(), agency_site_id: STUDIO, customer_client_id: gone.cid, customer_site_id: null, project_id: uid(), status: 'active', created_at: NOW });
     out.mails.length = 0;   // the owner's word that the studio let go of their website
     const kept = k.site === 'keep' && !k.already || k.restored, listed = T().presence_agency_clients.some((x) => x.site_id === gone.ws);
-    return { used, gone, whole: press.body?.data?.deleted === true && listed === !!kept, press };
+    return { used, gone, whole: press.body?.data?.deleted === true && listed === !!(kept || k.other) && closed, press };
   };
   const hears = (c) => out.mails.some((m) => m.to.includes(c.email));
   for (const k of STORIES) for (const job of WORK) {
@@ -249,6 +276,25 @@ for (const job of JOBS) {
     await quiet(job.run); await settled(() => hears(used) && (!k.hears || hears(gone)));
     ok(`${k.name}: ${job.name}: ${k.hears ? 'they hear as before' : 'nothing goes to them and nothing is marked'}, and one in use hears`,
       whole && hears(used) && hears(gone) === !!k.hears && (!!k.hears || !job.marked?.(gone)), JSON.stringify({ whole, press, mails: out.mails.map((m) => [m.to, m.subject]) }));
+  }
+  // …and the other studio's own work with them goes on: the first one's Delete says nothing about it
+  {
+    const { used, gone } = await story(STORIES.find((k) => k.other?.length === 2), { due: (c) => deal(c) }), home = '44444444-4444-4444-8444-444444444444';
+    settings(home, { invoice_reminders: true, invoice_remind_after_days: 2 });
+    for (const site_id of [home, STUDIO]) {
+      if (site_id === STUDIO) settings(STUDIO, { invoice_reminders: true, invoice_remind_after_days: 2 });
+      const person = add('presence_contacts', { id: uid(), site_id, name: 'Dana', email: `dana-of-${site_id.slice(0, 4)}@deleted.example`, phone: '', deleted_at: null, client_id: gone.cid });
+      const theirs = add('presence_deals', { id: uid(), site_id, title: 'Menu', stage: 'won', contact_id: person.id, converted_client_id: gone.cid, deleted_at: null, created_at: ago(30), updated_at: ago(20) });
+      invoice(gone, theirs, { site_id, due_date: day(0) });
+      // and one that isn't made into anyone yet: only its person says whose it is
+      const next = add('presence_deals', { id: uid(), site_id, title: 'Photos', stage: 'qualified', contact_id: person.id, converted_client_id: null, deleted_at: null, created_at: ago(30), updated_at: ago(20) });
+      invoice(gone, next, { site_id, due_date: day(0) });
+    }
+    const { theTrash } = await import(`${P}/lib/trash_quiet.ts`), quietDeals = (await theTrash()).deals, by = (site_id) => T().presence_deals.filter((d) => d.site_id === site_id && [d.converted_client_id, T().presence_contacts.find((p) => p.id === d.contact_id)?.client_id].includes(gone.cid)).map((d) => quietDeals.has(d.id));
+    await quiet(() => L.runInvoiceReminders()); await settled(() => out.mails.some((m) => m.to.startsWith('dana-of-4444')));
+    const to = (who) => out.mails.filter((m) => m.to.startsWith(who)).length;
+    ok('deleted by one studio, a customer of another now: the other’s own invoices are reminded of, and none of the first’s', to('dana-of-4444') === 2 && to('dana-of-1111') === 0 && !!used, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+    ok('…each deal and each person counted with its own studio', by(home).length === 2 && by(home).every((q) => !q) && by(STUDIO).length === 3 && by(STUDIO).every(Boolean), JSON.stringify([by(home), by(STUDIO)]));
   }
   // who was deleted can't be read: as when the Trash can't
   const { used, gone } = await story(STORIES[0], WORK[0]);
@@ -272,8 +318,8 @@ for (const job of JOBS) {
   const { handleSalesDeal } = await import(`${P}/routes/sales.ts`);
   const { handleCustomerEnding } = await import(`${P}/routes/customer_ending.ts`);
   const { handleInvoiceNotPaid } = await import(`${P}/routes/invoice_changes.ts`);
-  const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so nothing goes to them unless you press Remind now/,
-    LAST = /No more reminders are planned, so nothing goes to them unless you press Remind now\./, PAID = /They say they paid, so no reminder goes until you press Confirm or Not received\./, NOBODY = /There’s no email address on the deal, so no reminder can go\./,
+  const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so none goes to them unless you press Remind now/,
+    LAST = /No more reminders are planned, so none goes to them unless you press Remind now\./, PAID = /They say they paid, so no reminder goes until you press Confirm or Not received\./, NOBODY = /There’s no email address on the deal, so no reminder can go\./,
     DELETED = /You deleted this customer, so nothing goes to them unless you press Remind now\./;
   /** the reminders that went already: the leg, and how many days ago */
   const went = (...legs) => legs.map(([leg, days]) => ({ leg, days }));
@@ -295,7 +341,18 @@ for (const job of JOBS) {
     { name: '…with a second one a week later switched on, not gone yet', due: -10, repeat: true, went: went(['due', 10], ['after', 8]), says: GOES, goes: true },
     { name: '…and that one gone as well', due: -30, repeat: true, went: went(['after', 28], ['again', 21]), says: LAST },
     { name: 'overdue for a month from before reminders were switched on, so none has gone', due: -30, says: GOES, goes: true },
+    // a late fee has a switch of its own and is emailed whatever the reminders do, so the words may speak of reminders only
+    { name: 'the last reminder gone, and a late fee still to come', due: -30, went: went(['after', 28]), fee: true, says: LAST },
+    { name: 'reminders switched off, and a late fee still to come', due: -30, off: true, fee: true, says: OFF },
+    { name: 'a customer in the Trash, late fees on', trashed: true, due: -30, fee: true, says: TRASH, no_fee: true },
     { name: 'the one reminder of long ago has gone', due: -30, went: went(['', 28]), says: LAST },
+    // the customer asked for more time, and Change put a later date on it after the last one had gone: the two that go by the date come again
+    { name: 'the last one gone, then a later due date: “coming up” is still to come', open: true, due: 5, sent: 40, went: went(['after', 20]), says: GOES, goes: true },
+    { name: '…and so is “due today”', open: true, due: 0, sent: 40, went: went(['before', 25], ['after', 20]), says: GOES, goes: true },
+    { name: '…both went before the date moved, so nothing more comes', open: true, due: 5, sent: 40, went: went(['before', 29], ['due', 22], ['after', 20]), says: LAST },
+    { name: '…with a second one a week later switched on, and that one gone too', open: true, due: 5, sent: 60, repeat: true, went: went(['due', 40], ['after', 38], ['again', 31]), says: GOES, goes: true },
+    { name: 'no date on it: due a week after it went out, and the last one gone', open: true, due: null, sent: 30, went: went(['due', 23], ['after', 21]), says: LAST },
+    { name: 'the date taken off after the last one had gone, a week after it went out not over yet', open: true, due: null, sent: 8, went: went(['after', 2]), says: GOES, goes: true },
     { name: 'which ones went can’t be read', due: -30, went: went(['after', 28]), unread: 'invremind', says: null },
     { name: 'they say they paid it', claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
     { name: 'they say they paid it once more, after two that never came', claim: { method: 'zelle', on: day(-1), at: ago(1), pauses: false }, says: GOES, goes: true },
@@ -312,7 +369,7 @@ for (const job of JOBS) {
   for (const k of CASES) {
     world(NOW);
     T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';
-    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: 2, invoice_overdue_repeat: !!k.repeat });
+    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: 2, invoice_overdue_repeat: !!k.repeat, ...(k.fee ? { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 } : {}) });
     for (const t of ['presence_customer_endings', 'presence_recurring_invoices', 'presence_change_events', 'presence_money_returns', 'presence_estimates', 'presence_proposals', 'presence_contracts', 'presence_deal_tasks', 'presence_deal_events']) T()[t] ||= [];
     const c = client({ name: 'Harbor Bakery', domain: 'harbor-bakery.example', trashed: !!k.trashed });
     if (k.two) { const other = '00000009-9000-4000-8000-000000000000'; T().presence_sites.push({ ...c.site(), id: other }); T().presence_agency_clients.push({ ...T().presence_agency_clients[0], site_id: other, status: 'active', trashed_at: null }); }
@@ -328,7 +385,7 @@ for (const job of JOBS) {
     if (k.email === '') their.email = '';
     if (k.nobody) d.contact_id = null;
     if (k.deposit) add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, proposal_id: null, title: 'Agreement', body: 'A deposit is due at signing.', status: 'signed', signer_name: 'Ana Bell', signed_at: ago(38), version: 1, terms_snapshot: null, created_at: ago(39), deleted_at: null });
-    const inv = invoice(c, d, { purpose: k.deposit ? 'deposit' : 'service', due_date: day(k.due ?? -2), ...(k.due ? { created_at: ago(40 - k.due), first_sent_at: ago(40 - k.due) } : {}), client_says_paid: k.claim || null, said_paid_refused: 0 });
+    const inv = invoice(c, d, { purpose: k.deposit ? 'deposit' : 'service', due_date: k.due === null ? null : day(k.due ?? -2), ...(k.sent || k.due ? { created_at: ago(k.sent ?? 40 - k.due), first_sent_at: ago(k.sent ?? 40 - k.due) } : {}), client_says_paid: k.claim || null, said_paid_refused: 0 });
     for (const w of k.went || []) add('presence_plan_notices', { id: uid(), client_id: STUDIO_CLIENT, site_id: STUDIO, kind: 'deal_followup', period: `invremind:${inv.id}${w.leg ? ':' + w.leg : ''}`, headline: '', body: '', status: 'dismissed', created_at: ago(w.days) });
     if (k.unread) out.refuse.push({ has: k.unread });
     const card = await front(() => handleSalesDeal(req('GET', `/sales/deals/${d.id}`), site, owner, d.id, {}));
@@ -338,23 +395,24 @@ for (const job of JOBS) {
     add('presence_customer_endings', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, last_day: day(10), portal_until: null, steps: {}, started_at: ago(1), started_by: 'owner@studio.test', done_at: null, stopped_at: null });
     const route = `/sales/customers/${c.cid}/ending`, list = await front(() => handleCustomerEnding(req('GET', route), route, 'GET', site, owner, {}));
     const said = { card: String(card.body?.data?.next_job?.words || ''), list: String(list.body?.data?.steps?.find((s) => s.key === 'invoice')?.words || ''), not_received: String(notPaid.body?.data?.words || '') };
-    await quiet(() => L.runInvoiceReminders()); await settled(() => !k.goes || out.mails.length > 0);
-    ok(`${k.name}: ${k.goes ? 'the reminder goes' : 'no reminder goes'}`, out.mails.some((m) => m.to.includes(c.email)) === !!k.goes, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+    await quiet(() => L.runInvoiceReminders()); await settled(() => !(k.goes || k.fee && !k.no_fee) || out.mails.length > 0);
+    const theirs = out.mails.filter((m) => m.to.includes(c.email)), fees = theirs.filter((m) => /^A late fee was added/.test(m.subject)).length;
+    ok(`${k.name}: ${k.goes ? 'the reminder goes' : 'no reminder goes'}${k.fee ? `, and ${k.no_fee ? 'no' : 'the'} late fee’s email` : ''}`, (theirs.length > fees) === !!k.goes && fees === (k.fee && !k.no_fee ? 1 : 0), JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
     for (const [where, words] of Object.entries(said)) {
       if (where === 'list' && k.open && k.email === '') continue;   // a job not made into anyone yet is theirs by that address, so without one it isn't on their list
       if (where === 'list' && k.deleted) continue;   // nobody deleted has a leaving list
-      const whole = { card: /\$500 (was due|is waiting to be paid)|^It’s for \$500,/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
+      const whole = { card: /\$500 (was due|is waiting to be paid|is due)|^It’s for \$500,/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
       const want = where === 'not_received' && k.back ? k.not_received : k.says;
       ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, DELETED, OFF, LAST, PAID, NOBODY].every((w) => w.test(words) === (w === want)), JSON.stringify(said));
     }
     // nobody to remind, or their word waits for an answer: the card opens the invoice, and never offers to remind them
-    const late = !k.open || (k.due ?? -2) < 0, press = card.body?.data?.next_job?.button;
+    const late = !k.open || (k.due === undefined ? -2 : k.due ?? 0) < 0, press = card.body?.data?.next_job?.button;
     ok(`${k.name}: the card’s button fits its words`, press?.act === (late && ![PAID, NOBODY].includes(k.says) ? 'remind_invoice' : 'see_invoice') && press.id === inv.id, JSON.stringify(press));
   }
   // two invoices on one leaving list: a promise is made only for as many as it holds for
   for (const k of [
     { name: 'one to come, one with its last reminder gone', other: {}, says: /still waiting to be paid, \$1,000\. Reminders go to them on their own for 1 of these\./, goes: 1 },
-    { name: 'one whose last reminder has gone, one they say they paid', other: { client_says_paid: { method: 'zelle', on: day(-1), at: ago(1) } }, says: /still waiting to be paid, \$1,000\. Nothing goes to them about these unless you press Remind now\./, goes: 0 },
+    { name: 'one whose last reminder has gone, one they say they paid', other: { client_says_paid: { method: 'zelle', on: day(-1), at: ago(1) } }, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\./, goes: 0 },
   ]) {
     world(NOW);
     T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';
