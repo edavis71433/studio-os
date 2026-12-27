@@ -165,7 +165,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
 
   // the domain: the registry's facts, the studio's notes, and the records live now
   const sr = rows(siteQ)[0] || {};
-  const own_host = 'own_host' in ex ? ex.own_host : null;
+  const own_host = ('own_host' in ex ? ex.own_host : null) ?? null;
   const domain = own_host !== null ? domainAt(own_host) : sr.custom_domain ? String(sr.custom_domain) : null;
   const n = (notes && typeof notes === 'object' ? notes : {}) as { account?: string; renews?: string; note?: string };
   const records: DomainFacts['records'] = [];
