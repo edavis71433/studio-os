@@ -19,13 +19,14 @@ type Call = { method: string; path: string; body: Record<string, unknown> | null
 interface World { posts: Array<Record<string, unknown>>; calls: Call[]; failSaves?: boolean }
 const DRAFT = id(13), LIVE = id(11), WAITING = id(12);
 
-async function open(page: Page, post: string): Promise<World> {
+async function open(page: Page, post: string, set?: (w: World) => void): Promise<World> {
   const base = { excerpt: '', hero_media_id: null, tags: [], noindex: false, category: '', author: '', updated_at: '2026-11-10T17:00:00Z' };
   const w: World = { calls: [], posts: [
     { ...base, id: LIVE, title: 'Summer patio is open', slug: 'summer-patio', body_md: 'Our patio opens Friday.', status: 'published', published_at: '2026-06-01T17:00:00Z' },
     { ...base, id: WAITING, title: 'Wine dinner', slug: 'wine-dinner', body_md: 'Five courses.', status: 'scheduled', published_at: daysFrom(PINNED_NOW, 6) },
     { ...base, id: DRAFT, title: 'Our whole story', slug: 'our-whole-story', body_md: longPost(30_000), status: 'draft', published_at: null },
   ] };
+  if (set) set(w);
   await page.addInitScript(() => {
     const win = window as unknown as { __said: string[] }; win.__said = [];
     let real: ((...a: unknown[]) => unknown) | undefined;
@@ -155,8 +156,25 @@ test('a post waiting for its day says that a save failed, and its day again once
   w.failSaves = true;
   await paste(page, 'Six courses now.');
   await expect(state).toHaveText('Scheduled · Not saved, try again');
+  await expect(state.locator('.bs-dot')).toHaveClass(/\bwarn\b/);
   w.failSaves = false;
   await paste(page, 'With wine.');
   await expect(state).toHaveText(day);
   expect(words(w, WAITING).at(-1)).toContain('Six courses now.');
+});
+
+test('so does one that is back and goes out with the next publish (builder item 921)', async ({ page }) => {
+  const w = await open(page, LIVE, (x) => { x.posts[0].on_live = false; }), state = page.locator('.bs-state');
+  await expect(state).toHaveText('Goes out with your next publish · Saved');
+  await expect(state.locator('.bs-dot')).not.toHaveClass(/\bwarn\b/);
+  w.failSaves = true;
+  await paste(page, 'We close early on the 24th.');
+  await expect(state).toHaveText('Goes out with your next publish · Not saved, try again');
+  await expect(state.locator('.bs-dot')).toHaveClass(/\bwarn\b/);   // the same sign as on every other post that isn't saved
+  w.failSaves = false;
+  await paste(page, 'And open late on the 26th.');
+  await expect(state).toHaveText('Goes out with your next publish · Saved');
+  // past the most a post holds, it isn't called live either
+  await paste(page, longPost(LIMIT));
+  await expect(state).toHaveText('Goes out with your next publish · Too long to save');
 });

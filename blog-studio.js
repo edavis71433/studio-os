@@ -281,15 +281,13 @@ html.bs-open .dds-toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}   /
     let waits = !!(host.waits && host.waits(p));   // builder item 921: published, but not on the site until the next publish
     const label = () => {
       const dot = (cls) => `<span class="bs-dot${cls ? " " + cls : ""}"></span>`;
-      if (over) { state.innerHTML = dot("warn") + escH(`${p.status === "scheduled" ? "Scheduled" : p.status === "published" ? "Live" : "Draft"} · Too long to save`); return; }
-      const tail = failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
-      // item 1017: a live or scheduled post says it too when a save failed (it said only "Live", or its day)
-      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot(failed ? "warn" : "sched") + escH(`Scheduled · ${failed ? tail : whenWords(p.published_at, tz)}`);
-      // builder item 458: a post published before the site's first publish isn't on anything yet
-      else if (p.status === "published" && !host.siteLive) state.innerHTML = dot("sched") + escH(`Goes out with your first publish · ${tail}`);
-      else if (p.status === "published" && waits) state.innerHTML = dot("sched") + escH(`Goes out with your next publish · ${tail}`);
+      // item 1017: every post says it when its words aren't saved (a live one said only "Live", a scheduled one its day)
+      const wrong = !!over || failed, tail = over ? "Too long to save" : failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
+      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot(wrong ? "warn" : "sched") + escH(`Scheduled · ${wrong ? tail : whenWords(p.published_at, tz)}`);
+      // builder items 458 and 921: published before the site's first publish, or put back after a publish without it, it isn't on anything yet
+      else if (p.status === "published" && (waits || !host.siteLive)) state.innerHTML = dot(wrong ? "warn" : "sched") + escH(`Goes out with your ${host.siteLive ? "next" : "first"} publish · ${tail}`);
       else if (p.status === "published") { const more = tail !== "Saved" ? tail : liveDirty ? "Edits not on your site yet" : ""; state.innerHTML = dot(more ? "warn" : "") + escH(more ? `Live · ${more}` : "Live"); }
-      else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
+      else state.innerHTML = dot(wrong ? "warn" : "") + escH(`Draft · ${tail}`);
     };
     // builder item 921: an address typed by hand that another post has, a removed one's too, is the only thing refused. The box
     // goes back to the address this post has, and the rest is saved: kept in line, it held back everything typed after it
