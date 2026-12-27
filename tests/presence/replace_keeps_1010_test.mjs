@@ -302,6 +302,20 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   }
   ok('1010: a client’s reviewer approves one and reads no email or message by name', says.map((x) => x.status).join() === '200,502' && says.every((x) => !/Holiday|project message/.test(JSON.stringify(x.json)) && JSON.stringify(x.json).includes('something outside the website')), JSON.stringify(says));
 }
+{
+  // it waited for its yes, and the file it would replace went to a client on a project meanwhile
+  const waiting = () => { start({ presence_broadcasts: [email()], presence_deliverables: [{ id: hex(4, 5), site_id: SITE, project_id: hex(4, 1), media_id: OLD, title: 'Logo', deleted_at: null }] }); Object.assign(row(NEW), { asset_status: 'pending', metadata: { replaces: OLD, pending_replace: true } }); };
+  const yes = () => quiet(async () => body(await A.handleAssetStatus(send({ action: 'approve' }), site, owner, NEW, {})));
+  const asItWas = () => !row(OLD).deleted_at && row(NEW).asset_status === 'pending' && row(NEW).metadata.pending_replace === true && T('presence_broadcasts')[0].body.includes(OLD);
+  waiting(); const r = await yes();
+  ok('1010: a replacement isn’t approved over a file delivered in a project since (was: the client’s download stopped)', r.status === 409 && r.json?.error === 'in_project' && /delivered in a project/.test(r.json?.message) && asItWas(), JSON.stringify([r, row(OLD).deleted_at]));
+  waiting(); db.failMethod.set('presence_deliverables', 'GET'); const busy = await yes();
+  ok('1010: …and when that can’t be checked, nothing changes', busy.status === 502 && /nothing was changed/.test(busy.json?.message) && asItWas(), JSON.stringify(busy));
+  waiting(); T('presence_deliverables')[0].deleted_at = day(1); const off = await yes();
+  ok('1010: …one taken off the project since is replaced as ever', off.status === 200 && !!row(OLD).deleted_at && row(NEW).asset_status === 'approved', JSON.stringify(off));
+  waiting(); const no = await quiet(async () => body(await A.handleAssetStatus(send({ action: 'reject' }), site, owner, NEW, {})));
+  ok('1010: …and it can always be set aside', no.status === 200 && row(NEW).asset_status === 'archived' && !row(OLD).deleted_at, JSON.stringify(no));
+}
 
 // ═══ 5. nothing is half done without a word ═══
 {

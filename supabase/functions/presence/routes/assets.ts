@@ -889,6 +889,8 @@ export async function handleAssetStatus(req: Request, site: SiteRow, principal: 
   if (meta.pending_replace && (action === 'approve' || action === 'reject')) {
     const oldId = String(meta.replaces || '');
     if (action === 'approve') {
+      const stays = oldId ? await ifDelivered(site.id, oldId, 'The file this would replace was delivered in a project since, so that one stays and nothing was changed. Upload the new version to the project instead.', cors) : null;
+      if (stays) return stays;
       // now the approved version goes live: repoint references, retire the old one
       // round eight (L11 #3): every use moves first; the old version is retired and this one approved only then
       const moved: Repointed = oldId ? await repointReferences(site, oldId, id, !seesFullWorkspace(role)) : { ok: true, affected: [], keeps: [], publish: false };
@@ -1080,6 +1082,14 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   return json({ data: { ok: true, pending: false, replaced: fileName(oldA), affects: affected, keeps: moved.keeps, requires_publish: moved.publish } }, 200, cors);
 }
 
+/** Builder item 1010: a file delivered in a project is never put away under the client's download, by Undo or by a yes to a
+ *  replacement either (Replace asks the same itself, item 115). The refusal, or null; one that can't be checked is refused too. */
+async function ifDelivered(siteId: string, mediaId: string, words: string, cors: Record<string, string>): Promise<Response | null> {
+  const r = await svc(`presence_deliverables?site_id=eq.${siteId}&media_id=eq.${mediaId}&deleted_at=is.null&select=id&limit=1`);
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was changed. Try again in a moment.' }, 502, cors);
+  return r.json.length ? json({ error: 'in_project', message: words }, 409, cors) : null;
+}
+
 export async function handleAssetRollback(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, websiteSeat = false) {
   const cur = await loadAsset(site.id, id);
   if (!cur) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
@@ -1087,11 +1097,8 @@ export async function handleAssetRollback(site: SiteRow, principal: Principal, i
   if (!/^[0-9a-f-]{36}$/.test(priorId)) return json({ error: 'no_history', message: 'This file has no previous version to restore.' }, 409, cors);
   const prior = await loadAsset(site.id, priorId, true);
   if (!prior) return json({ error: 'no_history', message: 'The previous version is no longer retained.' }, 410, cors);
-  // builder item 1010: as Replace asks (item 115). The newer version was put away under a project that had delivered it, and
-  // the client's download stopped
-  const deliveredQ = await svc(`presence_deliverables?site_id=eq.${site.id}&media_id=eq.${id}&deleted_at=is.null&select=id&limit=1`);
-  if (!deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was changed. Try again in a moment.' }, 502, cors);
-  if (deliveredQ.json.length) return json({ error: 'in_project', message: 'This version was delivered in a project, so it stays. To use the earlier one on your site, upload it again and pick it where you want it.' }, 409, cors);
+  const stays = await ifDelivered(site.id, id, 'This version was delivered in a project, so it stays. To use the earlier one on your site, upload it again and pick it where you want it.', cors);
+  if (stays) return stays;
   const now = new Date().toISOString();
   // bring the prior version back BEFORE repointing (so references resolve)
   const back = await svc(`presence_media?id=eq.${priorId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null, metadata: { ...(prior.metadata || {}), replaced_by: null } }) });
