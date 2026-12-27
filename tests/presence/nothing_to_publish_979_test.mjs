@@ -87,7 +87,7 @@ const open = (waits = {}) => {
   const ctx = {
     S, window: { ddsToast: (words, kind) => { const t = { words, kind, isConnected: true, remove() { t.isConnected = false; up.splice(up.indexOf(t), 1); } }; up.push(t); return t; } }, tabHeard: () => {},
     api: async () => { const answer = structuredClone(page.waits); await page.gate; if (page.refuse) throw new Error('No.'); return { data: answer }; }, $: () => ({ classList: { contains: () => false } }),
-    ...Object.fromEntries(['renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch'].map((n) => [n, () => {}])),
+    ...Object.fromEntries(['renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch', 'readHoursBooking'].map((n) => [n, () => {}])), HB_BOOK: null,
   };
   const run = new Function(...Object.keys(ctx), `let STALE_TOAST = null, LEFT_FAILED = false, DRAFT_SEED = false, WRITES_ANSWERED = 0, DRAFT_WRITES_OUT = 0, READ = Promise.resolve();
     const debounce = (_k, f) => { READ = f(); };

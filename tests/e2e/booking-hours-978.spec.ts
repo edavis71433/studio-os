@@ -16,7 +16,7 @@ async function standIns(page: Page, settings: Record<string, unknown>, location:
     '/health': { data: {} }, '/media': { data: [] }, '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] },
     '/dev/customization': { data: { theme_tokens: {}, font_library: [] } },
     '/site': { data: {
-      site: { id: 's1', client_id: 'c1', status: 'ready', edition: 'presence', custom_domain: null, template_slug: 'harbor', last_published_at: null, netlify_site_id: null },
+      site: { id: 's1', status: 'ready', edition: 'presence', custom_domain: null, template_slug: 'harbor', last_published_at: null, netlify_site_id: null },
       identity: { business_name: 'Example Towing', phone: '(555) 010-0147', email: 'hi@towing.example' },
       location: { address_line1: '1 Example St', city: 'Burbank', region: 'CA', postal_code: '91502', timezone: 'America/Los_Angeles', hours: WEEK, hours_mode: '', second_location: null, ...location },
       location_fields: ['second_location', 'goes_to_customers', 'hours_mode'], voice: {}, offerings: [], faqs: [], testimonials: [], posts: [],

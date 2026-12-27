@@ -4567,7 +4567,8 @@ function renderBookings(wrap, appts, more = 0) {
   const bizNote = el("p", "hint bk-biz-hours", bizMode === "always" ? "Your business is open 24 hours, so bookings can be taken at any hour. "
     : bizLine ? (bizMode === "appointment" ? "Your site shows By appointment. Bookings take the weekly hours saved in Business details: " + bizLine + " " : bizLine + " Bookings follow your business hours. ")
     : "Your business hours aren’t set yet. Add them in Business details, or choose different hours for bookings. ");
-  bizNote.style.margin = "0 0 12px";
+  const hoursNote = el("p", "hint"); hoursNote.id = "bkHoursNote";   // item 978: bkSaid fills it; it goes under the days
+  [bizNote, hoursNote].forEach((p) => { p.style.margin = "0 0 12px"; });
   { const go3 = el("button", "textact", "Change them in Business details"); go3.type = "button"; go3.id = "bkBizHoursGo"; go3.addEventListener("click", goBusinessHours); bizNote.appendChild(go3); }
   c2.appendChild(bizNote);
   const grid = el("div"); grid.className = "bk-days"; grid.style.cssText = "display:grid;gap:8px;margin-bottom:14px";
@@ -4601,7 +4602,7 @@ function renderBookings(wrap, appts, more = 0) {
   });
   c2.appendChild(grid);
   showPick();
-  c2.appendChild(el("p", "hint")).id = "bkHoursNote"; c2.lastChild.style.margin = "0 0 12px";   // item 978: bkSaid fills it, below
+  c2.appendChild(hoursNote);
   const opts = el("div"); opts.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px";
   const interval = el("select"); interval.className = "bk-interval"; BK_INTERVALS.forEach((m) => { const o = el("option", null, m + " min"); o.value = m; if (+m === +(s.slot_interval_min || 30)) o.selected = true; interval.appendChild(o); }); interval.style.cssText = BK_ICSS;
   const buffer = el("input"); buffer.type = "number"; buffer.className = "bk-buffer"; buffer.min = 0; buffer.max = 240; buffer.value = s.buffer_min || 0; buffer.style.cssText = BK_ICSS;
