@@ -199,13 +199,14 @@ test.describe('a video on a published page', () => {
     await visit(page, '/watch/');
     if (page.viewportSize()!.width > 720) await page.setViewportSize({ width: 390, height: 664 });
     const width = page.viewportSize()!.width;
-    for (const name of ['Two minutes in the workshop', 'From drawing to door', 'In a hurry']) {
+    // the player has the shape of the cover it takes the place of: the owner's own is 4 by 3 and shows whole, the fetched one is the video's
+    for (const [name, shape] of [['Two minutes in the workshop', 4 / 3], ['From drawing to door', 16 / 9], ['In a hurry', 9 / 16]] as const) {
       await press(cover(page, name));
       const f = await box(page.locator('iframe'));
       expect(f.x, name).toBeGreaterThanOrEqual(0);
       expect(f.x + f.width, name).toBeLessThanOrEqual(width);
       expect(Math.min(f.width, f.height), `${name}: YouTube’s player needs 200 by 200`).toBeGreaterThanOrEqual(200);
-      expect(f.width / f.height, name).toBeCloseTo(name === 'In a hurry' ? 9 / 16 : 16 / 9, 1);
+      expect(f.width / f.height, name).toBeCloseTo(shape, 1);
       expect(await sideways(page), name).toBeLessThanOrEqual(0);
     }
   });
