@@ -31,13 +31,16 @@ import {
   validateRecurringStart, validateRecurringChange, recurringInvoiceTitle, monthLabel, dayLabel, addDays,
   pauseNoticeCopy, notOutCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
 } from '../lib/recurring_invoices.ts';
-import { dealEvent, loadDeal, emailInvoice } from './sales.ts';
-import { tableMissing } from './estimates.ts';
+import { tableMissing } from '../lib/table_missing.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { SendResult } from '../commerce/account.ts';
 import { whatCame, wroteJustNow } from '../lib/reminder_once.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+// Builder item 505: routes/sales.ts, most of 1 MB with what it loads, is asked for by a press, or by a date that has come, and
+// before either saves anything. This file is the 15-minute job's too, and most rounds have no invoice to send. When it can't
+// load, the press fails with nothing changed, and so does the chore, which is tried again: never "nothing to do".
+const salesCode = () => import('./sales.ts');
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
@@ -116,6 +119,7 @@ async function clearHeadsUp(clientId: string | null, s: any): Promise<void> {
 // run is stopped in the middle, the date stays, and the next run goes on from what it finds.
 type SendOutcome = { result: 'sent' | 'paused' | 'stopped' | 'failed' | 'skipped'; invoice_id?: string; emailed?: boolean; reason?: PauseReason };
 export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId: string | null }): Promise<SendOutcome> {
+  const { dealEvent, emailInvoice } = await salesCode();
   const deal = await dealOf(s.site_id, s.deal_id);
   if (deal === undefined) return { result: 'failed' };
   if (!deal) {
@@ -255,6 +259,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
   const ahead = due.filter((s) => headsUpDue(s, localClock(zone.get(String(s.site_id)), nowMs).ymd));
   const upQ = ahead.length ? await svc(`presence_plan_notices?kind=eq.invoice_upcoming&period=in.(${ahead.map((s) => `"${headsUpPeriod(s.deal_id, s.id, s.next_on)}"`).join(',')})&select=period,headline,status&limit=${ahead.length}`) : null;
   const up = new Map(rows(upQ || {}).map((n) => [String(n.period), n]));
+  if (due.some((s) => sendDue(s, localClock(zone.get(String(s.site_id)), nowMs)))) await salesCode();   // here, where nothing catches it
   let sends = 0;
   for (const s of due) {
     const local = localClock(zone.get(String(s.site_id)), nowMs);
@@ -264,7 +269,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
       // one that's up stays as it is, unless it has tax: the rate in Settings can go, or come back, before the day
       if (!upQ?.ok || (raised && (s.taxed !== true || raised.status !== 'active'))) continue;
       try {
-        const deal = await loadDeal(s.site_id, s.deal_id);
+        const deal = await dealOf(s.site_id, s.deal_id);
         if (!deal) continue;   // a removed deal: its schedule ends on the day instead
         if (['removed', 'unread'].includes((await billedTo(s.site_id, s.deal_id)).kind)) continue;   // off the contact list: it won't go out, it pauses on the day
         const { who } = await contactOf(s.site_id, deal);
@@ -294,6 +299,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
 
 // ═══ START ═══
 export async function handleRecurringStart(req: Request, site: SiteRow, principal: Principal, dealId: string, cors: Record<string, string>): Promise<Response> {
+  const { dealEvent } = await salesCode();
   if (!UUID_RE.test(dealId)) return json({ error: 'bad_request' }, 400, cors);
   if (!stripeConfigured()) return json({ error: 'unavailable', message: 'Connect Stripe before setting up a recurring invoice.' }, 503, cors);
   const deal = await dealOf(site.id, dealId);
@@ -346,6 +352,7 @@ async function taxRefusal(siteId: string, cors: Record<string, string>): Promise
 
 // ═══ CHANGE ═══
 export async function handleRecurringChange(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+  const { dealEvent } = await salesCode();
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const s = await loadSchedule(site.id, id);
   if (!s) return json({ error: 'not_found', message: 'That recurring invoice isn’t here.' }, 404, cors);
@@ -365,6 +372,7 @@ export async function handleRecurringChange(req: Request, site: SiteRow, princip
 
 // ═══ PAUSE · RESUME · SKIP THIS ONE · STOP ═══
 export async function handleRecurringAction(_req: Request, site: SiteRow, principal: Principal, id: string, action: string, cors: Record<string, string>): Promise<Response> {
+  const { dealEvent } = await salesCode();
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const s = await loadSchedule(site.id, id);
   if (!s) return json({ error: 'not_found', message: 'That recurring invoice isn’t here.' }, 404, cors);

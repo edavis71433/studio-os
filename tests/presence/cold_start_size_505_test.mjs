@@ -168,7 +168,7 @@ ok('every chore of the job is read here (guard against an empty list)', steps.le
 ok('each chore loads when its turn comes', steps.every((s) => s.file || light.includes(s.name)), steps.filter((s) => !s.file && !light.includes(s.name)).map((s) => s.name).join(', '));
 const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
 call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_140_000);
-call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
+call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 3_100_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
 // Dec 22, builder item 984: once the seven engines and that scan loaded late, 36 of their files, 471 kB, were in no figure
@@ -184,6 +184,13 @@ ok('…nor, with nothing to do, the media library for the store\'s name and what
 // The same day: with the small-faults set joined, the job with every chore due came 6 kB over its figure. It loaded the drawing
 // of a document as a PDF, 30 kB, with the sales routes; those ask for it at the moment a PDF is made.
 ok('…nor, with every chore due, the drawing of a document as a PDF (lib/doc_pdf.ts)', exists(presence('lib/doc_pdf.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/doc_pdf.ts').href));
+// Dec 27: the job with every chore due had 50 kB left on main, and the five sets above take 42 of them. The monthly invoice's file
+// loaded all of the sales code, 1.05 MB with routes/estimates.ts, on every round. A date that has come asks for it now, or a press
+// (recurring_sales_late_505_test.mjs takes it away): 2.99 MB with today's main, and the figure goes from 4.05 to 3.10. What
+// such a round loads over the job has a figure of its own, so it can't grow unseen (item 984): 1.01 MB today.
+const wholeJob = due(['tick', 'hour', 'day']);
+ok('…nor, with every chore due and no invoice to send, the sales code (routes/sales.ts)', ['routes/sales.ts', 'routes/estimates.ts', 'lib/documents.ts'].every((m) => exists(presence(m).href) && !wholeJob.has(presence(m).href)));
+call('the sales code, on a round with a monthly invoice to send', new Map([...staticClosure(presence('routes/sales.ts'))].filter(([h]) => !wholeJob.has(h))), 1_080_000);
 
 // ── Builder item 761: a list one file keeps and another fills as it loads ────────────────
 // industry/compose.ts puts the kinds of business on industry/registry.ts's list as it loads. While every file loaded at
