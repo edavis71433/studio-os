@@ -234,12 +234,14 @@ export const OPEN_NOW_JS =
 function hoursData(c: SnapshotContent): string {
   const loc = loc0(c)!;
   const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+  // midnight to 11:59 PM is the whole day here too: at 11:59 the line said "Closed now", over "Open 24 hours"
+  const spans = (iv: Array<{ open: string; close: string }> | null | undefined) => (iv || []).map((i) => (isAllDay(i) ? [0, 1440] : [toMin(i.open), toMin(i.close)]));
   const days: Record<string, { closed: boolean; iv: number[][] }> = {};
   // builder item 472: open 24 hours is open all of every day (a closed special date still closes one)
   if (loc.hours_mode === 'always') for (const k of ORDER) days[k] = { closed: false, iv: [[0, 1440]] };
-  else for (const d of loc.hours) days[d.day] = { closed: !!d.closed, iv: (d.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
+  else for (const d of loc.hours) days[d.day] = { closed: !!d.closed, iv: spans(d.intervals) };
   const ex: Record<string, { closed: boolean; iv: number[][] }> = {};
-  for (const e of loc.holiday_exceptions || []) ex[e.date] = { closed: !!e.closed, iv: (e.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
+  for (const e of loc.holiday_exceptions || []) ex[e.date] = { closed: !!e.closed, iv: spans(e.intervals) };
   return JSON.stringify({ tz: loc.timezone, days, ex });
 }
 
