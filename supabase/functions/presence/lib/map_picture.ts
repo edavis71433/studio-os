@@ -237,8 +237,8 @@ function whereIn(address: string): { towns: string[]; state: string; zip: string
   return { towns: parts.slice(1).map(town), state, zip };
 }
 
-/** Whose a numbered road is, when the words before its number say. */
-const ownerOf = (front: string[]) => ['STATE', 'CO'].find((x) => front.includes(x)) || '';
+/** Whose a numbered road is, when the words before its number say: US 44, State Road 44 (St Rd 44) and County Road 44 are three roads. */
+const ownerOf = (front: string[]) => ['US', 'STATE', 'CO', 'I'].find((x) => front.includes(x)) || (/^ST (?:RD|HWY)$/.test(front.slice(-2).join(' ')) ? 'STATE' : '');
 
 /** Do the words after a house number, as asked, name the street the lookup answered with? Its name must be the same, and
  *  its kind (Street, Avenue) when both have one. An Old or a Business in the answer must be in the address, and a North or

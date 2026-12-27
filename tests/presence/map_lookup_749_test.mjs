@@ -139,6 +139,9 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
     ['100 CR 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD'],
     ['100 CR 44, Hudson, NY 12534', '100 CO RTE 44, HUDSON, NY, 12534', '44|CO RTE'],
     ['100 Road 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD'],
+    ['100 St Rd 44, Leesburg, FL 34748', '100 STATE RD 44, LEESBURG, FL, 34748', '44|STATE RD'],
+    ['100 US 44, Hudson, NY 12534', '100 US HWY 44, HUDSON, NY, 12534', '44|US HWY'],
+    ['100 U.S. Route 44, Hudson, NY 12534', '100 HWY 44, HUDSON, NY, 12534', '44|HWY'],
     ['100 County Line Rd, Leesburg, FL 34748', '100 COUNTY LINE RD, LEESBURG, FL, 34748', 'COUNTY LINE||RD'],
     ['100 State St, Hudson, NY 12534', '100 STATE ST, HUDSON, NY, 12534', 'STATE||ST'],
   ];
@@ -176,6 +179,10 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
     ['100 State Road 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD', 'the county’s road 44 for the state’s'],
     ['100 CR 44, Leesburg, FL 34748', '100 STATE RD 44, LEESBURG, FL, 34748', '44|STATE RD', 'the state’s road 44 for the county’s'],
     ['100 SR 35, Eatontown, NJ 07724', '100 CO RTE 35, EATONTOWN, NJ, 07724', '35|CO RTE', 'a county route for a state route'],
+    ['100 US Highway 44, Hudson, NY 12534', '100 CO RTE 44, HUDSON, NY, 12534', '44|CO RTE', 'the county’s 44 for US 44'],
+    ['100 US 44, Hudson, NY 12534', '100 STATE RTE 44, HUDSON, NY, 12534', '44|STATE RTE', 'the state’s 44 for US 44'],
+    ['100 SR 44, Hudson, NY 12534', '100 US HWY 44, HUDSON, NY, 12534', '44|US HWY', 'US 44 for the state’s'],
+    ['100 St Rd 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD', 'the county’s 44 for the state’s, typed St Rd'],
   ];
   const wrong = [];
   for (const [asked, said, parts, what] of WRONG) if ((await got(asked, real(said, parts))).error !== 'not_found') wrong.push(`${what}: ${asked} ← ${said}`);
