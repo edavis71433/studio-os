@@ -3,6 +3,8 @@
 // sheet, so no visit carries it (builder item 1048); its ?v= there is set by scripts/ask-help/stamp.ts.
 //     ddsImportSheet(host, o, kit)   the sheet, drawn into host; o is what the page brings
 //     ddsImportSheet.parseCsv(text)  a CSV's rows, as lists of text
+// It must go on working with no more than back, pick and esc in kit: a page left open since before a release has its
+// old shell.js, and gets the newest of this file by its plain name.
 (function () {
   'use strict';
   if (window.ddsImportSheet) return;
@@ -94,7 +96,7 @@
     // words and buttons side by side (two letters a line on a phone). An old .xls and a Numbers file can be picked
     // too, so the sheet can say what to do with them: greyed out in the picker, they would leave a person guessing
     host.innerHTML = '<div class="card" style="display:block;cursor:auto;margin:10px 0;padding:14px 16px"><p style="font-weight:600;margin:0 0 4px"></p><p class="muted" style="margin-top:0"></p>'
-      + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.xls,.numbers,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;margin:6px 0 0;font-weight:400"></label>'
+      + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.xls,.numbers,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;max-width:100%;margin:6px 0 0;font-weight:400"></label>'
       + '<p class="muted" style="margin:6px 0 0">From an Excel file, the first sheet with rows is read.</p>'
       + '<div class="muted dds-csvsay" role="status" style="margin:10px 0 0"></div><div class="dds-csvprev"></div><p class="muted" style="margin:10px 0 0"><button type="button" class="linkbtn dds-csvx" style="font:inherit;color:var(--p,#5b3fa0);background:none;border:none;padding:0;cursor:pointer">Close</button></p></div>';
     host.querySelector('p').textContent = o.title; host.querySelectorAll('p')[1].textContent = o.help;
@@ -106,7 +108,8 @@
       run.stop = true; if (host.__ddsImport === run) host.__ddsImport = null;
       host.innerHTML = '';
       // on a phone the button that opened this has gone back into the header's ⋯ sheet: the ⋯ gets the focus
-      var to = kit.pick(opener) || kit.pick('header.dds-ph .dds-ph-dots');
+      // (a list drawn again meanwhile has a new button of that name)
+      var to = kit.pick(opener) || kit.pick(o.back) || kit.pick('header.dds-ph .dds-ph-dots');
       if (to) try { to.focus(); } catch (_) { /* */ }
     });
     file.addEventListener('change', function (e) {

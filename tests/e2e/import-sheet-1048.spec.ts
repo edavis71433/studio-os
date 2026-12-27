@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV, STUDIO_NAV } from './helpers/app';
 import { headerAction } from './helpers/page-header';
 
 // Builder item 1048: the import sheet that Contacts, Customers and Pipeline share was in shell.js, so every visit to
@@ -80,6 +80,19 @@ for (const p of PAGES) {
       await press(page, p.button);
       await works(page, p);
       expect(asked).toHaveLength(1);
+      // the list drawn again under the open sheet makes a new button, and Close finds that one: the focus was left on nothing
+      await drawnAgain(page, p);
+      await zone(page).getByRole('button', { name: 'Close' }).click();
+      await expect(zone(page)).toBeEmpty();
+      await expect((await page.locator(p.button).isVisible()) ? page.locator(p.button) : dots).toBeFocused();
+    });
+
+    test('on the narrowest phone the open sheet stays inside the screen', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await visit(page, p);
+      await press(page, p.button);
+      await expect(box(page)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     });
 
     test('on a slow line the page says it is opening, and neither a list drawn again nor a second press loses it', async ({ page }) => {
@@ -154,8 +167,91 @@ test.describe('item 1048: a line that never answers', () => {
   });
 });
 
+// somebody with a place in two businesses has a second bar under the first, and the sheet's title opened beneath it
+test.describe('item 1048: in a second business', () => {
+  const [B1, B2] = ['aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'];
+  const businesses = [{ site_id: B1, name: 'Maple & Main Realty', role: 'business_owner', role_words: 'Co-owner', current: false, default: true }, { site_id: B2, name: 'Juniper Floral Co.', role: 'business_owner', role_words: 'Co-owner', current: true, default: false }];
+  const mine = { data: { ...STUDIO.data, is_agency: false, landing: '/today.html', nav: STUDIO_NAV, businesses, business: businesses[1] } };
+  const id = (n: number) => '00000000-0000-4000-8000-' + String(100000000000 + n);
+  const many = { ...PAGES[0], at: `/contacts.html?client=${B2}`, api: { '/portal/context': mine, '/sales/contacts': { data: Array.from({ length: 40 }, (_, i) => ({ id: id(i), name: `Made Up ${i}`, email: `p${i}@harbor.example`, created_at: '2026-12-01T00:00:00Z', tags: [] })), total: 40 }, '/sales/contacts/fields': { data: [] } } };
+  const deals = { ...PAGES[2], at: `/pipeline.html?client=${B2}`, api: { '/portal/context': mine, '/sales/deals': { data: Array.from({ length: 40 }, (_, i) => ({ id: id(i), title: `Deal ${i}`, stage: 'lead', expected_value_cents: 100000, created_at: '2026-12-01T00:00:00Z' })) }, '/sales/summary': { data: { total: 40 } } } };
+  for (const p of [many, deals]) for (const on of ['stays', 'scrolls on']) test(`${p.what}: its title is clear of both bars, for somebody who ${on} while it loads`, async ({ page }) => {
+    if (test.info().project.name === 'mobile') await page.setViewportSize({ width: 375, height: 553 });
+    await visit(page, p as typeof PAGES[number]);
+    await expect(page.locator('#dds-ctxbar.biz')).toBeVisible();
+    let come!: () => void;
+    const line = new Promise<void>((r) => { come = r; });
+    await page.route(FILE, async (r) => { await line; await r.continue(); });
+    await press(page, p.button);
+    await expect(zone(page)).toHaveText('Opening the import…');
+    if (on === 'scrolls on') await page.evaluate(() => window.scrollTo(0, 3000));
+    come();
+    await expect(box(page)).toBeVisible();
+    await seen(zone(page).getByText(p.title, { exact: true }));
+  });
+});
+
 test.describe('item 1048: Contacts reads your own fields first', () => {
   const p = PAGES[0];
+  const FIELDS = '**/functions/v1/presence/sales/contacts/fields*', LEFT_OUT = 'Your own fields didn’t load';
+  const answer = (rows: unknown[]) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: rows }) });
+  const gate = () => { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { open, wait }; };
+
+  test('a line that never answers isn’t waited for: the sheet opens without them, and says so', async ({ page }) => {
+    await page.clock.install();
+    await visit(page, p);
+    await page.route(FIELDS, () => undefined);
+    await press(page, p.button);
+    await expect(zone(page)).toHaveText('Opening the import…');
+    await page.clock.fastForward(10_500);
+    await expect(zone(page)).toContainText(LEFT_OUT);
+    await works(page, p);
+  });
+
+  test('when they can’t be read the sheet says so, and the next press has them', async ({ page }) => {
+    await visit(page, p);
+    let away = true;
+    await page.route(FIELDS, (r) => (away ? r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"read_failed"}' }) : r.fulfill(answer([{ id: 'f1', key: 'birthday', label: 'Birthday' }]))));
+    await press(page, p.button);
+    await expect(zone(page)).toContainText(LEFT_OUT);
+    await works(page, p);
+    away = false;
+    await press(page, p.button);
+    await expect(zone(page)).not.toContainText(LEFT_OUT);
+    await works(page, p);
+    await expect(zone(page).locator('.dds-csvmap select').first().locator('option', { hasText: 'Birthday' })).toHaveCount(1);
+  });
+
+  test('of two presses only the last opens it: a file chosen since isn’t wiped by the first one’s answer', async ({ page }) => {
+    await visit(page, p);
+    const first = gate(); let n = 0;
+    await page.route(FIELDS, async (r) => { if (++n === 1) await first.wait; await r.fulfill(answer([])); });
+    await press(page, p.button);
+    await expect(zone(page)).toHaveText('Opening the import…');
+    await press(page, p.button);
+    await works(page, p);
+    const read = page.waitForResponse((r) => r.url().includes('/sales/contacts/fields'));
+    first.open();
+    await read;
+    await page.waitForTimeout(100);   // room for a wrong second drawing
+    await expect(zone(page)).toContainText(p.says);
+  });
+
+  test('a sheet closed while a second press waits stays closed', async ({ page }) => {
+    await visit(page, p);
+    await press(page, p.button);
+    await works(page, p);
+    const later = gate();
+    await page.route(FIELDS, async (r) => { await later.wait; await r.fulfill(answer([])); });
+    await press(page, p.button);
+    await zone(page).getByRole('button', { name: 'Close' }).click();
+    const read = page.waitForResponse((r) => r.url().includes('/sales/contacts/fields'));
+    later.open();
+    await read;
+    await page.waitForTimeout(100);
+    await expect(zone(page)).toBeEmpty();
+  });
+
   test('a press while they are read isn’t lost, though the list is drawn again', async ({ page }) => {
     // the place for the sheet was looked up before that read; a list drawn again meanwhile threw it away while it was
     // empty, and the sheet opened where nobody could see it

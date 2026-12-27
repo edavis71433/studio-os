@@ -445,7 +445,7 @@
     // ── the import sheet Contacts, Customers and Pipeline share: a file of its own (builder item 1048), fetched the first
     // time somebody opens it, so no visit carries it. o is what the page brings; import-sheet.js says what is in it.
     // Its ?v= is its own (scripts/ask-help/stamp.ts) ──
-    var SHEET_AT = '/import-sheet.js?v=c11897c6', sheetLoad = null;
+    var SHEET_AT = '/import-sheet.js?v=07b713ef', sheetLoad = null;
     function loadSheet() {
       if (!sheetLoad) {
         sheetLoad = new Promise(function (ok, no) {
@@ -459,8 +459,11 @@
       }
       return sheetLoad;
     }
-    // onto the screen: on a phone its place is below the filters. The margins are a phone's bars, at the top and at the foot
-    function toSheet(host) { host.style.scrollMargin = '64px 0 88px'; host.scrollIntoView({ block: 'nearest' }); }
+    // onto the screen: on a phone its place is below the filters. The margins are a phone's bars, at the top and at the foot.
+    // Its first line comes last, so a sheet taller than the room between them shows its title and not its foot
+    function toSheet(host) {
+      [host, host.querySelector('p')].forEach(function (n) { n.style.scrollMargin = 'var(--dds-bars) 0 88px'; n.scrollIntoView({ block: 'nearest' }); });
+    }
     // said at once, where the sheet will be: a list drawn again meanwhile keeps only a place that isn't empty
     function importOpening(host) {
       if (!host.innerHTML.trim()) host.innerHTML = '<p class="muted" role="status">Opening the import…</p>';

@@ -130,7 +130,9 @@ html.dds-has-shell .dds-rowgo:focus-visible{outline-offset:0}
 /* pages get top-room for the fixed shell once it mounts */
 html.dds-has-shell body{padding-top:var(--dds-shell-h)}
 /* …and a little more when the client context bar is up (Phase 1 overhaul) */
-:root{--dds-ctxbar-h:38px}
+/* --dds-bars: what is brought onto the screen stops under them, never beneath: the top bar, and the business bar when it is up */
+:root{--dds-ctxbar-h:38px;--dds-bars:calc(var(--dds-shell-h) + 10px)}
+html.dds-has-ctxbar{--dds-bars:calc(var(--dds-shell-h) + var(--dds-ctxbar-h) + 10px)}
 html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var(--dds-ctxbar-h))}
 #dds-ctxbar{position:fixed;top:var(--dds-shell-h);left:0;right:0;height:var(--dds-ctxbar-h);z-index:2147482998;
   display:flex;align-items:center;gap:10px;padding:0 var(--dds-s4);font-family:var(--dds-sans);font-size:13px;
@@ -1427,5 +1429,5 @@ html.site-home.dds-side .dds-nav .sec.active.has-site-menu > .it{background:colo
 
 /* Builder item 996: what is wrong with an amount, under its box (amount.js ddsAmount). In a row of boxes it takes a line of its own;
    the website page keeps its own amber. The margins are a phone's bars, at the top and at the foot */
-.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:64px 0 88px}
+.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:var(--dds-bars) 0 88px}
 input[data-why][data-why][aria-invalid="true"]{border-color:var(--amber,var(--dds-bad));box-shadow:0 0 0 1px var(--amber,var(--dds-bad))}

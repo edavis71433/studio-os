@@ -1025,17 +1025,21 @@ function importTargets(){
 }
 // one row on its own, carrying its import's id (an older server, or a shell.js from before item 122)
 async function sendOne(it,ctx){const body=Object.assign({},it,ctx&&ctx.importId?{import_id:ctx.importId}:{});const r=await api('/sales/contacts','POST',body);if(!r.ok)return'failed';return r.body&&r.body.updated?'updated':(r.body&&r.body.deduped?'existed':'added');}
+let IMPORT_PRESS=0;
 async function openImport(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
+  const mine=++IMPORT_PRESS;
   k.importOpening(z);   // builder item 1048: a list drawn again while your fields are read threw the empty place away, and the sheet with it
-  await loadFieldDefs().catch(()=>{});   // your own fields are columns an import can fill
+  // your own fields are columns an import can fill. A line that never answers isn't waited for: the sheet opens without them, and says so
+  await Promise.race([loadFieldDefs(),new Promise(r=>setTimeout(r,10000))]);
+  if(mine!==IMPORT_PRESS||!z.innerHTML.trim())return;   // pressed again meanwhile, or closed: a file chosen since was wiped, and a closed sheet came back
   // builder item 165: on a phone Import sits in the header's ⋯ sheet, which closes once it is picked,
   // so closing the panel gives focus back to the ⋯ that opened it
   let cutNotes=0;   // people whose note from the file didn't all fit
   const inSheet=(()=>{try{return matchMedia('(max-width:760.98px)').matches&&CSS.supports('selector(:popover-open)');}catch(_){return false;}})();
   k.importPanel(z,{back:inSheet?'header.dds-ph .dds-ph-dots':'#importCsv',
     title:'Import contacts from a spreadsheet',
-    help:'Bring a list from anywhere (Google Contacts, Outlook, Excel, another tool). You pick where each column goes, and whether people already here (matched by email) are updated. An import can be undone for a day.',
+    help:'Bring a list from anywhere (Google Contacts, Outlook, Excel, another tool). You pick where each column goes, and whether people already here (matched by email) are updated. An import can be undone for a day.'+(FIELDS_READ?'':' Your own fields didn’t load, so they aren’t among the columns: press Import again to try once more.'),
     noun:'contact',
     mapHeader,
     targets:importTargets(),
@@ -1123,11 +1127,11 @@ async function newDealOnce(cid){
 }
 // ── CONTACT open + custom fields (a contact opens the unified Client Record;
 //    the field-definitions editor lives here, off the toolbar's Manage fields) ──
-let FIELD_DEFS=[];       // owner-defined custom fields (loaded lazily)
+let FIELD_DEFS=[],FIELDS_READ=false;       // owner-defined custom fields (loaded lazily), and whether they have been read
 // calendar days on the local clock (the shell's ddsDate.ago): 24-hour blocks called last night's edit "today".
 // An edit stamped a little ahead of this device's clock is still "today" here, never "soon".
 function relWhen(iso){const n=ddsDate.days(iso);return n===null?'':n>0?'today':ddsDate.ago(iso);}
-async function loadFieldDefs(force){if(FIELD_DEFS.length&&!force)return FIELD_DEFS;try{const r=await api('/sales/contacts/fields');if(r.ok)FIELD_DEFS=(r.body&&r.body.data)||[];}catch(_){}return FIELD_DEFS;}
+async function loadFieldDefs(force){if(FIELD_DEFS.length&&!force)return FIELD_DEFS;try{const r=await api('/sales/contacts/fields');if(r.ok){FIELD_DEFS=(r.body&&r.body.data)||[];FIELDS_READ=true;}}catch(_){}return FIELD_DEFS;}
 // Opening a contact goes to their unified CLIENT RECORD (Details tab) — the whole
 // relationship in one place — rather than a here-only modal with no shareable URL.
 // JS navigation, so it carries any agency drill-in scope itself (shell.js only
