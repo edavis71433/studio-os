@@ -33,7 +33,7 @@ const MAP = [
   ['/connections', 'GET', 'connected'],
   ['/analytics', 'GET', 'reports'], ['/analytics/dashboard', 'GET', 'reports'],
   // baseline / shell — MUST be null (reachable by every edition)
-  ['/site', 'GET', null], ['/identity', 'GET', null], ['/location', 'GET', null],
+  ['/site', 'GET', null], ['/identity', 'GET', null], ['/location', 'GET', null], ['/brand/studio', 'GET', null], ['/brand/studio', 'PUT', 'website'], ['/brand/profile', 'GET', 'website'], ['/brand/reports', 'GET', 'website'],
   ['/forms/inbox', 'GET', null], ['/schedule', 'GET', null], ['/approve/send', 'POST', null],
   ['/portal/feed', 'GET', null], ['/portal/context', 'GET', null], ['/notes', 'GET', null],
   ['/changes', 'GET', null], ['/export', 'GET', null], ['/settings', 'GET', null],
