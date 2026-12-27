@@ -522,6 +522,28 @@ test.describe('sign.html — sales item 88: a question, and the agreement signed
 // Sales item 118 (Nov 12 2026 review, finding 10): a deposit paid by bank transfer takes
 // days to arrive. Its pay link took its one payment, so coming back to the sign link used
 // to show a Pay button that opened a switched-off Stripe page.
+// The studio is in Burbank and the last day is December 15. That day ends when it is already the 16th in London and in Auckland,
+// so a page that turned the moment into the reader's own day promised them a day the server doesn't give.
+test.describe('sign.html — sales item 422: the last day is the studio’s own, wherever the client is', () => {
+  const END = { sent_at: '2026-11-15T18:00:00.000Z', expires_at: '2026-12-16T07:59:59.000Z', expires_on: '2026-12-15' };
+  const ESTIMATE = { kind: 'estimate', brand: { name: 'Test Studio', accent: '#5b3fa0' }, id: 'e-1', number: 4, title: 'Spring refresh', line_items: PROPOSAL.line_items, subtotal_cents: 500000, currency: 'usd', terms: '', status: 'sent', expired: false, ...END };
+  for (const timezoneId of ['America/Los_Angeles', 'Europe/London', 'Pacific/Auckland']) {
+    test.describe(timezoneId, () => {
+      test.use({ timezoneId });
+      test('a proposal and an estimate say December 15', async ({ page }) => {
+        let view: unknown = flow({ proposal: { ...PROPOSAL, ...END } });
+        await serve(page, { view: () => view });
+        await page.goto(`/sign.html?t=${TOKEN}`);
+        await expect(page.locator('body')).toContainText('Good until Dec 15, 2026');
+        view = { data: ESTIMATE };
+        await page.reload();
+        await expect(page.locator('body')).toContainText('December 15, 2026');
+        await expect(page.locator('body')).not.toContainText(/(Dec|December) 16/);
+      });
+    });
+  }
+});
+
 test.describe('sign.html — a bank payment that is settling', () => {
   test('says "Payment on its way" and offers no Pay button', async ({ page }) => {
     await serve(page, { view: () => flow({ proposal: { ...PROPOSAL, status: 'accepted' }, contract: AGREEMENT_SIGNED, deposit: { amount_cents: 250000, status: 'open', paid_at: null, url: null, processing: true } }) });
