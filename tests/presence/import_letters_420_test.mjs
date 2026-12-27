@@ -147,6 +147,10 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
   const PEOPLE = ['José Núñez', 'María García', 'Ángel Ruiz', 'Zoë Noël', 'O’Brien José', 'JOSÉ NÚÑEZ', 'Peña’s Diner', 'Łukasz Wójcik'];
   for (const [how, f] of Object.entries(TWICE)) eq(`a name broken twice (${how}) never takes the place of a right one, its own or another’s, and gives way to it`, PEOPLE.filter((n) => 'name' in run(n, f(n)).patch || !told(n, f(n)) || 'name' in run('Ana Bell', f(n)).patch || !takes(f(n), n)), []);
   eq('…nor one with a broken word beside a right one', ['JosÃ© Núñez', 'José NÃºÃ±ez', 'JosŽ Núñez'].filter((b) => 'name' in run('José Núñez', b).patch || !told('José Núñez', b)), []);
+  eq('…nor when that word reads well too: nobody can tell, so the name here stays', ['María García < Mar’a García', 'María García < María Garc’a', 'Mar’a García < María García', 'SOFÍA MARÍN < SOFÍA MARÕN'].map((x) => x.split(' < ')).filter(([here, file]) => 'name' in run(here, file).patch || !told(here, file)), []);
+  // UTF-8 read wrongly in a name in capitals, where each sign stands where one can ("Ã‘" is "Ñ"), and an "à" that lost its second half
+  eq('a broken name in capitals takes nobody’s place', 'JOSE MUÃ‘OZ|ÃšRSULA BELL|Ãšrsula Bell|NICOLÃ’ FERRI|JÃ–RG|BENOÃŽT|FORÃŠT|LE BÅ’UF|Å’uvres & Cie|Æ’RIC|PIÃ™ FORTE|CittÃ Bella|LibertÃƒÂ|Maison Ã\xa0 louer'.split('|').filter((b) => 'name' in run('Ana Bell', b).patch || !told('Ana Bell', b)), []);
+  eq('a right one does, with an accent before an apostrophe, a mark or a dash, with the hard space a web page copies, and with an ª', ['JOSÉ’S DINER', 'IRMÃ’S BAKERY', 'BLÅ’S BAR', 'BLÅ–GUL', 'CAFÉ™', 'CAFÉ–BAR', '“MAÇÔ', 'ANA KRÍŽ', 'JOSÉ\xa0RUIZ', 'José\xa0Ruiz', 'CAFÉ\xa0BAR', 'Groß\xa0Haus', 'Mª José', 'mª josé', 'dª ana'].filter((n) => !takes('Ana Bell', n) || told('Ana Bell', n)), []);
   let pairs = 0; const refused = []; for (const x of FORMS) for (const y of FORMS) { if (x.normalize('NFC') === y.normalize('NFC')) continue; pairs++; if (!takes(x, y) || run(x, y).unread.length) refused.push(x + ' < ' + y); }
   eq(`no right name is ever refused for another right one (${pairs} pairs)`, refused, []);
 }
@@ -159,6 +163,7 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
   eq('nothing of theirs gives way to it: not the business, the address, a tag, a note or a field of their own', [patch, unread], [{}, ['company', 'job_title', 'address', 'custom']]);
   eq('a tag with its letters right joins a broken one, and a new tag joins the rest', L.importChanges({ tags: ['ni–os', 'café'] }, { tags: ['niños', 'caf\ufffd', 'maría'] }).patch.tags, ['ni–os', 'café', 'niños', 'maría']);
   eq('a link with a “?” in it is a value like any other', L.importChanges({ found_via: 'site.example/a?b=1', custom: { link: 'https://a.example/?x=1' } }, { found_via: 'site.example/a?c=2', custom: { link: 'https://a.example/p?y=2' } }).patch, { found_via: 'site.example/a?c=2', custom: { link: 'https://a.example/p?y=2' } });
+  eq('a note is no second one when its emoji came back as “??”, as Excel writes one, or as a “�” for each byte', ['Llam? ??', 'Llam\ufffd \ufffd', 'Llam\ufffd\ufffd \ufffd\ufffd\ufffd\ufffd'].filter((f) => 'notes' in L.importChanges({ notes: 'Llamó 😀' }, { notes: f }).patch), []);
   const t0 = performance.now(), many = { tags: Array.from({ length: 12 }, (_, i) => `niños del año ${i}`), notes: 'Habló con María sobre el menú. '.repeat(60) }; for (let i = 0; i < 500; i++) L.importChanges(many, { tags: many.tags.map((t) => t.replace('ñ', 'ã')), notes: many.notes.replace('ó', '?') });
   // a note in Chinese or Thai is one word of hundreds of letters, and a list can bring it back as so many "?"
   for (const [what, text] of [['Chinese', '客户打电话询问新网站的报价并希望在月底之前收到回复'], ['Thai', 'ลูกค้าโทรมาถามเรื่องเว็บไซต์ใหม่และขอใบเสนอราคา']]) { const note = text.repeat(80).slice(0, 2000), words = 'Habló con María sobre el menú. '.repeat(70).slice(0, 2000), took = (n, f) => { let best = 1e9; for (let i = 0; i < 3; i++) { const from = performance.now(); L.importChanges({ notes: n }, { notes: f }); best = Math.min(best, performance.now() - from); } return best; };
@@ -173,8 +178,10 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
     ['moved, to a street with a lost letter', HOME, at(`12 Ca${L_}on Dr`, 'Glendale', 'CA', '91203'), STAY],
     ['moved, to a town with one', HOME, at('88 Foothill Blvd', `La Ca${L_}ada`, 'CA', '91011'), STAY],
     ['moved, to a street none of whose letters is left, as long as the one here', { ...HOME, street: '7 Elm Ave' }, at('7 ??? ???', 'Yerevan', '', '0010'), STAY],
+    ['moved, from a street in Cyrillic to one that is only “?”', { ...HOME, street: '5 Дуб' }, at('5 ???', 'Yerevan', '', '0010'), STAY],
     ['…with “�” for each', { ...HOME, street: '7 Elm Ave' }, at(`7 ${L_.repeat(3)} ${L_.repeat(3)}`, 'Glendale', 'CA', '91203'), STAY],
     ['moved, to a street one lost letter away from the one here', { ...HOME, street: '9 Ana Way' }, at(`9 A${L_}a Way`, 'Glendale', 'CA', '91203'), STAY],
+    ['here a street with a lost letter, there one that may be another, in a town with one', { street: `9 A${L_}a Way`, zip: '91502' }, at('9 Ana Way', `La Ca${L_}ada`), STAY],
     ['moved, the street broken twice', HOME, at('12 CaÃƒÂ±on Dr', 'Glendale', 'CA', '91203'), STAY],
     ['moved, both', HOME, at(`12 Ca${L_}on Dr`, `La Ca${L_}ada`, 'CA', '91011'), STAY],
     ['moved, the letter turned into “?”', HOME, at('12 Ca?on Dr', 'Glendale', 'CA', '91203'), STAY],
