@@ -78,3 +78,16 @@ test('Change opens with the note somebody typed, and with nothing when nobody di
     await expect(page.locator('#editNote')).toBeHidden();
   }
 });
+
+// The server keeps 1,000 letters of a note, so every box takes as many, and no more than that: none is cut without a word.
+const FORMS: Array<[string, (page: Page) => Promise<Locator>]> = [
+  ['a new invoice', async (page) => { await sales(page, RECORD); await page.locator('#act-invoice').click(); return page.locator('#bf-note'); }],
+  ['Change on their record', async (page) => { await sales(page, RECORD); await row(page, NOTED).locator('[data-edit-inv]').click(); return page.locator('#ef-note'); }],
+  ['Change on the deal', async (page) => { await sales(page, `/pipeline.html?deal=${DEAL}&dtab=billing`); await page.locator('#detailInner [data-edit-inv]').first().click(); return page.locator('#invEdit').getByLabel(/^Note/); }],
+  ['Change on Invoices', async (page) => { await sales(page, '/invoices.html'); await page.getByRole('button', { name: 'More for invoice #0014' }).locator('visible=true').click(); await page.getByRole('menuitem', { name: 'Change it' }).click(); return page.locator('#editNote'); }],
+];
+for (const [name, open] of FORMS) test(`a note of 1,000 letters fits, and no more goes in: ${name}`, async ({ page }) => {
+  const box = await open(page), long = 'A long note. '.repeat(90);
+  await box.fill(''); await page.keyboard.insertText(long);
+  await expect(box).toHaveValue(long.slice(0, 1000));
+});
