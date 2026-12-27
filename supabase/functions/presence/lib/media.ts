@@ -16,19 +16,18 @@ import { trashPatch, trashGoesAt } from './media_trash.ts';
 import { missingColumnSignal } from './inbound_email.ts';
 import { STUDIO_KINDS, isStudioFileMime, studioCap, studioSizeWords, STUDIO_TYPE_WORDS, attachmentName } from './client_files.ts';
 import { PHOTO_QUALITY, avifToDrop } from './photo_files.ts';
+import { BUCKET, IMAGE_MIME, isImageMime, STILL_OPENS } from './media_facts.ts';
+export { BUCKET, IMAGE_MIME, isImageMime, STILL_OPENS };
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-export const BUCKET = 'presence-media';
 // DAM-1 (Files): the ONE store now also holds documents. Images ride the transform
 // pipeline; documents (PDF) are stored + versioned + served as signed downloads,
 // never image-transformed or auto-embedded on the site.
-export const IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 export const DOC_MIME = new Set(['application/pdf']);
 export const MIME_ALLOW = new Set([...IMAGE_MIME, ...DOC_MIME]);
 export const MAX_BYTES = 10 * 1024 * 1024;            // images: 10MB
 export const MAX_DOC_BYTES = 25 * 1024 * 1024;        // documents: 25MB
-export const isImageMime = (m: string) => IMAGE_MIME.has(m);
 export const isDocMime = (m: string) => DOC_MIME.has(m);
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
