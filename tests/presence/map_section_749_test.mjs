@@ -42,6 +42,9 @@ const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBl
   ok('a section with its own address elsewhere does not show the business’s map', !own.includes('/img/map-800.webp'));
   ok('with no map drawn yet, a section still gives the address and Directions', /Get directions/.test(draw([{ type: 'map' }], { place: PLACE })));
   ok('with no business address, an empty Map section is still empty (the editor’s placeholder asks for one)', resolveBlockMedia(validateBlocks([{ type: 'map' }]), () => null).length === 0);
+  // a business that goes to its customers keeps its address off the site: the editor's placeholder must not ask for "your address"
+  const asks = renderSiteBlocks([{ type: 'empty', of: 'map' }], { esc, attr, safeHref }).map((x) => x.html).join('').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  ok('…and it asks for an address to show, never “your address”', /Add an address, or a picture of your map/.test(asks) && !/your address/i.test(asks), asks);
   const visitor = draw([{ type: 'map' }], { place: PLACE, placeMap: IMG });
   ok('the page loads nothing from another company: no iframe, no outside picture', !/<iframe|src="https?:\/\//.test(visitor));
 }
@@ -62,6 +65,15 @@ const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBl
   ok('with no map drawn, the Contact page is as it was', !/ct-map/.test(none));
   const out = structuredClone(withMap); out.content.locations[0] = { ...loc, goes_to_customers: true };
   ok('a business that goes to its customers shows no map of its base', !/ct-map/.test(String((await renderSnapshot(out, SITE))['contact/index.html'] || '')));
+  // looked at by hand, Dec 26: "Find us" sat right on the card above it, on a computer and a phone, in all eight looks
+  const LOOKS = ['atelier', 'aurora', 'business-classic', 'editorial', 'harbor', 'meadow', 'restaurant-classic', 'slate'], tight = [];
+  for (const slug of LOOKS) {
+    const s = fullFixture(slug); s.content.settings.place_map = { image: IMG, address: PM.placeMapAddress(s.content.locations[0]) };
+    const page = String((await renderSnapshot(s, { ...SITE, formEndpoint: 'https://example-site.example/send' }))['contact/index.html'] || '');
+    const above = (tag) => /style="[^"]*margin-top:(\d+px)/.exec((page.match(tag) || [''])[0])?.[1] || 'none', map = above(/<div [^>]*\bct-map\b[^>]*>/), form = above(/<form [^>]*\bpresence-form\b[^>]*>/);
+    if (map === 'none' || map !== form) tight.push(`${slug}: ${map} above the map, ${form} above the form`);
+  }
+  ok('the map stands as clear of what is above it as the form under it does, in every look', !tight.length, tight.join('; '));
 }
 
 // ═══ the picture: where the place falls, the tiles read and put together, the pin ═══

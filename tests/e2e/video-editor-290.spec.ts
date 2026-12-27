@@ -38,14 +38,14 @@ function pictured(b: any): any {
 }
 
 /** Edit site over these sections, with a server that keeps what it is sent, so a reload shows what was saved. */
-async function open(page: Page, blocks: Block[], more: { tools?: Block[]; why?: string } = {}) {
+async function open(page: Page, blocks: Block[], more: { tools?: Block[]; why?: string; goes?: boolean } = {}) {
   const kept = { blocks: pictured(blocks) as Block[], sent: [] as string[] };
   const settings = () => {
     const n: Record<string, number> = {};
     const meta = kept.blocks.map((b, i) => { const at = n[b.type] = (n[b.type] || 0) + 1, sid = at > 1 ? `${b.type}-${at}` : b.type; return { sid, key: `block_${sid}`, src_index: i }; });
     return { blocks: kept.blocks, pages: [], outside_tools: more.tools || [], section_meta: { blocks: meta, pages: {} } };
   };
-  await installApp(page, { api: { ...API, '/site': { data: { ...API['/site'].data, location: LOCATION } }, '/settings': { data: settings() }, '/media': { data: MEDIA } } as never });
+  await installApp(page, { api: { ...API, '/site': { data: { ...API['/site'].data, location: { ...LOCATION, goes_to_customers: !!more.goes } } }, '/settings': { data: settings() }, '/media': { data: MEDIA } } as never });
   await page.route('**/functions/v1/presence/settings**', (r) => {
     if (r.request().method() === 'PUT') { kept.sent.push(r.request().postData() || ''); const put = r.request().postDataJSON(); if (put.blocks) kept.blocks = pictured(put.blocks); }
     return json(r, { data: settings() });
@@ -364,5 +364,15 @@ test.describe('why there is no map of the address', () => {
     await edit(page, 0);
     await expect(card(page).locator('.map-why')).toHaveText('');
     await expect(canvas(page).locator('.dds-map-why')).toHaveCount(0);
+  });
+
+  // found by hand, Dec 26: it promised the map of an address that is kept off the site
+  test('a business that goes to its customers is told its own address stays off the site', async ({ page }) => {
+    await open(page, [{ type: 'map', title: 'Where we work', address: '' }], { goes: true });
+    await edit(page, 0);
+    await expect(card(page).getByLabel('Address')).toHaveAttribute('placeholder', 'Empty shows no address');
+    await expect(card(page)).toContainText('You go to your customers, so your own address and its map stay off your site. Add a picture of where you work, or an address to show with a Get directions link.');
+    await expect(card(page)).not.toContainText('the map we draw');
+    await noFaults(page);
   });
 });

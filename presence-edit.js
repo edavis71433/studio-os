@@ -2869,7 +2869,8 @@ function renderBlocksCard() {
       mode.addEventListener("change", () => { show(); commit(); });
       sub.append(mode, t, aiField(t, { field: "banner text" }), bt, u, why); show();
     } else if (def.mapSimple) {
-      const ad = stkField(sub, "Address", stkInput(blk.address, 0, "Empty shows your business’s address")), du = stkField(sub, "Directions link (optional)", stkInput(blk.directions_url, 2000, "Made from the address when it’s empty"));
+      const off = goesOn();   // item 334: it goes to its customers, so its own address and map are kept off the site
+      const ad = stkField(sub, "Address", stkInput(blk.address, 0, off ? "Empty shows no address" : "Empty shows your business’s address")), du = stkField(sub, "Directions link (optional)", stkInput(blk.directions_url, 2000, "Made from the address when it’s empty"));
       capOn("map", { address: ad });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "map", title: ti.value.trim(), address: ad.value.trim(), directions_url: du.value.trim(), image_media_id: BLOCKS_WORK[idx].image_media_id || undefined }); };
       [ad, du].forEach((inp) => inp.addEventListener("change", commit));
@@ -2880,7 +2881,8 @@ function renderBlocksCard() {
       picRow.appendChild(pick); sub.appendChild(picRow);
       // builder item 749: with no picture of its own, the page shows the map we draw of the business's address, or this says why not
       const why = sub.appendChild(el("p", "hint live-row map-why")); why.__paint = () => { why.textContent = mapIsOurs(BLOCKS_WORK[idx]) ? mapWhyLine(dcFrameDoc()) : ""; }; why.__paint();
-      sub.appendChild(el("div", "hint", "With no picture of your own, your page shows the map we draw of your business’s address. Any other address shows without a map. Nothing from another company loads, and there’s a Get directions link."));
+      sub.appendChild(el("div", "hint", off ? "You go to your customers, so your own address and its map stay off your site. Add a picture of where you work, or an address to show with a Get directions link. Nothing from another company loads."
+        : "With no picture of your own, your page shows the map we draw of your business’s address. Any other address shows without a map. Nothing from another company loads, and there’s a Get directions link."));
     } else if (def.proseSimple) {
       const ta = el("textarea"); ta.value = blk.body || ""; ta.setAttribute("data-k", "body_md");   // hook: rich-text toolbar auto-attaches (MutationObserver)
       ta.placeholder = "Write your text here…"; ta.rows = Math.max(4, (blk.body || "").split("\n").length + 1);

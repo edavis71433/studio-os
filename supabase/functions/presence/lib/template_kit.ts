@@ -1240,7 +1240,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     const contactHasMap = (c.settings?.pages || []).some((p) => companionKind(p) === 'contact' && (p.blocks || []).some((b) => b && b.type === 'map'));
     const contactMap = placeMap && place && !contactHasMap
       ? (renderSiteBlocks([{ type: 'map', title: 'Find us', image: null } as SiteBlock], { esc, attr, safeHref, place, placeMap, noDds: true })[0]?.html || '')
-        .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map">').replace(/<\/section>$/, '</div>')
+        .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map" style="margin-top:24px">').replace(/<\/section>$/, '</div>')   // the space above it that the form has
       : '';
     page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words) + aboutMore.html });
     if (noidx.has('about')) markNoindex('about/index.html');

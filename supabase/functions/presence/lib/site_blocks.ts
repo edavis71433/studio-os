@@ -1641,7 +1641,7 @@ function lookClasses(look?: BlockLook): string {
 const EMPTY_WORDS: Record<string, [string, string]> = {
   gallery: ['Photo gallery', 'Add photos to this gallery from its panel.'],
   video: ['Video', 'Paste a link to your video in this section’s panel.'],
-  map: ['Map and directions', 'Add your address, or a picture of your map, in this section’s panel.'],
+  map: ['Map and directions', 'Add an address, or a picture of your map, in this section’s panel.'],
   team: ['Team', 'Add the people on your team in this section’s panel.'],
   reviews_wall: ['Reviews wall', 'Your approved reviews show here. Approve some under Reviews and they appear.'],
   image: ['Image', 'Choose a photo for this section from its panel.'],
