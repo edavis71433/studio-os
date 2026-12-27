@@ -96,6 +96,7 @@ import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, im
 import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import { publicBase } from '../../_shared/public_base.ts';
+import { asKept } from '../../_shared/half_emoji.ts';
 import { nextStep, planShort, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
@@ -3594,10 +3595,10 @@ export async function handleSalesContractCreate(req: Request, site: SiteRow, pri
     if (!t) return json({ error: 'not_found', message: 'That template isn’t here.' }, 404, cors);
     b = { ...b, body: await fillPlaceholders(site.id, deal, String(t.body || ''), covers), title: b.title || t.title || t.name };
   }
-  const body = clean(b.body, 50000);
+  const body = asKept(clean(b.body, 50000));
   if (!body) return json({ error: 'validation', message: 'A contract needs a body.' }, 422, cors);
   const { covers: _covers, ...given } = (b.terms_snapshot && typeof b.terms_snapshot === 'object') ? b.terms_snapshot : {} as any;
-  const terms = covers.length ? { ...given, covers } : given;
+  const terms = asKept(covers.length ? { ...given, covers } : given);   // the fingerprint is of what is stored
   const hash = await contractHash(body, terms);
   let proposalId: string | null = UUID_RE.test(b.proposal_id || '') ? b.proposal_id : null;
   if (proposalId) { const pp = await svc(`presence_proposals?id=eq.${proposalId}&site_id=eq.${site.id}&deal_id=eq.${dealId}&select=id&limit=1`); if (!rows(pp)[0]) proposalId = null; }

@@ -10,3 +10,6 @@ const HALVES = /\\(?:\\|ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}|ud[89a-f][0-9a-f
 /** The same request, its words without any half an emoji. */
 export const withoutHalves = (init: RequestInit): RequestInit => typeof init.body === 'string' && init.body.includes('\\ud')
   ? { ...init, body: init.body.replace(HALVES, (m) => (m.length === 6 ? '' : m)) } : init;
+/** Words, or a row of them, as the database will keep them: for what is worked out before they are saved, like the
+ *  fingerprint of an agreement, which must be of what is stored. */
+export const asKept = <T>(v: T): T => JSON.parse(String(withoutHalves({ body: JSON.stringify(v) }).body));
