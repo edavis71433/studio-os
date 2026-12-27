@@ -51,15 +51,17 @@ test.describe('Admin Health Center — Hosting (builder item 358)', () => {
 });
 
 // ── Builder item 754: the daily outside copy and the nightly full test run, side by side in Notices ──
-test.describe('Admin Health Center — the outside copy and the nightly run (builder item 754)', () => {
-  test('a late copy and a red nightly run each say so, with a way to the runs', async ({ page }) => {
+//    Builder item 1210: and the daily copy of the uploaded files, a card of its own beside them
+test.describe('Admin Health Center — the outside copies and the nightly run (builder items 754 and 1210)', () => {
+  test('two late copies and a red nightly run each say so, with a way to the runs', async ({ page }) => {
     const REPO = 'https://github.com/edavis71433/studio-os/actions/workflows/';
     const areas = [...HC.data.areas.filter((a) => a.key !== 'backups'),
       { key: 'backups', label: 'Backups', state: 'attention', detail: 'The newest outside copy of the database is from Dec 19, 1:20 AM Pacific, 2 days ago. One is due every day. A restore has been tried.', link: { href: `${REPO}database-copy.yml`, words: 'See the copies at GitHub' } },
-      { key: 'nightly', label: 'Nightly test run', state: 'attention', detail: 'The nightly test run of Dec 21, 12:18 PM Pacific failed.', link: { href: `${REPO}e2e.yml?query=event%3Aschedule`, words: 'See the nightly runs at GitHub' } }];
+      { key: 'nightly', label: 'Nightly test run', state: 'attention', detail: 'The nightly test run of Dec 21, 12:18 PM Pacific failed.', link: { href: `${REPO}e2e.yml?query=event%3Aschedule`, words: 'See the nightly runs at GitHub' } },
+      { key: 'files_copy', label: 'Copy of uploaded files', state: 'attention', detail: 'The newest outside copy of the uploaded files is from Dec 18, 1:00 AM Pacific, 3 days ago. One is due every day.', link: { href: `${REPO}storage-copy.yml`, words: 'See the copies at GitHub' } }];
     await installApp(page, { api: { '/admin/health-center': { data: { ...HC.data, areas } } } });
     await page.goto('/admin-health.html#behind');
-    for (const [name, says, link] of [['Backups', '2 days ago', 'See the copies at GitHub'], ['Nightly test run', 'failed.', 'See the nightly runs at GitHub']]) {
+    for (const [name, says, link] of [['Backups', '2 days ago', 'See the copies at GitHub'], ['Nightly test run', 'failed.', 'See the nightly runs at GitHub'], ['Copy of uploaded files', '3 days ago', 'See the copies at GitHub']]) {
       const card = page.locator('.card.area', { has: page.locator('.t', { hasText: new RegExp(`^${name}$`) }) });
       const band = await card.evaluate((el) => { let n: Element | null = el; while (n && !n.matches('h2.band')) n = n.previousElementSibling || n.parentElement; return n ? n.textContent : null; });
       expect(band).toBe('Notices');

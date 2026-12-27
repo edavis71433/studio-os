@@ -28,6 +28,8 @@
 --    alter table public.suppressed_emails drop constraint if exists suppressed_emails_pkey;
 --    alter table public.suppressed_emails add constraint suppressed_emails_pkey primary key (email);
 --    alter table public.suppressed_emails drop column if exists scope;
+--    delete from public.presence_change_ledger where number = 331;   -- takes 0331 out of the change ledger, so the next release stops and asks for it
+--    -- A later change built on this: after its own pack, run 0556's again too. Its number stays in the ledger.
 --
 --  Covers: supabase/migrations/0331_unsubscribe_per_business.sql
 -- ===========================================================================

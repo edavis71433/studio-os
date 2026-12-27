@@ -1,5 +1,6 @@
 -- rollback: drop table if exists public.presence_customer_endings;
 --   "End our work together" then says it needs one database step, and every customer reads as before.
+--   delete from public.presence_change_ledger where number = 395;   -- takes 0395 out of the change ledger, so the next release stops and asks for it
 --
 -- ── End our work together (sales list item 262) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS SALES ITEM 262 (the release refuses to go out until

@@ -37,6 +37,7 @@
 -- and for clients_update add back
 --   or lower(email) = lower((select auth.jwt()) ->> 'email') or email = (select auth.email())
 -- to both its using and with check.
+--   delete from public.presence_change_ledger where number = 294;   -- takes 0294 out of the change ledger, so the next release stops and asks for it
 
 -- 1. the ten draft tables: read-only for a signed-in client
 do $$

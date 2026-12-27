@@ -37,3 +37,5 @@ comment on column public.presence_person_events.sent_id is
 
 select public.presence_ledger_note(521, 'sent_emails');
 -- rollback: drop table if exists public.presence_sent_emails; alter table public.presence_person_events drop column if exists sent_id;
+--   delete from public.presence_change_ledger where number = 521;   -- takes 0521 out of the change ledger, so the next release stops and asks for it
+--   -- A later change built on this: after its own pack, run 0577's again too. Its number stays in the ledger.

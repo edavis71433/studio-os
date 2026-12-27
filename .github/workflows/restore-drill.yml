@@ -84,12 +84,28 @@ jobs:
           ASKED_FILES: ${{ github.event.inputs.copy_run }}
           SITE_ID: ${{ github.event.inputs.site }}
         run: |
+          # Which of these runs, newest first and "id commit" a line, is the newest made from a commit main holds:
+          # main is ahead of it, or stands at it (builder item 1024). A commit GitHub doesn't know is passed over,
+          # and when GitHub doesn't answer none is named, so an older copy is never taken for the newest.
+          newest_on_main() {
+            local id sha said
+            while read -r id sha; do
+              [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+              said=$(gh api "repos/$REPO/compare/$sha...refs/heads/main" --jq '.status // empty' < /dev/null 2> /dev/null) || true
+              case "$said" in
+                ahead | identical) echo "$id"; return 0 ;;
+                behind | diverged | *'"status":"404"'*) ;;
+                *) return 1 ;;
+              esac
+            done
+            return 1
+          }
           # The run asked for, or the newest green one of that copy's own runs on main: scheduled, or started by hand.
           pick() {
             run="$2"
             if [ -z "$run" ]; then
               run=$(gh api "repos/$REPO/actions/workflows/$1/runs?branch=main&status=success&per_page=30" \
-                --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].id // empty')
+                --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"' | newest_on_main) || run=""
             fi
             printf '%s' "$run" | grep -qE '^[0-9]+$' && echo "$run"
           }

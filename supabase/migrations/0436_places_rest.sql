@@ -1,5 +1,6 @@
 -- rollback:
 --   alter table public.presence_ops_state drop column if exists places_rest_until;
+--   delete from public.presence_change_ledger where number = 436;   -- takes 0436 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Google's daily allowance, rested on until it turns over (builder item 382) ──
 -- Safe to apply before or after the release that ships item 382; the release gate waits for it.

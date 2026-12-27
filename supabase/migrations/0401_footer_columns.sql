@@ -1,4 +1,5 @@
 -- rollback: alter table public.presence_settings drop column if exists footer_columns;
+--   delete from public.presence_change_ledger where number = 401;   -- takes 0401 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Columns of links in the footer (builder item 622) ──
 -- APPLY THIS BEFORE THE RELEASE THAT SHIPS ITEM 622 (the release refuses to go out until

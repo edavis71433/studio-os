@@ -27,3 +27,4 @@ select public.presence_ledger_note(551, 'deals_many_per_customer');
 --   drop index if exists public.presence_deals_converted_client_idx;
 --   create unique index if not exists presence_deals_converted_client_uq
 --     on public.presence_deals (converted_client_id) where converted_client_id is not null;
+--   delete from public.presence_change_ledger where number = 551;   -- takes 0551 out of the change ledger, so the next release stops and asks for it

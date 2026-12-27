@@ -20,6 +20,7 @@
 --       'presence_settings_cover_media_fk','presence_settings_og_media_fk','presence_settings_icon_media_fk');
 --
 --  Rollback: alter table … drop constraint … for each name above.
+--    delete from public.presence_change_ledger where number = 577;   -- takes 0577 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0577_links_for_loose_ids.sql
 -- ===========================================================================

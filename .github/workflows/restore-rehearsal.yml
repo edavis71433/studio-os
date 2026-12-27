@@ -1,0 +1,133 @@
+name: Restore rehearsal (weekly, scratch database)
+
+# Builder item 952: the daily copy of the database (database-copy.yml) is opened and counted as it
+# is made, but nobody had ever loaded one. Once a week this loads the newest good copy into a free
+# scratch database on GitHub's own machine, checks every table came back whole and the rules
+# between studios are on, and asks the app's server, started against it, for one client
+# (scripts/restore-rehearsal.sh; the loading is the drill's own, scripts/restore-drill.sh). It
+# needs nothing from anyone. Health says when a copy last passed, and warns after ten days without
+# one. What it doesn't prove, and the drill by hand does: docs/RUN-SHEET.md, "Backups".
+#
+# It can't touch production. It is given one secret, BACKUP_PASSPHRASE, and the read of this
+# repository's own runs: no database address, no project and no Supabase token. The passphrase goes
+# to the two steps that need it, and GitHub's token to the two that find and fetch the copy, which
+# come before any code is checked out. And the scratch database and server are closed off from the
+# internet before the copy is opened, so nothing in it can call anybody.
+#
+# This repository is public, so its logs are too. The log and the summary say passed or failed,
+# which step, how many tables, and how old the copy was. Nothing is uploaded or cached, and the last
+# step removes everything it unpacked, whatever happened before it.
+# tests/workflows/restore_rehearsal_test.mjs runs these steps against stand-ins and holds all of this.
+
+on:
+  schedule:
+    - cron: "41 10 * * 1"   # Mondays. GitHub starts it when it can, often hours later.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: restore-rehearsal
+  cancel-in-progress: false
+
+env:
+  # The version deploy.yml deploys with, so the scratch database is made by the same tool.
+  SUPABASE_CLI_VERSION: "2.122.0"
+  SUPABASE_TELEMETRY_DISABLED: "1"
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Refuse from anywhere but main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = refs/heads/main ] || { echo "::error title=Restore rehearsal::Failed. Step: the branch. Run this from main. Nothing was done."; exit 1; }
+
+      - name: Refuse without the passphrase
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          [ "${#BACKUP_PASSPHRASE}" -ge 32 ] || { echo "::error title=Restore rehearsal::Failed. Step: the passphrase. The repository secret BACKUP_PASSPHRASE isn't set, so no copy can be opened."; exit 1; }
+
+      - name: Find the newest good copy
+        id: copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Which of these runs, newest first and "id commit" a line, is the newest made from a commit main holds:
+          # main is ahead of it, or stands at it (builder item 1024). A commit GitHub doesn't know is passed over,
+          # and when GitHub doesn't answer none is named, so an older copy is never taken for the newest.
+          newest_on_main() {
+            local id sha said
+            while read -r id sha; do
+              [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+              said=$(gh api "repos/$REPO/compare/$sha...refs/heads/main" --jq '.status // empty' < /dev/null 2> /dev/null) || true
+              case "$said" in
+                ahead | identical) echo "$id"; return 0 ;;
+                behind | diverged | *'"status":"404"'*) ;;
+                *) return 1 ;;
+              esac
+            done
+            return 1
+          }
+          # the copy's own runs on main: scheduled, or started by hand
+          run=$(gh api "repos/$REPO/actions/workflows/database-copy.yml/runs?branch=main&status=success&per_page=30" \
+            --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"' 2> /dev/null | newest_on_main) || run=""
+          printf '%s' "$run" | grep -qE '^[0-9]+$' || { echo "::error title=Restore rehearsal::Failed. Step: finding the newest good copy. GitHub named none of main's own."; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch it, still encrypted
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: database-encrypted
+          run-id: ${{ steps.copy.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/restore-rehearsal/copy
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The one tool a machine may lack
+        run: command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client > /dev/null; }
+
+      # The three long steps have a limit each, together well under the job's: one that hangs fails by its
+      # own name, and the last step still has its time (builder item 1024).
+      - name: Start an empty scratch database and the app's server, closed off from the internet
+        timeout-minutes: 12
+        run: bash scripts/restore-rehearsal.sh start
+
+      - name: Load the copy and check what came back
+        timeout-minutes: 8
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: bash scripts/restore-rehearsal.sh load
+
+      - name: Ask the app's server for one client
+        timeout-minutes: 4
+        run: bash scripts/restore-rehearsal.sh ask
+
+      # Its own lines, not the script's: it runs even if nothing was checked out. "docker ps" and
+      # "docker volume ls" failing counts as something left, not as nothing left.
+      - name: Remove everything it unpacked
+        if: always()
+        run: |
+          here="$RUNNER_TEMP/restore-rehearsal"
+          boxes() { docker ps -aq --filter name=restore-rehearsal; }
+          shelves() { docker volume ls -q --filter name=restore-rehearsal; }
+          pkill -f restore-rehearsal/functions.env > /dev/null 2>&1 || true
+          boxes 2> /dev/null | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          shelves 2> /dev/null | xargs -r docker volume rm -f > /dev/null 2>&1 || true
+          sudo -n rm -rf "$here" > /dev/null 2>&1 || true
+          left=$({ boxes && shelves; } 2> /dev/null) || left="not known"
+          if [ -e "$here" ] || [ -n "$left" ]; then
+            echo "::error title=Restore rehearsal::Failed. Step: removing what it unpacked. GitHub deletes the whole machine when the run ends."
+            exit 1
+          fi
+          echo "Removed: the copy, the scratch database and everything written along the way."

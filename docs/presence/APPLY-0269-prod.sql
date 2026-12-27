@@ -31,6 +31,8 @@
 --  checked_at; to narrow presence-media again, update storage.buckets set file_size_limit =
 --  10485760, allowed_mime_types = array['image/jpeg','image/png','image/webp','application/pdf']
 --  where id = 'presence-media' (the portal's wider kinds then fail at upload again).
+--    delete from public.presence_change_ledger where number = 269;   -- takes 0269 out of the change ledger, so the next release stops and asks for it
+--    -- Later changes built on this: after its own pack, run 0390's and 0430's again too, in that order. Their numbers stay in the ledger.
 --
 --  Covers: supabase/migrations/0269_upload_checks_buckets.sql
 -- ===========================================================================

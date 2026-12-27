@@ -1,6 +1,7 @@
 -- rollback:
 --   alter table public.presence_identity drop constraint if exists presence_identity_emergency_line_len;
 --   alter table public.presence_identity drop column if exists emergency_line;
+--   delete from public.presence_change_ledger where number = 312;   -- takes 0312 out of the change ledger, so the next release stops and asks for it
 --
 -- ── An emergency line beside Open now (builder list item 469) ──
 -- APPLY THIS BEFORE (OR WITH) DEPLOYING THE FUNCTION. Until it lands, Business details reads and

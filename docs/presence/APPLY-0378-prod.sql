@@ -19,6 +19,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.presence_portal_asks;
+--    delete from public.presence_change_ledger where number = 378;   -- takes 0378 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0378_portal_ask.sql
 -- ===========================================================================

@@ -68,3 +68,4 @@ select public.presence_ledger_note(601, 'once_only_keys');
 --   drop index if exists public.presence_invoices_mint_key_uq; alter table public.presence_invoices drop column if exists mint_key;
 --   drop function if exists public.presence_note_visit(uuid, uuid, jsonb);
 --   (each write is then guarded by its read again, the old fault)
+--   delete from public.presence_change_ledger where number = 601;   -- takes 0601 out of the change ledger, so the next release stops and asks for it

@@ -46,5 +46,7 @@ end $$;
 
 -- rollback: put back the kind list as it was before (0305's, or the 17 kinds production had on
 --   Nov 29), after deleting any rows of the three kinds; the client door then loses those rows again.
+--   delete from public.presence_change_ledger where number = 307;   -- takes 0307 out of the change ledger, so the next release stops and asks for it
+--   -- A later change built on this: after its own pack, run 0685's again too. Its number stays in the ledger.
 
 select public.presence_ledger_note(307, 'client_event_kinds');

@@ -4,7 +4,7 @@
 // caller's --jq, read by the real jq. These are the questions it knows, and anything else is a 404:
 //   gh api repos/<r>/actions/workflows/<file>/runs?…      the runs of that file
 //   gh run list --workflow <file> --branch … --event …    the same, in the words `gh run list` uses
-//   gh api repos/<r>/compare/<commit>...main              how main stands to that commit
+//   gh api repos/<r>/compare/<commit>...main              how main stands to that commit (…refs/heads/main is the same)
 //   gh api <an address that holds a key of `answers`>     that answer, as it is
 // A question that holds a word from `silent` gets no answer at all: the call fails and prints nothing.
 //
@@ -27,8 +27,8 @@ const ANSWER = String.raw`
               | with_entries(select(.key as $k | $fields | split(",") | index($k)))]
           end
       end
-  elif ($at | test("/compare/[^/]+\\.\\.\\.main$")) then
-    ($at | split("/")[-1] | rtrimstr("...main")) as $commit
+  elif ($at | test("/compare/[^/]+\\.\\.\\.(refs/heads/)?main$")) then
+    ($at | capture("/compare/(?<c>[^/]+)\\.\\.\\.") | .c) as $commit
     | if $world.main[0] == $commit then { status: "identical" }
       elif ($world.main | index($commit)) then { status: "ahead" }
       elif $world.elsewhere[$commit] then { status: $world.elsewhere[$commit] }

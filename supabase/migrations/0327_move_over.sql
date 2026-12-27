@@ -7,6 +7,7 @@
 --           alter table public.presence_visits add constraint presence_visits_kind_check
 --             check (kind in ('pageview','phone','email','cta','download','outbound','button','leave'));
 --           (a forward with a "?" part, or a visit marked missing, has to go first)
+--           delete from public.presence_change_ledger where number = 327;   -- takes 0327 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Moving a website here, and the old addresses on launch day (builder items 522 and 524) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEMS 522 AND 524 (the release refuses to go out until

@@ -1,5 +1,6 @@
 -- rollback: drop table if exists public.presence_portal_asks;
 --           (the questions and answers go with it; Ask a question says it isn't ready yet)
+--           delete from public.presence_change_ledger where number = 378;   -- takes 0378 out of the change ledger, so the next release stops and asks for it
 --
 -- ── "Ask a question" in the client portal (builder list item 235) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 235 (the release refuses to go out until production's

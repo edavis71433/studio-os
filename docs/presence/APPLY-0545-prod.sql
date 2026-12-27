@@ -21,6 +21,7 @@
 --    alter table public.presence_media drop constraint if exists presence_media_mime_check;
 --    alter table public.presence_media add constraint presence_media_mime_check
 --      check (mime in ('', 'image/jpeg', 'image/png', 'image/webp', 'application/pdf'));
+--    delete from public.presence_change_ledger where number = 545;   -- takes 0545 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0545_media_file_kinds.sql
 -- ===========================================================================

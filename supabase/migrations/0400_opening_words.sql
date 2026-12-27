@@ -3,6 +3,7 @@
 --   alter table public.presence_identity drop constraint if exists presence_identity_booking_label_len;
 --   alter table public.presence_identity drop column if exists opening_more;
 --   alter table public.presence_identity drop column if exists booking_label;
+--   delete from public.presence_change_ledger where number = 400;   -- takes 0400 out of the change ledger, so the next release stops and asks for it
 --
 -- ── The opening's second line and its main button's own words (builder item 619) ──
 -- APPLY THIS BEFORE THE RELEASE THAT SHIPS ITEM 619 (the release refuses to go out until

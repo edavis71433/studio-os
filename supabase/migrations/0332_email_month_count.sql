@@ -1,4 +1,5 @@
 -- rollback: drop function if exists public.presence_email_count(text); drop table if exists public.presence_email_months;
+--   delete from public.presence_change_ledger where number = 332;   -- takes 0332 out of the change ledger, so the next release stops and asks for it
 --
 -- ── The month's emails, counted against the email plan (builder list item 533) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 533 (the release refuses to go out until

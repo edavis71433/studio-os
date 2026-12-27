@@ -36,6 +36,7 @@
 --    drop function if exists public.presence_agency_clients_not_a_home();
 --    drop function if exists public.presence_agencies_home_not_a_client();
 --    alter table public.presence_agencies drop column if exists home_site_id;
+--    delete from public.presence_change_ledger where number = 610;   -- takes 0610 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0610_studio_home_site.sql
 -- ===========================================================================

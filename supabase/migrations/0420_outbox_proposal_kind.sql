@@ -1,6 +1,7 @@
 -- rollback: alter table public.email_outbox drop constraint if exists email_outbox_kind_check;
 --           alter table public.email_outbox add constraint email_outbox_kind_check check (kind in ('money', 'sign_in', 'agreement'));
 --           (any 'proposal' rows must be changed to 'agreement' first)
+--           delete from public.presence_change_ledger where number = 420;   -- takes 0420 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Proposal emails keep their own kind in the outbox (sales item 297) ──
 -- APPLY BY HAND: main's newest change is above this number, so the release gate (which reads

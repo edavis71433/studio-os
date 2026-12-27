@@ -1,4 +1,6 @@
 -- rollback: drop table if exists public.email_outbox; then re-run supabase/migrations/0261_crash_counts.sql (the health counts without the two outbox numbers)
+--   delete from public.presence_change_ledger where number = 268;   -- takes 0268 out of the change ledger, so the next release stops and asks for it
+--   -- Later changes built on this: after its own pack, run 0306's, 0420's and 0451's again too, in that order. Their numbers stay in the ledger.
 --
 -- ── An outbox for the emails that matter (builder list item 393) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 393 (the release refuses to go out until

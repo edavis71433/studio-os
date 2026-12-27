@@ -1,4 +1,5 @@
 -- rollback: drop function if exists public.presence_ledger_note(int, text); drop table if exists public.presence_change_ledger;
+--   (every number goes with the ledger, its own too: the next release stops, and asks for 0260 and every pack after it)
 --
 -- ── Which database changes production has: a ledger (builder list item 420) ─────
 -- APPLY THIS FIRST, BEFORE 0261 AND BEFORE THE RELEASE THAT CARRIES IT. From this

@@ -18,6 +18,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.presence_speed_scores;
+--    delete from public.presence_change_ledger where number = 530;   -- takes 0530 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0530_speed_scores.sql
 -- ===========================================================================

@@ -39,3 +39,4 @@ create unique index if not exists presence_deal_events_charge_once
 
 select public.presence_ledger_note(450, 'retainer_charge_once');
 -- rollback: drop index if exists public.presence_deal_events_charge_once;
+--   delete from public.presence_change_ledger where number = 450;   -- takes 0450 out of the change ledger, so the next release stops and asks for it

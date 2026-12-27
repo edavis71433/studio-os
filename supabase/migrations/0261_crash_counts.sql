@@ -1,4 +1,6 @@
 -- rollback: re-run supabase/migrations/0247_health_counts.sql (the same function without the four new counts)
+--   delete from public.presence_change_ledger where number = 261;   -- takes 0261 out of the change ledger, so the next release stops and asks for it
+--   -- A later change built on this: after its own pack, run 0306's again too. Its number stays in the ledger.
 --
 -- ── Crashes counted, and the newest database change, in the health answer (builder list items 416 and 420) ──
 -- APPLY AFTER 0260 (this reads its ledger), BEFORE OR WITH THE RELEASE. Until it lands

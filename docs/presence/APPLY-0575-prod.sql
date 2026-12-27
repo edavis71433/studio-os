@@ -22,6 +22,7 @@
 --
 --  Rollback (only if ever needed): grant insert, update, delete on the table back to authenticated
 --  and re-create its old rule from supabase/migrations (the rules are in the early migrations).
+--    delete from public.presence_change_ledger where number = 575;   -- takes 0575 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0575_old_tables_no_browser_writes.sql
 -- ===========================================================================

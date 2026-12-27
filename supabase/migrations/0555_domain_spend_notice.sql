@@ -28,6 +28,6 @@ begin
     (select string_agg(quote_literal(k), ', ' order by k) from unnest(want) as k));
 end $$;
 
--- rollback: none needed (the kind 'domain_spend' may stay on the list: it holds nothing on its own)
+-- rollback: none needed (the kind 'domain_spend' may stay on the list: it holds nothing on its own). Its number stays in the change ledger.
 
 select public.presence_ledger_note(555, 'domain_spend_notice');

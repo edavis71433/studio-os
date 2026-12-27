@@ -54,7 +54,8 @@ while [ $# -gt 0 ]; do [ "$1" = "-f" ] && out=$2; shift; done
 cp "$STUB_DUMP" "$out"
 `;
 
-async function runWorkflow({ dump, secrets = FAKE, cliExit = 0 }) {
+// As the schedule starts it, unless `event` and `ref` say otherwise.
+async function runWorkflow({ dump, secrets = FAKE, cliExit = 0, event = 'schedule', ref = 'refs/heads/main' }) {
   const dir = await Deno.makeTempDir({ prefix: 'schema-dump-test-' });
   const [bin, work] = [`${dir}/bin`, `${dir}/work`];
   await Deno.mkdir(bin);
@@ -75,13 +76,14 @@ async function runWorkflow({ dump, secrets = FAKE, cliExit = 0 }) {
       PATH: `${bin}:${Deno.env.get('PATH')}`,
       TMPDIR: dir,
       SUPABASE_CLI_VERSION: PIN,
+      GITHUB_EVENT_NAME: event, GITHUB_REF: ref,
       STUB_DUMP: `${dir}/dump.sql`,
       STUB_CALLS: `${dir}/calls`,
       STUB_EXIT: String(cliExit),
     };
     for (const [k, v] of Object.entries(step.env)) {
       const secret = v.match(/secrets\.(\w+)/)?.[1];
-      env[k] = secret ? (secrets[secret] ?? '') : v;
+      env[k] = secret ? (secrets[secret] ?? '') : v === '${{ github.ref }}' ? ref : v;
     }
     await Deno.writeTextFile(`${dir}/step.sh`, step.run);
     const { code, stdout, stderr } = await new Deno.Command('bash', {
@@ -103,7 +105,9 @@ for (const f of ['deploy', 'rollback', 'schema-dump']) {
   ok(`${f}.yml never runs an unpinned supabase`, !/npx[^\n]*\bsupabase(?!@)/.test(yml));
 }
 const named = (word) => steps.find((s) => s.name?.includes(word));
-ok('the passphrase check is the first step', steps[0].name?.includes('passphrase'));
+ok('it starts from main and nowhere else, then checks the passphrase', steps[0].name === 'Refuse from anywhere but main' && steps[1].name?.includes('passphrase'));
+// builder item 1024: the week's own run stands on main, and does after that first step what it always did
+ok('…after which the job\'s steps are the ones it always had, in their order', steps.slice(1, 6).map((s) => s.name).join(' | ') === 'Refuse to read production without a passphrase | Dump schema (structure only, no data) | Data-leak guard (reports the check and line numbers, never the text) | Encrypt the dump | Upload the encrypted dump (download from the run page)', steps.slice(1, 6).map((s) => s.name).join(' | '));
 ok('only the dump step sees the production URL', steps.filter((s) => s.env.DB_URL).length === 1 && named('Dump schema').env.DB_URL.includes('SUPABASE_DB_URL'));
 ok('the dump and guard steps do not see the passphrase', !named('Dump schema').env.BACKUP_PASSPHRASE && !named('guard').env.BACKUP_PASSPHRASE);
 ok('the guard step sees no secrets', Object.keys(named('guard').env).length === 0);
@@ -113,7 +117,7 @@ ok('the job has no GitHub token permissions', /^permissions: \{\}$/m.test(WORKFL
 const keysStep = steps.find((s) => s.id === 'keys-work');
 ok('the keys a release needs are tried every week', !!keysStep && !!keysStep.run?.includes('ask "$SUPABASE_ACCESS_TOKEN"') && !!keysStep.run?.includes('ask "$NETLIFY_AUTH_TOKEN"'));
 ok('…seeing the two keys, the project and the site, never the production URL or the passphrase', !!keysStep && Object.keys(keysStep.env).sort().join() === 'NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,PROJECT_REF,SUPABASE_ACCESS_TOKEN');
-ok('…in a job of its own that nothing waits for', /\n {2}keys:\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 5\n {4}steps:\n {6}- name: Keys work\n/.test(WORKFLOW) && !/needs: \[?[\w, -]*\bkeys\b/.test(WORKFLOW));
+ok('…in a job of its own that nothing waits for, right after its own first step', /\n {2}keys:\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 5\n {4}steps:\n {6}- name: Refuse from anywhere but main\n(?: {8,}.*\n)+\n {6}- name: Keys work\n/.test(WORKFLOW) && !/needs: \[?[\w, -]*\bkeys\b/.test(WORKFLOW));
 const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact'));
 ok('only the encrypted file is uploaded, and a missing file fails', upload.with.path === `${DUMP_FILE}.enc` && upload.with['if-no-files-found'] === 'error');
 ok('no step prints the dump', !steps.some((s) => s.run && new RegExp(`\\b(head|tail|cat)\\b[^\\n]*${DUMP_FILE}`).test(s.run)));
@@ -178,8 +182,11 @@ const cliDown = await runWorkflow({ dump: BASE, cliExit: 1 });
 ok('a CLI failure stops the run at the dump step', cliDown.failedAt?.includes('Dump schema') && cliDown.uploaded === null);
 for (const [label, secrets] of [['missing', { SUPABASE_DB_URL: FAKE.SUPABASE_DB_URL }], ['short', { ...FAKE, BACKUP_PASSPHRASE: 'too-short' }]]) {
   const r = await runWorkflow({ dump: BASE, secrets });
-  ok(`a ${label} passphrase stops the run before production is read`, r.failedAt === steps[0].name && r.calls.length === 0 && r.files.length === 0);
+  ok(`a ${label} passphrase stops the run before production is read`, r.failedAt === steps[1].name && r.calls.length === 0 && r.files.length === 0);
 }
+const elsewhere = await runWorkflow({ dump: BASE, event: 'workflow_dispatch', ref: 'refs/heads/try-it' }), byHand = await runWorkflow({ dump: BASE, event: 'workflow_dispatch' });
+ok('started anywhere but on main it stops at its first step: production isn\'t read and nothing is made', elsewhere.failedAt === steps[0].name && elsewhere.calls.length === 0 && elsewhere.files.length === 0 && elsewhere.log.includes('Run this from main. Nothing was done.'));
+ok('…and by hand from main it makes the copy the schedule makes', byHand.failedAt === null && byHand.calls.join() === clean.calls.join() && byHand.files.join() === clean.files.join());
 
 const passed = results.filter((x) => x.p).length;
 console.log(`\n════ SCHEMA DUMP WORKFLOW: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

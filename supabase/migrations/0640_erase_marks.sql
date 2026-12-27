@@ -1,4 +1,5 @@
 -- rollback: alter table public.presence_erasures drop column if exists again_of; alter table public.presence_erasures drop column if exists marks;
+--   delete from public.presence_change_ledger where number = 640;   -- takes 0640 out of the change ledger, so the next release stops and asks for it
 -- Builder item 794 (round ten, Dec 20 2026): "Erase this person" can be done again after a restore.
 -- reports/data-requests-2026-12-19.md, option A. An erase writes one line in presence_erasures (0358)
 -- with its counts and who did it, never the person's details. A restore from a daily copy, or one

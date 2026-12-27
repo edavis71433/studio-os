@@ -12,6 +12,7 @@
 --
 -- rollback (only once nothing reads the marks):
 --   alter table public.presence_person_events drop column if exists edited_by, drop column if exists edited_at;
+--   delete from public.presence_change_ledger where number = 273;   -- takes 0273 out of the change ledger, so the next release stops and asks for it
 
 alter table public.presence_person_events
   add column if not exists edited_at timestamptz,

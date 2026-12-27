@@ -17,6 +17,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.ops_page_errors;
+--    delete from public.presence_change_ledger where number = 500;   -- takes 0500 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0500_page_errors.sql
 -- ===========================================================================

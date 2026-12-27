@@ -58,5 +58,6 @@ end $$;
 -- rollback: alter table public.presence_media drop column if exists check_tries, drop column if exists check_after,
 --   drop column if exists trash_looked_at;
 --   (the notice kind 'upload_warning' may stay on the list: it holds nothing on its own)
+--   delete from public.presence_change_ledger where number = 425;   -- takes 0425 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(425, 'upload_check_trash_queue');

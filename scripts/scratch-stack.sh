@@ -2,10 +2,10 @@
 # ── A scratch Supabase that can always get its ports ──────────────────────────────
 # Sourced, not run, by the scripts that build a throwaway Supabase with Docker on the
 # machine they run on: scripts/isolation-scratch.sh (every release),
-# scripts/rehearse-changes.sh (every pull request) and scripts/publish-journey.sh
-# (switched off). Each defines `supabase` (the pinned CLI, run in its scratch folder)
-# first, calls scratch_ports on the config `supabase init` wrote, and starts the stack
-# with scratch_start.
+# scripts/rehearse-changes.sh (every pull request), scripts/restore-rehearsal.sh (weekly),
+# scripts/load-rehearsal.sh (by hand) and scripts/publish-journey.sh (switched off). Each
+# defines `supabase` (the pinned CLI, run in its scratch folder) first, calls scratch_ports
+# on the config `supabase init` wrote, and starts the stack with scratch_start.
 #
 # Why: `supabase init` puts the stack on ports 54320 to 54329. Those sit inside the range
 # a machine hands out to its own outgoing connections (32768 to 60999 on GitHub's Linux

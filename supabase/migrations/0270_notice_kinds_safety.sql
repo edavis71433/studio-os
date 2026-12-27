@@ -1,4 +1,6 @@
--- rollback: re-run the presence_plan_notices_kind_check block of supabase/migrations/0250_invoice_settings_costs.sql (the list without the three kinds below); delete any notices of those kinds first
+-- rollback: the steps are written out in docs/presence/APPLY-0270-prod.sql. They delete the notices of these three kinds and
+--   take the kinds off the list; every other kind and notice stays. Then 0270's number leaves the change ledger, so the next
+--   release stops and asks for it.
 --
 -- ── Three new kinds of notice (builder list items 391, 393 and 395) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS THEM (the release refuses to go out until production's

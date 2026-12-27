@@ -12,13 +12,25 @@ only in the dashboard.
   `docs/archive/ENVIRONMENTS.md` §C).
 - Branches take numbers in parallel. Right before pushing a migration, check
   `main` and every open pull request for its number.
-- Where the change can be undone, say how in a rollback note at the top:
+- Say how the change is undone in a rollback note at the top, and again in its apply
+  pack if the pack has one. Its last statement takes the change's own number out of the
+  change ledger, or the next release would go out thinking the change is still there
+  (builder item 881):
 
-      -- rollback: drop the two columns added below (alter table x drop column y);
-      -- or, if irreversible:
-      -- rollback: not reversible in place — restore from backup (see DR runbook)
+      -- rollback: alter table x drop column if exists y, drop column if exists z;
+      --   delete from public.presence_change_ledger where number = NNNN;   -- takes NNNN out of the change ledger, so the next release stops and asks for it
 
-- Never edit a migration once it has been applied — write the next one.
+  Run all of it in one go, so the number goes only if the rest did. A change that can't
+  be undone, or takes nothing back, says so and says its number stays; the pack test
+  keeps a short list of those, with the reason for each.
+
+- When a change builds on something an older one made (a table, a list, a function),
+  add a comment under the older one's undo: after its own pack, run this one's again too.
+  This one's number stays in the ledger, so the release can't ask for it. For a list of
+  allowed words (a constraint) the pack test asks for that comment by itself.
+
+- Never edit what a migration runs once it has been applied: write the next one.
+  (Its rollback note is a comment, and may be put right.)
 
 ## Applying, as it works today
 
@@ -32,7 +44,7 @@ only in the dashboard.
    which writes the number into `presence_change_ledger` (builder item 420), and
    `CODE_NEWEST_CHANGE` in `supabase/functions/presence/lib/schema_ledger.ts` is
    raised to the same number. `tests/presence/change_ledger_420_test.mjs` holds
-   the three together.
+   the three together, and refuses an undo that leaves its number behind.
 3. Every pull request rehearses them on a scratch database
    (`.github/workflows/rehearsal.yml`).
 4. After the merge, and only with Eric's yes, the pack is run on production,

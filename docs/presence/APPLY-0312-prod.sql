@@ -17,6 +17,7 @@
 --  Rollback (only if ever needed):
 --    alter table public.presence_identity drop constraint if exists presence_identity_emergency_line_len;
 --    alter table public.presence_identity drop column if exists emergency_line;
+--    delete from public.presence_change_ledger where number = 312;   -- takes 0312 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0312_emergency_line.sql
 -- ===========================================================================

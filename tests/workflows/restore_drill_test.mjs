@@ -53,7 +53,8 @@ const dir = await Deno.makeTempDir({ prefix: 'restore-drill-test-' });
   ok('…from main: goes on, without a word', m.code === 0 && m.log === '', `${m.code} ${m.log}`);
 
   const PICK = STEPS.find((s) => /\n {8}id: copy\n/.test(s)) || '';
-  const pick = async (world, { site = '', database = '', files = '' } = {}) => { await github.holds(world); return await step(PICK, { 'github.token': 't', 'github.repository': 'owner/repo', 'github.event.inputs.database_run': database, 'github.event.inputs.copy_run': files, 'github.event.inputs.site': site }); };
+  const MAIN = '0'.repeat(40), OFF = 'f'.repeat(40);   // a commit main holds, and one it doesn't
+  const pick = async (world, { site = '', database = '', files = '' } = {}) => { await github.holds({ main: [MAIN], ...world }); return await step(PICK, { 'github.token': 't', 'github.repository': 'owner/repo', 'github.event.inputs.database_run': database, 'github.event.inputs.copy_run': files, 'github.event.inputs.site': site }); };
   // the copies' own runs, and beside them newer green ones of another branch or another event
   const beside = (id) => [aRun('2026-12-22T20:00:00Z', { id, head_branch: 'try-it' }), aRun('2026-12-22T19:00:00Z', { id: id + 1, head_branch: 'try-it', event: 'schedule' }), aRun('2026-12-22T18:00:00Z', { id: id + 2, event: 'pull_request' }), aRun('2026-12-22T17:00:00Z', { id: id + 3, event: 'push' })];
   const daily = (at, id, over = {}) => aRun(at, { id, event: 'schedule', ...over });
@@ -72,6 +73,21 @@ const dir = await Deno.makeTempDir({ prefix: 'restore-drill-test-' });
   ok('…the files\' copy the same', p.code === 1 && !p.out && p.log === '::error title=Restore drill::No green \'Copy of uploaded files\' run was found to restore from.', `${p.code} ${p.out} ${p.log}`);
   p = await pick({ runs: copies, silent: ['database-copy'] });
   ok('…and when GitHub doesn\'t answer', p.code === 1 && !p.out && p.log.includes('No green \'Database copy\' run was found'), `${p.code} ${p.out} ${p.log}`);
+  // builder item 1024: a copy counts when main holds the commit it was made from
+  const off = (id) => aRun('2026-12-22T15:00:00Z', { id, head_sha: OFF });
+  const both = { 'database-copy.yml': [off(930), ...copies['database-copy.yml']], 'storage-copy.yml': [off(940), ...copies['storage-copy.yml']] };
+  for (const [n, elsewhere] of [['on another line than main\'s', { [OFF]: 'diverged' }], ['that isn\'t on main yet', { [OFF]: 'behind' }]]) { p = await pick({ runs: both, elsewhere }); ok(`copies made from a commit ${n} are passed over for the next`, p.code === 0 && p.out === 'database=104 files=204', `${p.code} ${p.out}`); }
+  p = await pick({ runs: both });
+  ok('…so are ones whose commit GitHub doesn\'t know any more', p.code === 0 && p.out === 'database=104 files=204', `${p.code} ${p.out}`);
+  p = await pick({ runs: { ...both, 'database-copy.yml': [off(930)] }, elsewhere: { [OFF]: 'diverged' } });
+  ok('…with no other it says so and stops', p.code === 1 && !p.out && p.log === '::error title=Restore drill::No green \'Database copy\' run was found to restore from.', `${p.code} ${p.out} ${p.log}`);
+  p = await pick({ runs: copies, silent: ['/compare/'] });
+  ok('…and it stops when GitHub doesn\'t say how main stands to the newest one, rather than take an older', p.code === 1 && !p.out && p.log.includes('No green \'Database copy\' run was found'), `${p.code} ${p.out} ${p.log}`);
+  p = await pick({ runs: copies, silent: ['/compare/'] }, { database: '77', files: '78' });
+  ok('…a run named by hand still needs no answer', p.code === 0 && p.out === 'database=77 files=78' && !p.asked.length, `${p.code} ${p.out}`);
+  // the rehearsal chooses before it checks anything out, so it carries the same lines itself
+  const choosing = (yml) => yml.match(/\n {10}# Which of these runs[\s\S]*?\n {10}\}\n/)?.[0];
+  ok('the rehearsal chooses with the very same lines', !!choosing(WF) && choosing(WF) === choosing(read('.github/workflows/restore-rehearsal.yml')));
 }
 
 // ── The script's guards, run for real ────────────────────────────────────────
@@ -121,6 +137,18 @@ d = await drill({ SITE_ID: '00000000-0000-4000-8000-000000000001', SITE_OUT: `${
 ok('614: with a site, no files copy and no token are needed: it goes on to open the database copy', d.code === 1 && d.log.includes('The copy of the database didn\'t open') && d.calls[1]?.startsWith('openssl enc -d '), d.calls.join(' | '));
 d = await drill({ SITE_ID: '00000000-0000-4000-8000-000000000001', SITE_OUT: `${dir}/site.enc`, DRILL_REF: PROD });
 ok('614: with a site, the drill project is still never production', d.code === 1 && d.log.includes('The drill project is production. Nothing was done.') && !d.calls.length);
+
+// The drill by hand unpacks every uploaded file. Its own lines, on copies made here.
+const NAME = 'Larkspur Kitchen lease 555-0142.pdf', at = `${dir}/unpack`;
+const sh = async (script) => { const r = await new Deno.Command('bash', { args: ['-c', script], stdout: 'piped', stderr: 'piped', clearEnv: true, env: { PATH: Deno.env.get('PATH'), HOME: dir, AT: at, NAME, BACKUP_PASSPHRASE: 'p'.repeat(40) } }).output(); return { code: r.code, said: new TextDecoder().decode(r.stdout) + new TextDecoder().decode(r.stderr) }; };
+const TEXT = await Deno.readTextFile(SCRIPT);
+const OPENS = TEXT.match(/^open_copy\(\) \{.*$/m)?.[0] || '', UNPACKS = TEXT.match(/^open_copy -in "\$ARCHIVE" \\\n.*$/m)?.[0] || '';
+await sh('mkdir -p "$AT/src/files/b" "$AT/whole/files" "$AT/work/files/files/b/$NAME/in-the-way"; echo a > "$AT/src/files/b/$NAME"; printf "bucket\\tbytes\\tsha256\\tname\\n" > "$AT/src/manifest.tsv"; tar -C "$AT/src" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt -pass env:BACKUP_PASSPHRASE -out "$AT/copy.enc"');
+const unpack = (work) => sh(`set -euo pipefail; WORK="$AT/${work}"; ARCHIVE="$AT/copy.enc"; fail() { echo "::error title=Restore drill::$*"; exit 1; }; ${OPENS}\n${UNPACKS}\n[ -s "$WORK/files/files/b/$NAME" ]`);
+let u = await unpack('whole');
+ok('the drill unpacks a whole copy of the files, without a word', !!OPENS && !!UNPACKS && u.code === 0 && u.said === '', `${u.code} ${u.said}`);
+u = await unpack('work');
+ok('…and one it can\'t write out stops it in the drill\'s own words, naming no file', u.code === 1 && /^::error title=Restore drill::The copy didn't open: [^\n]*\n$/.test(u.said) && !u.said.includes('Larkspur'), `${u.code} ${u.said}`);
 await Deno.remove(dir, { recursive: true });
 
 const passed = results.filter((x) => x.p).length;

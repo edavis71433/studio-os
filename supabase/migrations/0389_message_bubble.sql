@@ -23,3 +23,4 @@ comment on column public.presence_settings.message_bubble is
 
 select public.presence_ledger_note(389, 'message_bubble');
 -- rollback: alter table public.presence_settings drop column if exists message_bubble;
+--   delete from public.presence_change_ledger where number = 389;   -- takes 0389 out of the change ledger, so the next release stops and asks for it

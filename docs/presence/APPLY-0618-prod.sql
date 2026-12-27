@@ -21,6 +21,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.presence_help_asks;
+--    delete from public.presence_change_ledger where number = 618;   -- takes 0618 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0618_help_asks.sql
 -- ===========================================================================

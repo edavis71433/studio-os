@@ -60,5 +60,6 @@ notify pgrst, 'reload schema';
 
 -- rollback: drop function if exists public.presence_health_counts_for(text); (the code then reads the
 --   counts the old way, judged without the repeats). The version column can stay; nothing else reads it.
+--   delete from public.presence_change_ledger where number = 343;   -- takes 0343 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(343, 'crash_versions');

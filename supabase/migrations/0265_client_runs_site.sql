@@ -3,6 +3,7 @@
 --     drop column if exists client_runs_site,
 --     drop column if exists client_runs_site_at,
 --     drop column if exists client_runs_site_by;
+--   delete from public.presence_change_ledger where number = 265;   -- takes 0265 out of the change ledger, so the next release stops and asks for it
 --
 -- ── What a studio's client may do on their own site (builder list item 387) ──────
 -- APPLY THIS BEFORE (OR WITH) DEPLOYING THE FUNCTION. Until the column exists the server

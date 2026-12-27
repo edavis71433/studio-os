@@ -40,3 +40,4 @@ select public.presence_ledger_note(451, 'invoice_mail');
 --           alter table public.email_outbox drop constraint if exists email_outbox_status_check; alter table public.email_outbox add constraint email_outbox_status_check check (status in ('queued', 'sent', 'failed'));
 --           alter table public.presence_settings drop constraint if exists presence_settings_reminder_words_len;
 --           alter table public.presence_settings drop column if exists invoice_reminder_before_message, drop column if exists invoice_reminder_due_message, drop column if exists invoice_reminder_after_message, drop column if exists invoice_reminder_again_message;
+--           delete from public.presence_change_ledger where number = 451;   -- takes 0451 out of the change ledger, so the next release stops and asks for it

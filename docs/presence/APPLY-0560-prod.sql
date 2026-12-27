@@ -22,6 +22,7 @@
 --
 --  Rollback (only if ever needed):
 --    alter table public.presence_appointments drop constraint if exists presence_appointments_no_overlap;
+--    delete from public.presence_change_ledger where number = 560;   -- takes 0560 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0560_booking_no_overlap.sql
 -- ===========================================================================
