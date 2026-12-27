@@ -182,7 +182,9 @@ async function settingsWith(page: Page, ctx?: unknown) {
     // sales item 199: nothing surely theirs, but notes on time logged that may be: for the team to tick, or only counted
     if (path === '/people/find' && b && b.email === 'tom@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, name: 'tom@example.com', email: 'tom@example.com', stays: [], goes: [], time_maybe: 1, time_words: true, maybe: { testimonials: [], google: [], time: [{ id: TN, day: '2026-12-02', customer: 'Pine Cafe', note: 'Tom is owed money' }] } } }));
     if (path === '/people/find' && b && b.email === 'ann@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, name: 'ann@example.com', email: 'ann@example.com', stays: [], goes: [], time_maybe: 2, time_words: false } }));
-    if (path === '/people/find' && b && b.email === 'nobody@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, nothing: true, goes: [] } }));
+    if (path === '/people/find' && b && b.email === 'nobody@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, nothing: true, goes: [], stays: [] } }));
+    // builder item 1026: all there is of this address hangs on somebody else's record
+    if (path === '/people/find' && b && b.email === 'old@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, name: 'old@example.com', email: 'old@example.com', nothing: true, goes: [], stays: ['1 booking left with an address of theirs is on the record of Bob Bell, bob@example.com, and stays there'] } }));
     if (path === '/people/erase' && r.method() === 'POST') { if (staff) return route.fulfill(refused()); erased = true; return route.fulfill(json(200, { data: { ok: true, erased: true, counts: { enquiries: 1, record: 0 } } })); }
     if (path === '/people/data' && r.method() === 'POST') return route.fulfill({ ...ZIP, headers: { 'access-control-expose-headers': 'Content-Disposition', 'content-disposition': 'attachment; filename="what-we-keep-walkin-example-com-2026-12-20.zip"' } });
     if (path === `/people/erasures/${ER1}/again`) return staff ? route.fulfill(refused()) : r.method() === 'GET' ? route.fulfill(json(200, AGAIN_PEOPLE)) : route.fulfill(json(200, { data: { ok: true, erased: true, found: 1 } }));
@@ -221,6 +223,10 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     await card.getByLabel('Their email address').fill('nobody@example.com');
     await card.getByRole('button', { name: 'Look them up' }).click();
     await expect(card.locator('#pdSaid')).toHaveText('Nothing is kept about nobody@example.com here.');
+    await card.getByLabel('Their email address').fill('old@example.com');
+    await card.getByRole('button', { name: 'Look them up' }).click();
+    await expect(card.locator('#pdSaid')).toHaveText('Nothing is kept about old@example.com here by itself. 1 booking left with an address of theirs is on the record of Bob Bell, bob@example.com, and stays there.');
+    await expect(card.locator('#pdFound')).toBeHidden();
     await card.getByLabel('Their email address').fill(' WalkIn@Example.com ');
     await card.getByRole('button', { name: 'Look them up' }).click();
     await expect(card.locator('#pdFound')).toContainText(`${WALKIN} · no record here, only what they sent or were sent`);

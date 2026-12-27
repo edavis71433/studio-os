@@ -1070,7 +1070,7 @@ async function lookPerson(e, picked) {
     found.querySelectorAll('button').forEach((x) => x.addEventListener('click', () => { const p = d.several[Number(x.dataset.i)]; lookPerson(null, p.contact ? { contact: p.contact } : { email: p.email }); }));
     return;
   }
-  if (d.nothing) { said.textContent = 'Nothing is kept about ' + email + ' here.' + (who.phone && digits < 10 ? ' Try the whole number, with its area code.' : ''); return; }
+  if (d.nothing) { said.textContent = 'Nothing is kept about ' + email + ' here' + ((d.stays || []).length ? ' by itself. ' + d.stays.join('. ') + '.' : '.') + (who.phone && digits < 10 ? ' Try the whole number, with its area code.' : ''); return; }   // builder item 1026: a booking on somebody else's record
   PD_WHO = who; said.textContent = ''; email = who.email || d.email || email;
   // builder 828: the lines come from the erase's own list. What only the erase does stays out; another record of the same person
   // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
