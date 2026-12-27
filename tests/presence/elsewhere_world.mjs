@@ -35,6 +35,7 @@ export const out = {
   dns: new Map(),   // records by "MX name", "TXT name" or "A name"; a name with no "A" here is at 198.51.100.7
   machines: new Map(), dialled: [],   // an address: the port of a server the test started here. Any other address has nobody there
   sendsTo: new Map(), at: new Map(),   // a website that sends its visitors on: where to. A name's own addresses: [] is a name with none any more; a name not here is at a public one
+  noHead: new Map(),   // a host that answers a GET, and refuses HEAD with this
 };
 const isAt = (f, method, full, sent) => (f.method || 'GET') === method && full.includes(f.has) && (!f.body || sent.includes(f.body));
 /** Runs `job` until the request `at` ({ method, has, body?, answered? }), where the run is cut off as when the server is stopped: nothing after it happens. `answered`: that request itself still lands. */
@@ -91,6 +92,8 @@ const answer = async (url, init = {}) => {
     if (out.down.has(u.hostname)) throw new TypeError('connection refused');
     const on = out.sendsTo.get(u.hostname);
     if (on) return init.redirect === 'manual' ? new Response(null, { status: 302, headers: { Location: on } }) : answer(on, init);
+    if (/,%20/.test(u.pathname)) return new Response(null, { status: 404 });   // two addresses run together are nobody's page
+    if (method === 'HEAD' && out.noHead.has(u.hostname)) return new Response(null, { status: out.noHead.get(u.hostname) });
     return new Response('<h1>Their own website</h1>', { status: 200, headers: { 'Content-Type': 'text/html' } });
   }
   const full = decodeURIComponent(u.pathname + u.search);
@@ -123,7 +126,7 @@ export const clock = (now) => { if (restore) restore(); restore = pinClock(now);
 export function world(now) {
   if (now) clock(now);
   made = 0; open = 0;
-  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null, dns: new Map(), machines: new Map(), dialled: [], sendsTo: new Map(), at: new Map() });
+  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null, dns: new Map(), machines: new Map(), dialled: [], sendsTo: new Map(), at: new Map(), noHead: new Map() });
   db.reset({
     presence_sites: [{ id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live', custom_domain: null, netlify_site_id: null, last_published_at: '2026-01-05T00:00:00+00:00' }],
     clients: [{ id: STUDIO_CLIENT, name: 'Bright Studio', email: OWNER, status: 'active' }],

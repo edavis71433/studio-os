@@ -352,6 +352,13 @@ const notices = (c) => T().presence_plan_notices.filter((n) => n.client_id === c
     ok('…sent on fifteen times to public ones, it answers as it did', c.site().uptime_ok === true && !!c.site().uptime_checked_at && out.visited.filter((n) => n === 'home.moved.example').length === 3 && !told().length, J([c.site().uptime_ok, out.visited, told()]));
     c = await watch(o, () => { out.at.set('moved.example', []); out.down.add('moved.example'); });
     ok('…its name has no address any more: the studio hears so, once', c.site().uptime_ok === false && J(told()) === DOWN, J([c.site().uptime_ok, told()]));
+    // a website anybody can open is never called down for how its host answers a look
+    c = await watch(o, () => out.sendsTo.set('moved.example', 'https://www.moved.example/, https://www.moved.example/'));
+    ok('…a host that sends its redirect twice: it goes there, and it answers', c.site().uptime_ok === true && out.visited.filter((n) => n === 'www.moved.example').length === 3 && !told().length, J([c.site().uptime_ok, out.visited, told()]));
+    c = await watch(o, () => out.noHead.set('moved.example', 403));
+    ok('…a host that refuses the quick look and shows the page: it answers', c.site().uptime_ok === true && !!c.site().uptime_checked_at && !told().length, J([c.site().uptime_ok, told()]));
+    c = await watch(o, () => out.at.set('moved.example', ['93.184.216.34', '10.0.0.5']));
+    ok('…a name with a public address and one that isn’t: never visited, and not called down, as a browser can open it', !out.visited.length && c.site().uptime_ok === true && c.site().uptime_fail_streak === 0 && !told().length, J([out.visited, c.site().uptime_ok, c.site().uptime_fail_streak, told()]));
   }
   // its name now leads somewhere that isn't public, as a host does with a website it has closed
   for (const [where, o] of [KINDS[0], KINDS[2]]) {

@@ -32,6 +32,7 @@ const quiet = async (fn) => { const e = console.error, w = console.warn; console
 const down = new Set(), sent = [];
 let rdap = null, dns = {};
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+Deno.resolveDns = async (_name, type) => (type === 'A' ? ['93.184.216.34'] : []);   // a name is answered here too, never by a real name server
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname.endsWith('.example')) return new Response(null, { status: down.has(u.hostname) ? 503 : 200 });

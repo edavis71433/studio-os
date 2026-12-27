@@ -81,7 +81,8 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
         if (!url) continue;
         if (unproven.has(site.id) && !(await assertPublicHttpUrl(url).then(() => true, () => false))) continue;
         // every look at a watched website goes through the same guard, each step of it; one it refuses is a miss: nobody can open that address
-        const probe = await probeSite(url, (u, init) => guardedFetch(u, init, { maxHops: 20 })).catch(() => ({ ok: false }));
+        const probe = await probeSite(url, (u, init) => guardedFetch(u, init, { maxHops: 20 })).catch(() => ({ ok: false, error: '' }));
+        if (probe.error === 'blocked_partly') continue;   // a public address beside one that isn't: a browser may well open it, so it is left as it was
         probes.push({ site, url, ok: !!probe.ok });
       }
     };
