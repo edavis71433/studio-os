@@ -214,13 +214,14 @@ export function frameSource(address: string, named: readonly string[]): string |
  *  page. A video keeps its cover behind the player while that loads, cropped at the same spot (the
  *  photo's marked point), so the picture doesn't jump. Under a cover taller than the player (one the
  *  owner chose shows whole) the player is as tall as it was, with the video in its middle, where the
- *  press was: a shorter one could be off a phone's screen. A tall video keeps its own shape. One video plays at a time:
+ *  press was: a shorter one could be off a phone's screen. A tall video keeps its own shape, 360 pixels wide at most, so under a
+ *  big cover its player stands above the press, or runs past the foot of a phone: the page goes to it. One video plays at a time:
  *  a second press puts the first video's cover back (YouTube's own rule, and two would talk over each other). */
 export const PRESS_JS = "(function(){var back;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-open]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();"
-  + "var n=a.getAttribute('data-from'),u=a.getAttribute('data-open'),w=(a.getAttribute('aria-label')||'').replace(/^Watch[^:]*:? ?/,''),b=a.closest('.tool-box'),i=a.querySelector('img'),p=a.parentNode,h=a.cloneNode(true),f=document.createElement('iframe'),s=function(k,v){f.setAttribute(k,v)};s('referrerpolicy','strict-origin-when-cross-origin');f.src=u;"
+  + "var n=a.dataset.from,u=a.dataset.open,t=/tall/.test(a.className),w=(a.getAttribute('aria-label')||'').replace(/^Watch[^:]*:? ?/,''),b=a.closest('.tool-box'),i=a.querySelector('img'),p=a.parentNode,h=a.cloneNode(true),f=document.createElement('iframe'),s=function(k,v){f.setAttribute(k,v)};s('referrerpolicy','strict-origin-when-cross-origin');f.src=u;"
   + "if(b){f.className='tool-frame';s('title',n);s('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');s('allow','payment');b.insertBefore(f,b.firstChild);b.classList.add('tool-on');a.textContent='Not showing? Open '+n+' in a new tab'}"
-  + "else{if(back)back();f.className=a.className.replace('v-link','vid-frame');if(i&&i.height*16>i.width*9&&!/tall/.test(f.className))f.style.aspectRatio=i.width+'/'+i.height;s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url(\"'+i.currentSrc+'\") '+getComputedStyle(i).objectPosition+'/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}}"
-  + "a.className='way-out';a.removeAttribute('data-open');a.removeAttribute('aria-label');f.focus({preventScroll:true})})})();";
+  + "else{if(back)back();f.className=a.className.replace('v-link','vid-frame');if(i&&i.height*16>i.width*9&&!t)f.style.aspectRatio=i.width+'/'+i.height;s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url(\"'+i.currentSrc+'\") '+getComputedStyle(i).objectPosition+'/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}}"
+  + "a.className='way-out';delete a.dataset.open;a.removeAttribute('aria-label');f.focus({preventScroll:true});if(t)f.scrollIntoView({block:'nearest'})})})();";
 
 /** The press's script on every page that has a video or a tool to open in place, once. */
 export function injectPress(files: FileMap): FileMap {

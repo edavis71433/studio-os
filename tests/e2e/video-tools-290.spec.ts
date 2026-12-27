@@ -117,6 +117,19 @@ test.describe('a video on a published page', () => {
     expect(await shape(page.locator('iframe'))).toBeCloseTo(9 / 16, 1);
   });
 
+  // a tall cover fills a computer's screen twice over, and its player is 640 tall at the cover's top: pressed in the middle, the
+  // player stood above the screen, and the visitor heard a video they couldn't see
+  test('a tall video under a tall cover of the owner’s own plays on the screen, wherever it was pressed @touch', async ({ page }) => {
+    await visit(page, '/watch/');
+    const tall = cover(page, 'In a hurry');
+    await tall.locator('img').evaluate((i) => { i.style.aspectRatio = '9/16'; });   // the sample's cover is 4 by 3
+    const at = await tall.evaluate((a) => { document.documentElement.style.scrollBehavior = 'auto'; const m = a.querySelector('.v-play')!; window.scrollBy(0, m.getBoundingClientRect().top - innerHeight / 2 + 32); const r = m.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    if (test.info().project.use.hasTouch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+    await expect(page.locator('iframe')).toHaveCount(1);
+    const seen = () => page.locator('iframe').evaluate((f) => { const r = f.getBoundingClientRect(); return (Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / Math.min(r.height, innerHeight); });
+    await expect.poll(seen, 'how much of the player is on the screen').toBeGreaterThan(0.9);
+  });
+
   test('one video plays at a time: a second press puts the first cover back, and it can be pressed again @touch', async ({ page }) => {
     await visit(page, '/watch/');
     const first = cover(page, 'Two minutes in the workshop'), second = cover(page, 'In a hurry');
