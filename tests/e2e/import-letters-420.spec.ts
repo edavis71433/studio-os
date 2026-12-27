@@ -145,7 +145,7 @@ test.describe('a list keeps its letters (sales item 420)', () => {
     await page.goto('/customers.html');
     await openSheet(page);
     await pick(page, 'clientes.csv', windows('Business;Name;Email\r\nPeña Café;José Núñez;jose@example.com\r\n'));
-    await expect(zone(page)).toContainText('1 customer found — first few: Peña Café');
+    await expect(zone(page)).toContainText('1 customer found. First few: Peña Café');
     await expect(said(page)).toContainText('Check that this reads right: “Peña Café”.');
     await importAll(page, 1);
     expect(sent).toEqual([{ mode: 'connect', email: 'jose@example.com', name: 'José Núñez', business_name: 'Peña Café' }]);
@@ -159,7 +159,7 @@ test.describe('a list keeps its letters (sales item 420)', () => {
     await page.goto('/pipeline.html');
     await openSheet(page, '#importDeals');
     await pick(page, 'deals.txt', unicodeText('Deal\tContact\tValue\r\nՆոր կայք\tԱնի Պետրոսյան\t1.200,50\r\n'));
-    await expect(zone(page)).toContainText('1 deal found — first few: Նոր կայք');
+    await expect(zone(page)).toContainText('1 deal found, $1,200.50 in all. First few: Նոր կայք');
     await expect(said(page)).toHaveText('');
     await importAll(page, 1);
     expect(people).toEqual([{ name: 'Անի Պետրոսյան' }]);
