@@ -78,7 +78,8 @@ const same = (a, b) => [JSON.stringify(a) === JSON.stringify(b), JSON.stringify(
 const CORE = Deno.readTextFileSync(new URL('../../presence-core.js', import.meta.url));
 const source = (name) => { const at = CORE.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm')); return at < 0 ? '' : CORE.slice(at, CORE.indexOf('\n}', at) + 2); };
 const line = (start) => { const at = CORE.indexOf(`\n${start}`); return at < 0 ? '' : CORE.slice(at, CORE.indexOf('\n', at + 1)); };
-const PARTS = [line('const TO_PUBLISH ='), line('let SAID_PUBLISH ='), ...['toast', 'saidPublish', 'readChanges', 'scheduleChangesRefresh'].map(source)].join('\n');
+const PARTS = [line('const TO_PUBLISH ='), line('let SAID_PUBLISH ='), line('const postNew ='), line('const postWaits ='),   // builder item 921: the refresh also asks which posts still wait
+  ...['toast', 'saidPublish', 'readChanges', 'scheduleChangesRefresh'].map(source)].join('\n');
 
 /** The editor after a save. `waits`: what the server says about the draft, and which draft it says it of. */
 const open = (waits = {}) => {
@@ -87,7 +88,7 @@ const open = (waits = {}) => {
   const ctx = {
     S, window: { ddsToast: (words, kind) => { const t = { words, kind, isConnected: true, remove() { t.isConnected = false; up.splice(up.indexOf(t), 1); } }; up.push(t); return t; } }, tabHeard: () => {},
     api: async () => { const answer = structuredClone(page.waits); await page.gate; if (page.refuse) throw new Error('No.'); return { data: answer }; }, $: () => ({ classList: { contains: () => false } }),
-    ...Object.fromEntries(['renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch'].map((n) => [n, () => {}])),
+    ...Object.fromEntries(['renderPosts', 'renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch'].map((n) => [n, () => {}])),
   };
   const run = new Function(...Object.keys(ctx), `let STALE_TOAST = null, LEFT_FAILED = false, DRAFT_SEED = false, WRITES_ANSWERED = 0, DRAFT_WRITES_OUT = 0, READ = Promise.resolve();
     const debounce = (_k, f) => { READ = f(); };

@@ -109,6 +109,7 @@ const COLLECTION: Record<string, { one: (v: Vocab) => string; many: (v: Vocab) =
 const VERB: Record<string, [string, string]> = {   // action → [one, more]
   create: ['added', 'added'], update: ['changed', 'changed'], delete: ['removed', 'removed'],
   hide: ['hid', 'hid'], show: ['showed again', 'showed again'], reorder: ['reordered', 'reordered'],
+  restore: ['put back', 'put back'],   // builder item 921: a removed one, by Undo or from Versions
 };
 
 export interface Words { text: string; many?: (n: number) => string; area: ChangeArea; where: string; go: string | null; sig: string }

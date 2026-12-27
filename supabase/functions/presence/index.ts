@@ -56,7 +56,7 @@ const { handleVisualKinds, handleVisualGenerate, handleVisualList, handleVisualG
 const { handleAdmin, handleDomain, handleDomainLookup, handleDomainForward, handleClientDomain } = lazyRoutes(() => import('./routes/admin.ts'));
 const { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs } = lazyRoutes(() => import('./routes/content.ts'));
 const { handlePostPublish, handlePostUnpublish, handlePostEmailDraft } = lazyRoutes(() => import('./routes/blog.ts'));
-const { handleDeletedPages, handleDeletedPageRestore } = lazyRoutes(() => import('./routes/deleted_pages.ts'));
+const { handleDeletedPages, handleDeletedPageRestore, handleDeletedPosts, handleItemRestore } = lazyRoutes(() => import('./routes/deleted_pages.ts'));
 const { handlePageLockCreate, handlePageLockList } = lazyRoutes(() => import('./routes/page_locks.ts'));
 const { handleHealth, handleChanges, handleContentTree, handleRestoreToDraft, handleMediaList } = lazyRoutes(() => import('./routes/room.ts'));
 const { handlePublishLockGet, handlePublishLockPut } = lazyRoutes(() => import('./routes/publish_lock.ts'));
@@ -1730,6 +1730,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/pages/refs' && method === 'GET') return handlePageRefs(req, site, cors);
   if (route === '/pages/deleted' && method === 'GET') return handleDeletedPages(site, cors);   // item 154: pages deleted in the last 30 days
   { const dm = route.match(/^\/pages\/deleted\/([0-9a-f-]{36})\/restore$/); if (dm && method === 'POST') return handleDeletedPageRestore(req, db, site, principal, dm[1], cors); }
+  if (route === '/posts/deleted' && method === 'GET') return handleDeletedPosts(site, cors);   // builder item 921: the same for posts, and one row of any list back
+  { const im = route.match(/^\/(offerings|testimonials|faqs|posts)\/([0-9a-f-]{36})\/restore$/); if (im && method === 'POST') return handleItemRestore(req, db, site, principal, im[1], im[2], cors); }
   // items 48 and 120: a page's password (only the key made from it is kept)
   if (route === '/page-locks' && method === 'POST') return handlePageLockCreate(req, site, principal, cors);
   if (route === '/page-locks' && method === 'GET') return handlePageLockList(site, cors);
