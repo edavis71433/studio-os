@@ -32,16 +32,18 @@ is('just after 4 PM Pacific, already tomorrow in London', '2026-12-22T00:12:00Z'
 is('just before midnight Pacific', '2026-12-22T07:58:00Z', LA, 'Dec 21, 2026, 11:58 PM Pacific time');
 is('the same moment, a New York studio', '2026-12-22T07:58:00Z', 'America/New_York', 'Dec 22, 2026, 2:58 AM Eastern time');
 is('midnight itself', '2026-12-22T08:00:00Z', LA, 'Dec 22, 2026, 12:00 AM Pacific time');
-is('no zone set', '2026-12-22T00:12:00Z', '', 'Dec 22, 2026, 12:12 AM UTC');
-is('no zone read', '2026-12-22T00:12:00Z', null, 'Dec 22, 2026, 12:12 AM UTC');
-is('a zone nobody knows', '2026-12-22T00:12:00Z', 'Mars/Base', 'Dec 22, 2026, 12:12 AM UTC');
+// a studio with no zone on file: Pacific, as for every other day it is told (lib/day_in.ts). It was UTC, so a paper signed
+// on the evening of the 21st was "signed on" the 22nd, beside parts due from the 21st
+is('no zone set', '2026-12-22T00:12:00Z', '', 'Dec 21, 2026, 4:12 PM Pacific time');
+is('no zone read', '2026-12-22T00:12:00Z', null, 'Dec 21, 2026, 4:12 PM Pacific time');
+is('a zone nobody knows', '2026-12-22T00:12:00Z', 'Mars/Base', 'Dec 21, 2026, 4:12 PM Pacific time');
 is('UTC picked', '2026-12-22T00:12:00Z', 'Etc/UTC', 'Dec 22, 2026, 12:12 AM UTC');
 is('the clocks go forward: the minute before', '2026-03-08T09:59:00Z', LA, 'Mar 8, 2026, 1:59 AM Pacific time');
 is('…and the minute after', '2026-03-08T10:00:00Z', LA, 'Mar 8, 2026, 3:00 AM Pacific time');
 is('the clocks go back: 1:30 the first time', '2026-11-01T08:30:00Z', LA, 'Nov 1, 2026, 1:30 AM Pacific Daylight time');
 is('…and the second, an hour later', '2026-11-01T09:30:00Z', LA, 'Nov 1, 2026, 1:30 AM Pacific Standard time');
 is('…and later that day, no doubt left', '2026-11-01T18:00:00Z', LA, 'Nov 1, 2026, 10:00 AM Pacific time');
-ok('the day goes by the same clock as the words', signedOn('2026-12-22T00:12:00Z', LA) === '2026-12-21' && signedOn('2026-12-22T00:12:00Z', '') === '2026-12-22');
+ok('the day goes by the same clock as the words', signedOn('2026-12-22T00:12:00Z', LA) === '2026-12-21' && signedOn('2026-12-22T00:12:00Z', '') === '2026-12-21' && signedOn('2026-12-22T00:12:00Z', 'Etc/UTC') === '2026-12-22');
 ok('no moment, no words', signedWords('', LA) === '' && signedWords('soon', LA) === '' && JSON.stringify(signedFacts({ signed_at: null }, LA)) === '{}');
 ok('plain spaces only, so the PDF prints them', !/[^\x20-\x7e]/.test(signedWords('2026-12-22T00:12:00Z', LA)));
 
@@ -55,7 +57,7 @@ ok('printed page: both signatures and the certificate say the same', count(h, W)
 let pdf = latin(contractPdf(K, brand, { tz: LA }));
 ok('PDF: the same three, whole, beside a long email', count(pdf, `(${W})`) === 2 && pdf.includes(`(Signed at: ${W})`) && pdf.includes('(Countersigned)'), pdf.match(/\([^)]*2026[^)]*\)/g));
 h = renderContractDocument(K, brand, null);
-ok('with no zone: UTC by name, all three', count(h, 'Dec 22, 2026, 12:12 AM UTC') === 3);
+ok('with no zone: Pacific by name, all three', count(h, W) === 3);
 
 // ── signing one, end to end ──
 const SITE = 'a0000000-0000-4000-8000-000000000001', DEAL = 'b0000000-0000-4000-8000-000000000001', CON = 'c0000000-0000-4000-8000-000000000001', CT = 'd0000000-0000-4000-8000-000000000001', CL = 'e0000000-0000-4000-8000-000000000001', CUST = 'e0000000-0000-4000-8000-000000000002', CSITE = 'a0000000-0000-4000-8000-000000000002';
@@ -91,7 +93,7 @@ const every = (x) => ({ answer: x.s.body.data?.signed_words, 'signed again': x.a
 for (const [name, iso, tz, words, day] of [
   ['4:12 PM Pacific', '2026-12-22T00:12:00.000Z', LA, W, '2026-12-21'],
   ['11:58 PM Pacific', '2026-12-22T07:58:00.000Z', LA, 'Dec 21, 2026, 11:58 PM Pacific time', '2026-12-21'],
-  ['no zone', '2026-12-22T00:12:00.000Z', '', 'Dec 22, 2026, 12:12 AM UTC', '2026-12-22'],
+  ['no zone', '2026-12-22T00:12:00.000Z', '', W, '2026-12-21'],
 ]) {
   const x = await signAt(iso, tz);
   ok(`${name}: signed, and the moment is stored as it was`, x.s.status === 200 && String(x.row.signed_at).startsWith(iso.slice(0, 16)), [x.s, x.row.signed_at]);

@@ -537,7 +537,7 @@ function agreementStep(c,o){
 // what's next once it's signed: the part or deposit to pay, or that nothing is due yet
 function payHtml(dep,rows,c,paid){
   const p1=rows&&rows[0]&&rows[0].when==='sign'&&dep&&rows[0].amount_cents===dep.amount_cents;
-  const later=p1?rows.slice(1).map(r=>`${money(r.amount_cents)} ${laterWhen(r,c.signed_day)}`):[];
+  const later=p1?rows.slice(1).map(r=>`${money(r.amount_cents)} ${laterWhen(r,c.signed_on)}`):[];
   const then=later.length?`Then ${andList(later)}. Each comes with its own invoice.`:'';
   const head=p1?`Part 1 of ${rows.length}`:'Your deposit';
   if(paid)return `<div class="card next" id="step-pay"><p class="eyebrow">${esc(head)}</p><div class="ok">✓ ${p1?'Part 1 paid':'Deposit paid'} — thank you. Your studio has been told and will kick things off.</div>${then?`<p class="fine">${esc(then)}</p>`:''}</div>`;

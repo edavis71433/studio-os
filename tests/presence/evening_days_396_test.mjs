@@ -77,7 +77,7 @@ const plain = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   ok('the part due 30 days after signing is due 30 days after Dec 21 (it was dated from the 22nd)', dueOf(2) === '2027-01-20', dueOf(2));
   ok('…and the part paid when the work is done has no date', dueOf(3) === null, String(dueOf(3)));
   const v = await view(), c = v.body?.data?.contract || {};
-  ok('the page they signed on is told the day it was signed at the studio, to say when each part comes', v.status === 200 && c.status === 'signed' && c.signed_day === '2026-12-21', JSON.stringify({ at: c.signed_at, day: c.signed_day }));
+  ok('the page they signed on is told the day it was signed at the studio, to say when each part comes', v.status === 200 && c.status === 'signed' && c.signed_on === '2026-12-21', JSON.stringify({ at: c.signed_at, day: c.signed_on }));
   const p = plain(await paper());
   ok('…the same day the signed paper prints', /Riley Park[^]*Dec 21, 2026/.test(p) && !/Dec 22, 2026/.test(p.replace(/Signed at[^]*?UTC/, '')), (p.match(/.{60}Dec 2\d, 2026.{20}/) || [p.slice(0, 200)])[0]);
 
@@ -89,8 +89,14 @@ const plain = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   // a studio somewhere it is already the 22nd
   seed({ zone: 'Asia/Tokyo' });
   await sign();
-  const t = (await view()).body?.data?.contract?.signed_day;
+  const t = (await view()).body?.data?.contract?.signed_on;
   ok('a studio in Tokyo, where it is the 22nd: the 22nd, everywhere', dueOf(1) === '2026-12-22' && dueOf(2) === '2027-01-21' && t === '2026-12-22', JSON.stringify([dueOf(1), dueOf(2), t]));
+
+  // a studio with no zone on file: the day they signed and the days its parts are due go by one clock
+  seed({ zone: '' });
+  await sign();
+  const z = (await view()).body?.data?.contract || {};
+  ok('a studio with no time zone on file: signed on the 21st, and its parts dated from the 21st', dueOf(1) === '2026-12-21' && dueOf(2) === '2027-01-20' && z.signed_on === '2026-12-21' && /Dec 21, 2026, .* Pacific time/.test(z.signed_words), JSON.stringify([dueOf(1), dueOf(2), z.signed_on, z.signed_words]));
 
   // the studio's clock can't be read just then: the signature stands, and the day is Pacific's
   seed();
@@ -98,12 +104,12 @@ const plain = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const f = await sign();
   const fv = await view();
   db.fail.delete('presence_locations');
-  ok('when the studio’s clock can’t be read, it is signed, the parts are made, and the day is Pacific’s', f.status === 200 && dueOf(2) === '2027-01-20' && fv.body?.data?.contract?.signed_day === '2026-12-21', JSON.stringify([f.status, dueOf(2), fv.body?.data?.contract?.signed_day]));
+  ok('when the studio’s clock can’t be read, it is signed, the parts are made, and the day is Pacific’s', f.status === 200 && dueOf(2) === '2027-01-20' && fv.body?.data?.contract?.signed_on === '2026-12-21', JSON.stringify([f.status, dueOf(2), fv.body?.data?.contract?.signed_on]));
 
   // an agreement still out to sign has no day yet
   seed();
   const out = (await view()).body?.data?.contract || {};
-  ok('one still out to sign says no day', out.status === 'sent' && !('signed_day' in out), JSON.stringify(Object.keys(out)));
+  ok('one still out to sign says no day', out.status === 'sent' && !('signed_on' in out), JSON.stringify(Object.keys(out)));
 }
 
 // ═══ Remind now at 5:30 PM ═══
