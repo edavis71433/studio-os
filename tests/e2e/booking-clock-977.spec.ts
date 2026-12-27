@@ -15,7 +15,7 @@ const page0 = (offer: unknown) => withBookingData(`<!doctype html><html lang="en
 const json = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
 
 /** The booking page on Friday, March 5: the clocks go forward on Sunday the 14th. */
-async function visit(page: Page, offer: Record<string, unknown> = OFFER, { month = true } = {}) {
+async function visit(page: Page, offer: Record<string, unknown> = OFFER, { month = true, times = async (d: string): Promise<string[] | null> => [`${d}T09:00`, `${d}T14:30`] } = {}) {
   await pinClock(page, '2027-03-05T18:00:00Z', { ticking: true });
   const booked: Array<Record<string, unknown>> = [];
   await page.route(`${SITE}/**`, (r: Route) => {
@@ -23,12 +23,13 @@ async function visit(page: Page, offer: Record<string, unknown> = OFFER, { month
     if (path === BOOKING_MONTH_PATH && !month) return r.fulfill({ status: 503, body: '' });
     return BOOKING_FILES[path] ? r.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_FILES[path] }) : r.fulfill({ status: 200, contentType: 'text/html', body: page0(offer) });
   });
-  await page.route(`${BK}/**`, (r: Route) => {
+  await page.route(`${BK}/**`, async (r: Route) => {
     const u = new URL(r.request().url()), q = (k: string) => u.searchParams.get(k) || '';
     if (u.pathname.endsWith('/types')) return r.fulfill(json(offer));
     if (u.pathname.endsWith('/ticket')) return r.fulfill(json({ ticket: '1.abc', wait_s: 0 }));
     if (u.pathname.endsWith('/days')) return r.fulfill(json({ today: '2027-03-05', open: ['2027-03-08', '2027-03-20', '2027-04-06'].filter((d) => d >= q('from') && d <= q('to')), next: '2027-03-08T09:00', last: '2027-05-04' }));
-    return r.fulfill(json({ slots: [`${q('date')}T09:00`, `${q('date')}T14:30`] }));
+    const slots = await times(q('date'));
+    return r.fulfill(slots ? json({ slots }) : { status: 503, body: '' });
   });
   await page.route(BK, (r: Route) => { booked.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill(json({ ok: true, status: 'confirmed', message: 'You’re booked for Phone call — Monday, Mar 8 at 9:00 AM Pacific time. A confirmation is on its way to dana@example.com.' })); });
   await page.goto(`${SITE}/book/`);
@@ -72,6 +73,29 @@ test.describe('a visitor in New York', () => {
     await expect(page.locator('input.bk-date')).toBeVisible();
     await expect(said(page)).toBeVisible();
     expect(await said(page).evaluate((p) => !!(p.compareDocumentPosition(document.querySelector('input.bk-date')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  });
+
+  test('reads it once, and only with times: not over a day that has none, and not again when the times of a day they left come late', async ({ page }) => {
+    let come = () => {}, answer: string[] | null = ['2027-03-08T09:00'];
+    await visit(page, OFFER, { times: async (d) => { if (d !== '2027-03-08') return []; await new Promise<void>((r) => { come = r; }); return answer; } });
+    for (const what of ['the times', 'that they couldn’t be read']) {
+      await day(page, /^Monday, March 8, open$/).click();
+      await expect(page.getByText('Finding open times…')).toBeVisible();
+      await expect(said(page), 'no times yet').toHaveCount(0);
+      await day(page, /Back/).click();
+      await expect(page.locator('.bk-cal-title')).toHaveText('March 2027');
+      const late = page.waitForResponse(/\/slots\?/);
+      come();
+      await (await late).finished();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await expect(page.locator('.booking-widget .bk-slots, .booking-widget .bk-slot'), `${what}, come late`).toHaveCount(0);
+      await expect(page.locator('.booking-widget'), `${what}, come late`).not.toContainText('couldn’t load');
+      await expect(said(page), 'above the days, once').toHaveCount(1);
+      answer = null;
+    }
+    await day(page, /^Saturday, March 20, open$/).click();
+    await expect(page.getByText('No open times that day — try another.')).toBeVisible();
+    await expect(said(page), 'a day with no times').toHaveCount(0);
   });
 
   test('sees the form as it was while the server sends no words for the clock', async ({ page }) => {
