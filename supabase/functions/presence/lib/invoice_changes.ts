@@ -193,7 +193,8 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   // Sales item 438: a note typed on an invoice for one plain amount is printed under its line, so it gets that line: its
   // title, for the whole amount. The note used to take its place
   const title = String(patch.title ?? inv.title ?? '') || 'Invoice', has = 'lines' in patch ? patch.lines : inv.lines;
-  if (changes.some((c) => c.field === 'description') && typedNote({ title, description: patch.description }) && !(Array.isArray(has) && has.length)) patch.lines = [{ label: title, qty: 1, amount_cents: (amount ?? was) + partsPaidCents }];
+  // (the same when the note was there already and it is the lines that went, as when the tax is unticked)
+  if (('lines' in patch || changes.some((c) => c.field === 'description')) && typedNote({ title, description: patch.description ?? inv.description }) && !(Array.isArray(has) && has.length)) patch.lines = [{ label: title, qty: 1, amount_cents: (amount ?? was) + partsPaidCents }];
   // Dec 13 2026 review, 04 #4: the stored late fee follows its line. Taking the "Late fee" line off
   // (or changing it) with Change left late_fee_cents as it was: the balance invoice billed the fee
   // again, Waive took a second fee off, and every reminder still said a late fee was in the amount.

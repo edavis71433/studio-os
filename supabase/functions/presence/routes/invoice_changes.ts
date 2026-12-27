@@ -29,6 +29,7 @@ import { callerToday } from '../lib/sales_lifecycle.ts';
 import { validateInvoiceEdit, changeWords, validateMoneyBack, remindNowSlot } from '../lib/invoice_changes.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
 import { mintPayLink, sameLink } from '../lib/pay_link.ts';
+import { typedNote } from '../lib/invoice_note.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -371,7 +372,7 @@ export function waiveNote(no: string, purpose: unknown, feeCents: number, nowCen
   return `We took the late fee of ${usd(feeCents)} off ${purpose === 'deposit' ? 'the deposit request' : 'the invoice'}${no ? ' ' + no : ''}, so it now comes to ${usd(nowCents)}. Please use this link: the one in our last email no longer works.`;
 }
 /** The invoice's lines with its late fee line taken off; null when what is left is one plain line. Pure. */
-export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label: string; qty: number; amount_cents: number }> | null {
+export function linesWithoutFee(lines: unknown, feeCents: number, inv: { title?: unknown; description?: unknown } | null = null): Array<{ label: string; qty: number; amount_cents: number }> | null {
   const all = Array.isArray(lines) ? (lines as any[]).filter(Boolean) : [];
   let gone = false;
   const left = all.filter((l) => {
@@ -380,7 +381,8 @@ export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label
   });
   // sales item 392: one line typed as a quantity and a price each stays; a plain amount goes back to being one. 427: a
   // cost's own line stays too: without it the cost reads as not billed yet, and the next invoice bills it again
-  return left.length > 1 || (left.length === 1 && (Number.isInteger(left[0].unit_cents) || /^cost:/i.test(String(left[0].label || '').trim()))) ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
+  // 438: and the line a typed note is printed under: with none, the note takes its place
+  return left.length > 1 || (left.length === 1 && (Number.isInteger(left[0].unit_cents) || /^cost:/i.test(String(left[0].label || '').trim()) || !!typedNote(inv))) ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
 }
 export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
@@ -400,7 +402,7 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   const hadLink = !!inv.stripe_url;
   const at = nowIso();
   const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=${INV_COLS_0297}`,
-    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee, inv), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
   let updated = up.ok ? (rows(up)[0] || null) : null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed just now (it may have been paid). Nothing changed. Reload and take another look.' }, 409, cors);
   // its link was for the amount with the fee: it comes off, and the amount without it gets its own

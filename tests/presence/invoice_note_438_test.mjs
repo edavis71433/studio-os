@@ -117,6 +117,19 @@ ok('part of it already paid: its line is the whole amount, as every line list is
   seed([stored(plain)], { presence_customer_costs: [COST] }); await change({ title: 'Balance at launch', description: THANKS });
   ok('…a cost billed on it stays billed on it: only a line taken off lets one go', db.tables.presence_customer_costs[0].invoice_id === INV && row().lines?.length === 1, [db.tables.presence_customer_costs[0], row().lines]); }
 
+// The note was there first, and it is the lines that go: a fee waived, a tax unticked, a page that sends no lines. Back to one
+// plain amount, the note took its line's place on the paper, the PDF and the bookkeeper's file
+const UNDER = /\|Balance at launch\|\$500\.00\|Amount due\|\$500\.00\|Note\|Thank you for choosing us\|/, reads = () => row().amount_cents === 50000 && UNDER.test(text(paper(row())));
+const OWN = { label: 'Balance at launch', qty: 1, amount_cents: 50000 }, FEE = { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 };
+const waived = async (description) => { seed([stored({ ...plain, description, amount_cents: 52500, late_fee_cents: 2500, lines: [OWN, FEE] })]); r = await call(CH.handleInvoiceWaiveLateFee, INV, { resend: false }); };
+await waived(THANKS); ok('the late fee waived: the note is still a note, under the line it was under', r.status === 200 && reads(), [r.body, row()]);
+await waived(plain.description); ok('…and with no note it is a plain amount again, as it was', r.status === 200 && row().lines === null && quiet(row()), [r.body, row()]);
+const untick = async (description) => { seed([stored({ ...plain, description, amount_cents: 54750, lines: [{ ...OWN, taxed: true }, { label: 'Tax (9.5%)', qty: 1, amount_cents: 4750, tax_pct: 9.5 }] })], { presence_settings: [{ site_id: SITE, invoice_tax_rate: 9.5 }] }); r = await change({ title: 'Balance at launch', description, amount_cents: 50000, lines: [{ ...OWN, taxed: false }] }); };
+await untick(THANKS); ok('the tax unticked, the note untouched: the same', r.status === 200 && reads(), [r.body, row()]);
+await untick(plain.description); ok('…and with no note it is a plain amount again', r.status === 200 && row().lines === null && quiet(row()), [r.body, row()]);
+seed([stored({ ...plain, description: THANKS, amount_cents: 60000, lines: [{ ...OWN, amount_cents: 60000 }] })]); r = await change({ title: 'Balance at launch', amount_cents: 50000, lines: null });
+ok('a page that sends no lines: the same', r.status === 200 && reads(), [r.body, row()]);
+
 // ── 4. Stripe's rule: the same key with other words is refused, and a new key would be a second link ──
 seed([stored({ ...plain, description: THANKS })]); r = await send();
 ok('an invoice that holds its link is never asked for again', r.status === 200 && !Object.keys(byKey).length && row().stripe_payment_link_id === 'plink_old', [r.status, Object.keys(byKey)]);
