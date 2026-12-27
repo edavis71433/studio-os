@@ -68,6 +68,7 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const P = '../../supabase/functions/presence';
+const { withClock } = await import('./clock.mjs');
 const { runMonthlyReports } = await import(`${P}/ops/monthly_report.ts`);
 const { runTrafficSpikes } = await import(`${P}/ops/traffic_spikes.ts`);
 const { svcPages } = await import(`${P}/lib/db.ts`);
@@ -238,7 +239,8 @@ ok('a sent month goes on top of the earlier ones', JSON.stringify(stored().sent_
   const lb = await list.json();
   ok('the client’s list is exactly the months that went out, newest first, named', list.status === 200 && JSON.stringify(lb.data.reports) === JSON.stringify([{ month: '2026-11', label: 'November 2026' }, { month: '2026-10', label: 'October 2026' }, { month: '2026-09', label: 'September 2026' }]), JSON.stringify(lb));
   zone = 'America/New_York'; visitReads.length = 0;
-  const pdf = await quiet(() => MR.handleClientReportPdf(SITE, '2026-10', {}));
+  // drawn on the day the runs above are on: visits are kept 180 days, and a month older than that isn't read any more (item 699)
+  const pdf = await quiet(() => withClock(DEC2, () => MR.handleClientReportPdf(SITE, '2026-10', {})));
   const bytes = new Uint8Array(await pdf.arrayBuffer());
   ok('a listed month comes back as its PDF, named for download', pdf.status === 200 && pdf.headers.get('Content-Type') === 'application/pdf' && /attachment; filename=".+\.pdf"/.test(pdf.headers.get('Content-Disposition') || '') && /Content-Disposition/.test(pdf.headers.get('Access-Control-Expose-Headers') || '') && new TextDecoder().decode(bytes.slice(0, 5)) === '%PDF-');
   ok('…drawn from October on the site’s own clock', visitReads.some((q) => q.includes('2026-10-01T04:00:00.000Z') && q.includes('2026-11-01T04:00:00.000Z')), visitReads.join(' | ').slice(0, 300));
