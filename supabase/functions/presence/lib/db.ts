@@ -106,6 +106,15 @@ function forgetTickReads(table: string) {
 }
 const copyOf = (r: { ok: boolean; status: number; json: any; text: string }) => ({ ...r, json: r.json === null || r.json === undefined ? r.json : structuredClone(r.json) });
 
+// ── Half an emoji is never written (Dec 26 2026) ──────────────────────────────
+// Words are cut to a length in about a thousand places, and a cut can land inside an emoji, which is two halves to
+// JavaScript. The database refuses the half that is left, and the whole write with it: a photo from another website, an
+// email, a publish. JSON.stringify writes a whole emoji as itself and a half as an escape (\ud83d), so a half is easy to
+// find: a typed backslash (written as two) and a pair written as two escapes are stepped over. half_an_emoji_test.mjs.
+const HALVES = /\\(?:\\|ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}|ud[89a-f][0-9a-f]{2})/g;
+const withoutHalves = (init: RequestInit): RequestInit => typeof init.body === 'string' && init.body.includes('\\ud')
+  ? { ...init, body: init.body.replace(HALVES, (m) => (m.length === 6 ? '' : m)) } : init;
+
 export async function svc(path: string, init: RequestInit = {}) {
   const method = (init.method || 'GET').toUpperCase();
   // a plain read during a run: the first chore's answer serves the rest
@@ -128,7 +137,7 @@ export async function svc(path: string, init: RequestInit = {}) {
 async function svcRaw(path: string, init: RequestInit = {}) {
   noteWrite(path, init);
   const r = await fetch(`${REST}/${path}`, {
-    ...init,
+    ...withoutHalves(init),
     headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
     signal: init.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS),
   });
@@ -259,7 +268,7 @@ export async function* svcPaged(path: string, order: string, pageSize = 100, max
 export async function asUser(jwt: string, path: string, init: RequestInit = {}) {
   noteWrite(path, init);
   const r = await fetch(`${REST}/${path}`, {
-    ...init,
+    ...withoutHalves(init),
     headers: { apikey: SB_ANON, Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
     signal: init.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS),
   });
