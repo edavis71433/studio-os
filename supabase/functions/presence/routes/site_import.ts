@@ -224,7 +224,7 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       await saveDone();
       known.set(knownKey(path), saved.slug);
       room = { ...room, pages: room.pages - 1 };
-      results.push({ url, path, state: 'in', kind, slug: saved.slug, title, sections: saved.sections, left_out: saved.leftOut, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut });
+      results.push({ url, path, state: 'in', kind, slug: saved.slug, title, sections: saved.sections, left_out: saved.leftOut + (read.cut ? 1 : 0), photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut });
     } else {
       const title = (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Post').slice(0, 120);
       const text = oldPostText(read.nodes, title);
@@ -241,7 +241,7 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       await saveDone();
       room = { ...room, posts: room.posts - 1 };
       // item 731 (L09 #9): a post past the most one holds says so
-      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut, ...(text.cut ? { cut: true, message: 'That post was long: its first 19,000 characters came in. Add the rest by hand.' } : {}) });
+      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut, ...(text.cut || read.cut ? { cut: true, message: `That post was very long: its first ${text.body.length.toLocaleString('en-US')} characters came in. Add the rest as a second post.` } : {}) });
     }
   }
   const fw = fwSaved + (forwards.length ? await addForwards(site, forwards) : 0);

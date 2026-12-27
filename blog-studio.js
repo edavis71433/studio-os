@@ -34,6 +34,8 @@
 .bs-bar b{font-weight:700}.bs-bar i{font-family:Georgia,serif;font-style:italic;font-size:15px}
 .bs-post{max-width:700px;margin:0 auto;padding:44px 24px 140px;padding-right:24px}
 .bs.has-card .bs-post{margin-right:max(24px,calc(50% - 350px + 190px));margin-left:max(24px,calc(50% - 350px - 190px))}
+.bs-long{position:sticky;top:72px;z-index:2;margin:0 0 20px;padding:12px 16px;border-radius:14px;background:var(--dds-warn-soft,#fbf1e2);color:var(--dds-ink,#171522);box-shadow:var(--dds-shadow,0 8px 24px -8px rgba(23,21,34,.18));font:14px/1.45 var(--dds-sans,Inter,system-ui,sans-serif)}
+.bs-long[hidden]{display:none}
 .bs-kicker{color:var(--bs-accent);font:700 12px/1.2 var(--bs-body);letter-spacing:.12em;text-transform:uppercase;margin:0 0 12px;min-height:14px}
 .bs-title{display:block;width:100%;border:0;background:transparent;color:var(--bs-ink);font:700 clamp(30px,5vw,46px)/1.15 var(--bs-display);resize:none;padding:0;margin:0;overflow:hidden}
 .bs-title::placeholder{color:var(--bs-soft);opacity:.7}
@@ -98,7 +100,7 @@
 .bs-done .out{background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line-strong,#d6d4e2)}
 .bs-done .x{position:absolute;top:10px;right:10px;background:none;border:0;color:var(--dds-soft,#55526a);padding:8px;min-height:36px}
 .bs-tools{display:none}
-.bs.previewing .bs-card,.bs.previewing .bs-tools,.bs.previewing .bs-cover .bs-pill,.bs.previewing .bs-bar>:not(.bs-back):not(.bs-endpv){display:none!important}
+.bs.previewing .bs-card,.bs.previewing .bs-long,.bs.previewing .bs-tools,.bs.previewing .bs-cover .bs-pill,.bs.previewing .bs-bar>:not(.bs-back):not(.bs-endpv){display:none!important}
 .bs.previewing .bs-post{margin:0 auto!important}
 .bs-bar .bs-endpv{background:var(--dds-p-soft,#f0ebfd);color:var(--dds-p,#6d3fd4);font-weight:600}
 @media (max-width:900px){.bs.has-card .bs-post{margin:0 auto}.bs-card{left:0;right:0;top:auto;bottom:0;width:auto;max-height:78vh;border-radius:24px 24px 0 0}.bs-bar .bs-fmt,.bs-bar .bs-photo,.bs-bar .bs-preview,.bs-bar .bs-sep{display:none}
@@ -158,8 +160,11 @@
     flush();
     return out.join("") || "<p><br></p>";
   }
+  /** The most characters a post holds: lib/blog.ts POST_BODY_MAX, the same number (builder item 1017). */
+  const POST_MAX = 200000;
   /** The editor's blocks as the post's markdown. Anything pasted or typed that isn't one of
-   *  the post's own kinds of block comes back as plain words. */
+   *  the post's own kinds of block comes back as plain words. It is never cut: a post past POST_MAX
+   *  isn't saved, and says so (the end of a post over 20,000 characters used to be dropped here). */
   function htmlToMd(root) {
     const inline = (node) => {
       let s = "";
@@ -195,7 +200,7 @@
       const ls = lines(inline(n)); if (ls.length) blocks.push(ls.join("\n"));
     });
     walk(root);
-    return blocks.join("\n\n").slice(0, 20000);
+    return blocks.join("\n\n");
   }
 
   /* ── the site's clock ── */
@@ -243,13 +248,14 @@
 
     // the post, as it will look
     const art = h("article", "bs-post");
+    const long = h("p", "bs-long"); long.id = "bsLong"; long.hidden = true;
     const kicker = h("p", "bs-kicker");
     const title = h("textarea", "bs-title"); title.rows = 1; title.maxLength = 160; title.placeholder = "Give it a title"; title.setAttribute("aria-label", "Title"); title.value = p.title === "Untitled post" ? "" : (p.title || "");
     const byline = h("p", "bs-byline");
     const cover = h("div", "bs-cover");
     const body = h("div", "bs-body"); body.contentEditable = "true"; body.setAttribute("role", "textbox"); body.setAttribute("aria-multiline", "true"); body.setAttribute("aria-label", "The post"); body.dataset.placeholder = "Start writing. Add a photo from the bar above.";
     body.innerHTML = mdToHtml(p.body_md, host.mediaOf);
-    art.append(kicker, title, byline, cover, body);
+    art.append(long, kicker, title, byline, cover, body);
     scroll.appendChild(art);
 
     // phone tools
@@ -270,14 +276,16 @@
     if (phone()) { card.hidden = true; root.classList.remove("has-card"); }
 
     /* saving: one PATCH at a time, the latest words win */
-    let saving = false, again = null, failed = false, liveDirty = false, closed = false;
+    let saving = false, again = null, failed = false, liveDirty = false, closed = false, over = 0;   // over: characters past the most a post holds
     const label = () => {
       const dot = (cls) => `<span class="bs-dot${cls ? " " + cls : ""}"></span>`;
+      if (over) { state.innerHTML = dot("warn") + escH(`${p.status === "scheduled" ? "Scheduled" : p.status === "published" ? "Live" : "Draft"} · Too long to save`); return; }
       const tail = failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
-      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot("sched") + escH(`Scheduled · ${whenWords(p.published_at, tz)}`);
+      // item 1017: a live or scheduled post says it too when a save failed (it said only "Live", or its day)
+      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot(failed ? "warn" : "sched") + escH(`Scheduled · ${failed ? tail : whenWords(p.published_at, tz)}`);
       // builder item 458: a post published before the site's first publish isn't on anything yet
       else if (p.status === "published" && !host.siteLive) state.innerHTML = dot("sched") + escH(`Goes out with your first publish · ${tail}`);
-      else if (p.status === "published") state.innerHTML = dot(liveDirty ? "warn" : "") + escH(liveDirty ? `Live · ${tail === "Saved" ? "Edits not on your site yet" : tail}` : "Live");
+      else if (p.status === "published") { const more = tail !== "Saved" ? tail : liveDirty ? "Edits not on your site yet" : ""; state.innerHTML = dot(more ? "warn" : "") + escH(more ? `Live · ${more}` : "Live"); }
       else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
     };
     async function flush() {
@@ -289,7 +297,26 @@
       if (again && !failed) flush();
     }
     let timer = null;
-    const queue = (patch, now) => { again = { ...(again || {}), ...patch }; label(); clearTimeout(timer); timer = setTimeout(flush, now ? 0 : 700); };
+    /* Builder item 1017: a post past the most one holds stays whole on the screen and isn't sent; its title and settings
+       still save. It says how much is over until it fits, and then saves by itself. */
+    const nfmt = (n) => n.toLocaleString("en-US");
+    const tooLong = () => `${nfmt(over)} character${over === 1 ? "" : "s"} too long to save. A post holds ${nfmt(POST_MAX)}, about 33,000 words.`;
+    function fits(md) {
+      over = Math.max(0, md.length - POST_MAX);
+      long.hidden = !over; long.textContent = over ? `This post is ${tooLong()} Everything you wrote is still here. Move the end to a second post, and this one saves by itself.` : "";
+      if (over) body.setAttribute("aria-describedby", "bsLong"); else body.removeAttribute("aria-describedby");
+      return !over;
+    }
+    const queue = (patch, now) => {
+      if (typeof patch.body_md === "string" && !fits(patch.body_md)) { const { body_md: _kept, ...rest } = patch; patch = rest; }
+      if (Object.keys(patch).length) again = { ...(again || {}), ...patch };
+      label(); clearTimeout(timer); timer = setTimeout(flush, now ? 0 : 700);
+    };
+    /** Words that aren't saved don't go out: the site would get the post as it was before them. True when there are some. */
+    const unsaved = () => {
+      if (over) host.toast(`This post can’t go out yet: it is ${tooLong()}`, true);
+      return !!over || !!(failed && again);   // a save that failed has said why
+    };
     const settle = async () => { clearTimeout(timer); await flush(); while (saving) await new Promise((r) => setTimeout(r, 60)); if (again && !failed) await flush(); };
     const grow = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
     title.addEventListener("input", () => { grow(); queue({ title: title.value.trim() || "Untitled post" }); if (!p.published_at && !p._slugTouched) { const s = slugify(title.value); if (s) { p._slugDraft = s; const a = card.querySelector("#bsSlug"); if (a) a.value = s; } } });
@@ -333,8 +360,8 @@
     body.addEventListener("click", (e) => { const f = e.target.closest(".bs-fig"); if (f && !e.target.closest(".bs-figtools")) selectFig(f); else if (!f) selectFig(null); });
     const refreshFig = (f) => { const n = h("div"); n.innerHTML = figureHtml(f.dataset.media, f.dataset.alt, f.dataset.caption, host.mediaOf); const nf = n.firstChild; f.replaceWith(nf); selectFig(nf); queue({ body_md: htmlToMd(body) }); };
     fReplace.addEventListener("click", () => host.openPicker((id) => { if (!id || !figOn) return; const m = host.mediaOf(id) || {}; figOn.dataset.media = id; figOn.dataset.alt = m.alt_text || figOn.dataset.alt || ""; refreshFig(figOn); }));
-    fDesc.addEventListener("click", () => { const f = figOn; host.askText("Describe this photo", { hint: "For people who can’t see it, and for Google.", value: f.dataset.alt || "", ok: "Save" }).then((v) => { if (v == null) return; f.dataset.alt = v.trim().slice(0, 200); refreshFig(f); }); });
-    fCap.addEventListener("click", () => { const f = figOn; host.askText("A caption under the photo", { hint: "Leave it empty for none.", value: f.dataset.caption || "", ok: "Save" }).then((v) => { if (v == null) return; f.dataset.caption = v.trim().slice(0, 200); refreshFig(f); }); });
+    fDesc.addEventListener("click", () => { const f = figOn; host.askText("Describe this photo", { hint: "For people who can’t see it, and for Google. Up to 200 characters.", value: f.dataset.alt || "", ok: "Save", max: 200 }).then((v) => { if (v == null) return; f.dataset.alt = v.trim().slice(0, 200); refreshFig(f); }); });
+    fCap.addEventListener("click", () => { const f = figOn; host.askText("A caption under the photo", { hint: "Up to 200 characters. Leave it empty for none.", value: f.dataset.caption || "", ok: "Save", max: 200 }).then((v) => { if (v == null) return; f.dataset.caption = v.trim().slice(0, 200); refreshFig(f); }); });
     fRm.addEventListener("click", () => { const f = figOn; selectFig(null); if (f) f.remove(); queue({ body_md: htmlToMd(body) }); });
     let lastRange = null;
     document.addEventListener("selectionchange", () => { const s = window.getSelection(); if (s && s.rangeCount && body.contains(s.anchorNode)) lastRange = s.getRangeAt(0).cloneRange(); });
@@ -482,7 +509,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       if (k === "now" || k === "update") await publishNow(k === "update");
     });
     async function schedule(when) {
-      await settle();
+      await settle(); if (unsaved()) return;
       try {
         const r = await host.api("PATCH", `/posts/${p.id}`, { status: "scheduled", published_at: when, ...(p._slugDraft && !p.published_at && !p._slugTouched ? { slug: p._slugDraft } : {}) });
         Object.assign(p, r.data); host.onSaved(p); paintCard(); paintByline(); label();
@@ -505,7 +532,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       if (off) { paintCard(); paintByline(); label(); }
     }
     async function publishNow(update) {
-      await settle();
+      await settle(); if (unsaved()) return;
       if (!p.title || p.title === "Untitled post" || !htmlToMd(body).trim()) { host.toast("Give it a title and write something first.", true); return; }
       pub.disabled = true; const was = pub.innerHTML; pub.innerHTML = "<span>Publishing…</span>";
       try {
@@ -544,7 +571,9 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         await settle();
         // Builder item 251: the screen used to close after one failed save and the words went with
         // it. It stays open: Try again sends them once more; Leave anyway is the writer's own choice.
-        if (failed && again) {
+        if (over) {
+          if (!window.ddsConfirm || !(await window.ddsConfirm({ title: "This post is too long to save", text: `It is ${tooLong()} What you wrote since the last save is only here. Keep it open and move the end to a second post, or leave and lose it.`, yes: "Leave anyway", no: "Keep it open", danger: true }))) return;
+        } else if (failed && again) {
           const leave = window.ddsConfirm ? await window.ddsConfirm({ title: "This post isn’t saved yet", text: "The last save didn’t go through, so the words you wrote since are only here. Try again, or leave and lose them.", yes: "Leave anyway", no: "Try again", danger: true }) : false;
           if (!leave) { await settle(); if (failed && again) { label(); return; } }
         }
@@ -568,8 +597,8 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     paintCover(); paintByline(); paintCard(); label();
     setTimeout(() => { grow(); (title.value ? body : title).focus(); }, 0);
     // retry: send what failed (the Try again line, `online`); dirty: words not on the server yet
-    OPEN = { close, post: p, flush: settle, retry: () => { if (again && !saving) { clearTimeout(timer); flush(); } }, dirty: () => !!(again || saving) };
+    OPEN = { close, post: p, flush: settle, retry: () => { if (again && !saving) { clearTimeout(timer); flush(); } }, dirty: () => !!(again || saving || over) };
     return OPEN;
   }
-  window.DDSBlogStudio = { open, mdToHtml, htmlToMd, zonedToUtc, utcToZoned, whenWords, slugify, current: () => OPEN };
+  window.DDSBlogStudio = { open, mdToHtml, htmlToMd, bodyMax: POST_MAX, zonedToUtc, utcToZoned, whenWords, slugify, current: () => OPEN };
 })();

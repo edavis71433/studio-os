@@ -13,6 +13,7 @@ import { buildFactSheet } from './facts.ts';
 import { factGuard, selfCheck } from './guard.ts';
 import { packFor } from './pack.ts';
 import { WRITER_SYSTEM_BASE } from './model.ts';
+import { FIELD_CAPS } from './contract.ts';
 import type { EditorKind, WriterPayload, WriterOption, ComparePack } from './contract.ts';
 import type { ModelFn } from './model.ts';
 import type { FactSheet } from './facts.ts';
@@ -80,6 +81,7 @@ export function buildBefore(kind: EditorKind, facts: FactSheet, targetId: string
   if (kind === 'edit_post') {
     const p = facts.posts_full.find((x) => x.id === targetId);
     if (!p) return { before: {}, ok: false, error: 'target_not_found' };
+    if (p.cut) return { before: {}, ok: false, error: 'post_too_long' };
     return { before: { title: p.title, body_md: p.body_md, excerpt: p.excerpt }, ok: true };
   }
   if (kind === 'edit_document') {
@@ -214,7 +216,7 @@ export function sanitizeEditPayload(raw: WriterPayload | undefined, kind: Editor
   if (Array.isArray(raw.posts_edit) && kind === 'edit_post') {
     const ids = new Set(facts.posts_full.map((x) => x.id));
     p.posts_edit = raw.posts_edit.slice(0, 3)
-      .map((x) => ({ id: String(x?.id || ''), title: s(x?.title, 160), body_md: s(x?.body_md, 20000), excerpt: s(x?.excerpt, 300) || undefined }))
+      .map((x) => ({ id: String(x?.id || ''), title: s(x?.title, 160), body_md: s(x?.body_md, FIELD_CAPS.post_body), excerpt: s(x?.excerpt, 300) || undefined }))
       .filter((x) => ids.has(x.id) && x.title && x.body_md);
     if (!p.posts_edit.length) delete p.posts_edit;
   }

@@ -128,12 +128,23 @@ export function eventDays(b: unknown, tz?: string): string[] {
 /** Every section a snapshot's settings can put on the site: the home page's and each of
  *  the owner's own pages'. The render hides a section outside its window on any page, but
  *  the sweep looked only at the home page, so a timed section on another page never
- *  appeared or came down by itself (item 90, Nov 8 2026). Pure. */
+ *  appeared or came down by itself (item 90, Nov 8 2026). The announcement bar counts as one
+ *  that comes down as its last day ends (item 1007). Pure. */
 export function windowedBlocks(settings: unknown, locations?: unknown): unknown[] {
-  const s = (settings && typeof settings === 'object') ? settings as { blocks?: unknown; pages?: unknown } : {};
+  const s = (settings && typeof settings === 'object') ? settings as { blocks?: unknown; pages?: unknown; announcement?: unknown } : {};
   const home = Array.isArray(s.blocks) ? s.blocks : [];
   const pages = Array.isArray(s.pages) ? (s.pages as Array<{ blocks?: unknown }>).flatMap((p) => (p && Array.isArray(p.blocks) ? p.blocks : [])) : [];
-  return [...home, ...pages, ...specialDateEnds(locations)];
+  const barEnds = barEnd(s.announcement, locations);
+  return [...home, ...pages, ...(barEnds ? [{ show_until: barEnds }] : []), ...specialDateEnds(locations)];
+}
+
+/** The moment the announcement bar comes off: as its last day ends where the business is; null for a bar with no last day,
+ *  or no words. The page is drawn by it (lib/template_kit.ts), and the sweep above sends the site again by it, so the two
+ *  can't disagree. Pure. */
+export function barEnd(bar: unknown, locations?: unknown): string | null {
+  const b = (bar && typeof bar === 'object') ? bar as { text?: unknown; expires_at?: unknown } : {};
+  const last = /^\d{4}-\d\d-\d\d/.exec(String(b.expires_at || ''))?.[0];
+  return last && String(b.text || '').trim() ? dayEndIn(last, siteZone(locations)) : null;
 }
 
 /** Builder item 475: a special date comes off the hours list at the end of its day in the business's
