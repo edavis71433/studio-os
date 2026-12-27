@@ -109,6 +109,8 @@ const CASES: Case[] = [
     open: async (page) => { await page.locator('#composer [data-ct="task"]').click(); await page.locator('#taskTitle').fill('Call Sam'); return { box: page.locator('#taskDue'), go: page.locator('#taskGo') }; } },
   { name: 'the record: a date field of the studio’s own', where: `${RECORD}&tab=details`, date: '04012027', how: 'PATCH /sales/contacts/:id', want: { custom: { care: '2027-04-01' } },
     open: async (page) => { await page.locator('#editContact').click(); return { box: page.locator('[data-cf="care"]'), go: page.locator('#ec-save') }; } },
+  { name: 'the record: the day of logged time', where: RECORD, api: { '/sales/time': { data: { month: '2026-11', today: '2026-11-22', total_minutes: 0, total_words: '', note_max: 500, entries: [], has_report: false } } }, date: '11202026', how: 'POST /sales/time', want: { minutes: 45, day: '2026-11-20' },
+    open: async (page) => { const c = page.getByRole('region', { name: 'Time', exact: true }); await c.getByRole('button', { name: 'Log time' }).click(); await page.locator('#ct-min').fill('45'); return { box: page.locator('#ct-day'), go: c.locator('[data-save]') }; } },
 
   // ── a deal in Pipeline ──
   { name: 'Pipeline: a deal’s Expected close', where: `/pipeline.html?deal=${DEAL}`, date: '01152027', how: 'PATCH /sales/deals/:id', want: { expected_close: '2027-01-15' },
@@ -251,7 +253,7 @@ test.describe('a date without its whole year is said, and nothing is saved (sale
 // On a phone and a tablet a date is picked from a wheel, which has no half years. The words themselves are drawn here as
 // the date rule leaves the box (shell-kit.js), to see that they fit on every device.
 test.describe('the words fit', () => {
-  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call']) test(name, async ({ page }) => {
+  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'the record: the day of logged time', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call']) test(name, async ({ page }) => {
     await pinClock(page);
     const c = CASES.find((x) => x.name === name)!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
     await expect(box).toBeVisible();

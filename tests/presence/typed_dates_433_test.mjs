@@ -13,7 +13,7 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT = new URL('../../', import.meta.url);
 const read = (f) => Deno.readTextFile(new URL(f, ROOT));
-const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js'].map(async (f) => [f, await read(f)])));
+const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js'].map(async (f) => [f, await read(f)])));
 
 // ═══ A. the question ═══
 // The real amount.js on a page of stand-in boxes, each on a line of its own.
@@ -82,6 +82,7 @@ const BOXES = {
     endDate: 'a new last day typed with a short year is said beside its box, and nothing is saved', 'gb-on': 'the record: the day money was given back', logDate: 'the record: the day of a call', logFollow: 'the record: the day to follow up',
     'pf-on': 'the record: the day a payment came', 'st-from': 'the record: a statement’s first day', 'st-to': 'the record: a statement’s last day', taskDue: 'the record: a to-do’s Due',
   },
+  'customer-time.js': { 'ct-day': 'the record: the day of logged time' },
   'pipeline.html': {
     ced: 'Pipeline: an Expected close changed in the table', 'con-term-*': 'Pipeline: an agreement’s Renewal date', 'dt-due': 'Pipeline: a to-do’s Due', 'ed-close': 'Pipeline: a deal’s Expected close', 'ed-nextat': 'Pipeline: the day of its next step',
     'f-close': 'Pipeline: a new deal’s Expected close', 'mf-due': 'Pipeline: a sent invoice’s Due', on: 'Pipeline: the day a payment came', 'pl-baldue': 'Pipeline: a payment plan’s first payment', 'pl-firstdue': 'Pipeline: a payment plan’s first payment',
