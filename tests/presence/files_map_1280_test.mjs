@@ -42,14 +42,14 @@ const body = async (res) => ({ status: res.status, json: await res.json().catch(
 const list = async () => (await quiet(async () => body(await A.handleAssetsList(new Request('http://stub.local/assets'), site, {})))).json?.data;
 const used = async () => !!(await list())?.assets?.find((a) => a.id === MAP)?.in_use;
 const panel = async (id = MAP) => (await quiet(async () => body(await A.handleAssetDetail(site, id, {})))).json?.data || {};
-const unused = async () => { const d = (await quiet(async () => body(await A.handleAssetsHealth(site, {})))).json?.data?.findings || []; return JSON.stringify(d.find((f) => /unused/.test(f.key || f.kind || f.type || '')) || {}); };
+const unused = async () => ((await quiet(async () => body(await A.handleAssetsHealth(site, {})))).json?.data?.findings || []).filter((f) => f.kind === 'unused').map((f) => f.asset_id);
 const mapHere = (over = {}) => ({ id: 'b1', type: 'map', title: 'Find us', address: '', image_media_id: '', ...over });
 
 { // the report's own case: a site with an address, its map drawn, and nothing else about a map anywhere
   start();
   const l = await list(), p = await panel(), left = await unused();
   ok('1280: its card says it is on the site (was: “Not on your site”)', l.assets.find((a) => a.id === MAP).in_use === true && l.assets.find((a) => a.id === PHOTO).in_use === false, JSON.stringify(l.assets.map((a) => [a.id, a.in_use])));
-  ok('1280: the line on top no longer counts it, and still counts a photo nothing uses', !left.includes(MAP) && left.includes(PHOTO), left);
+  ok('1280: the line on top no longer counts it, and still counts a photo nothing uses', JSON.stringify(left) === JSON.stringify([PHOTO]), String(left));
   ok('1280: its panel names the place (was: “Not used anywhere yet”)', p.usage?.length === 1 && p.usage[0].label === 'the map of your address, on your Contact page' && p.summary.headline === 'Used as the map of your address, on your Contact page.' && p.asset.in_use === true, JSON.stringify([p.usage, p.summary]));
   ok('1280: …as a place that doesn’t hold a Delete back', p.usage?.[0]?.holds === false && p.usage_complete === true);
   ok('1280: another photo’s panel says nothing of it', (await panel(PHOTO)).usage?.length === 0);
