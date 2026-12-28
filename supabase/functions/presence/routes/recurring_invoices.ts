@@ -25,7 +25,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, mustRows, ReadFailed } from '../lib/db.ts';
 import { raiseNotice, raiseNoticeDetailed, clearNoticePrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink } from '../commerce/stripe.ts';
-import { stampFirstSent, dropUnheldLink, payWords } from '../lib/pay_link.ts';
+import { stampFirstSent, firstLineId, dropUnheldLink, payWords } from '../lib/pay_link.ts';
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import {
   localClock, sendDue, headsUpDue, twoUnpaidInARow, afterSend, resumeOn, nextOccurrence,
@@ -245,7 +245,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     // schedule still moves on (the invoice and its link exist), but the studio is
     // told, on the deal and in Needs you, so they can send it again by hand.
     if (emailed && came.before && !stamped) return { result: 'skipped', invoice_id: inv.id };   // sent by a run that stopped, and written down by another this second
-    if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
+    if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { id: await firstLineId(inv.id), detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
     else {
       emailFailed = true;
       // told first, and only then on to the next date: nothing looks at this one again after that (sales item 455)

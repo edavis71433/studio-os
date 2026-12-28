@@ -13,6 +13,7 @@
 import { svc } from './db.ts';
 import { stripeConfigured, createServicePaymentLink, deactivatePaymentLink } from '../commerce/stripe.ts';
 import { typedNote } from './invoice_note.ts';
+import { idFrom } from './one_time_id.ts';
 import { clientWorkName, withWork } from './client_words.ts';
 
 export interface PayLinkRow { id: string; site_id: string; deal_id?: unknown; amount_cents: unknown; currency?: unknown; description?: unknown; title?: unknown; link_gen?: unknown }
@@ -79,3 +80,6 @@ export async function stampFirstSent(invoiceId: string, siteId: string, nowIso: 
   }
   return !!r?.ok && Array.isArray(r.json) && r.json.length > 0;   // did this call write it? (sales item 423: of two that find one that went, one writes the history)
 }
+/** The number of the one line "Invoice sent" that an invoice's first email leaves in its deal's history (sales item 536). Whoever
+ *  sends it, or finds that it went, writes the line under this number, so it is there once, whoever comes first. */
+export const firstLineId = (invoiceId: string): Promise<string> => idFrom(`invoice_sent:${invoiceId}`);

@@ -2239,14 +2239,14 @@ export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): 
   return out;
 }
 interface PlanPart { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown; stripe_url?: string | null; updated_at?: string | null }
-/** It went: its sent date, which reminders count from (sales item 118), one line in the deal's history, and what was said about it
- *  before comes down. Whoever writes the date writes the line, so there is one of each. */
+/** It went: one line in the deal's history, its sent date, which reminders count from (sales item 118), and what was said about it
+ *  before comes down. The line has one number (firstLineId), so there is one of it, also when Send wrote the date first (sales item 536). */
 async function partWent(inv: PlanPart, clientId: string, at: string, byItself: boolean, quiet = false): Promise<void> {
-  const { stampFirstSent } = await import('../lib/pay_link.ts');
-  if (!(await stampFirstSent(inv.id, inv.site_id, at))) return;   // somebody else did, or it couldn't be saved and the next run does
+  const { stampFirstSent, firstLineId } = await import('../lib/pay_link.ts');
   const said = await svc(`presence_deal_events?deal_id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&kind=eq.invoice_sent&detail->>invoice_id=eq.${inv.id}&select=id&limit=1`).catch(() => null);
   const S = await import('../routes/sales.ts');
-  if (inv.deal_id && !quiet && !(said?.ok && Array.isArray(said.json) && said.json.length)) await S.dealEvent(inv.site_id, String(inv.deal_id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents) || 0, purpose: inv.purpose || 'service', ...(byItself ? { by_itself: true } : {}) } });
+  if (inv.deal_id && !quiet && !(said?.ok && Array.isArray(said.json) && said.json.length)) await S.dealEvent(inv.site_id, String(inv.deal_id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { id: await firstLineId(inv.id), detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents) || 0, purpose: inv.purpose || 'service', ...(byItself ? { by_itself: true } : {}) } });
+  if (!(await stampFirstSent(inv.id, inv.site_id, at))) return;   // somebody else did, or it couldn't be saved and the next run does
   if (!clientId) return;
   const { clearNoticePrefix } = await import('../lib/notice.ts');
   for (const line of ['draft:', 'byitself']) await clearNoticePrefix(clientId, 'deal_followup', `invremind:${inv.id}:${line}`).catch(() => {});   // "Send it?" from before the switch was on, and why it couldn't go

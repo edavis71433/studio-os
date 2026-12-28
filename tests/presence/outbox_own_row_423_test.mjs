@@ -14,7 +14,7 @@
 // Made-up names; the clock is pinned; the database, Stripe and the email service are stand-ins.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']] } });
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']], presence_deal_events: [['id']] } });
 for (const [k, v] of Object.entries({ STRIPE_SECRET: 'sk_test_made_up', RESEND_KEY: 're_test_key', RESEND_API_URL: 'https://resend.test/emails', SITE_URL: 'https://app.example', APPROVAL_SECRET: 'approval-secret-423' })) Deno.env.set(k, v);
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + (typeof note === 'string' ? note : JSON.stringify(note)) : ''}`); };

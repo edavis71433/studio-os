@@ -7,7 +7,7 @@ Deno.env.set('STRIPE_SECRET', 'sk_test_fake_389'); Deno.env.set('RESEND_KEY', 't
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-21T20:00:00Z', { ticking: true });
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']] } });   // email_outbox: its primary key
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']], presence_deal_events: [['id']] } });   // the last two: their primary key
 let refuse = false, mails = 0, off = [], prices = {}, meanwhile = null, n = 0; const byKey = {}, inner = globalThis.fetch;
 const jres = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (input, init = {}) => {
@@ -80,7 +80,7 @@ const told = (x) => [x.body.emailed, x.body.double_tap], sentLines = () => db.ta
 ok('…and one email: the second press hears it was sent a moment ago', mails === 1 && both.filter((x) => x.body.emailed === true && !x.body.double_tap).length === 1 && both.filter((x) => x.body.emailed === false && x.body.double_tap === true).length === 1 && sentLines() === 1, [mails, both.map(told), sentLines()]);
 row().updated_at = new Date().toISOString(); r = await send();   // as Send wrote it (the stand-in's own clock stands in November)
 ok('…a third press right after is a double tap, as it was', mails === 1 && r.body.double_tap === true, [mails, told(r)]);
-row().updated_at = '2026-12-21T19:00:00Z'; r = await send();
+Object.assign(row(), { updated_at: '2026-12-21T19:00:00Z', first_sent_at: '2026-12-21T19:00:00Z' }); r = await send();   // both an hour old
 ok('…an hour later a press sends it again, on purpose', mails === 2 && r.body.emailed === true && r.body.resent === true, [mails, r.body]);
 // its first email was refused for good (a typing mistake in the address): the studio puts the address right and presses Send
 seed(); refuse = true; r = await send(); refuse = false; const refusedFirst = [r.body.emailed, mails]; Object.assign(row(), { first_sent_at: null, updated_at: '2026-12-21T19:00:00Z' }); r = await send();
@@ -145,7 +145,7 @@ ok('…sent by hand in that moment: its link stays on, and it goes once', mails 
 
 // sales 394: Send emailed the amount it read when it was pressed. A change or a payment that lands before the email goes stops it
 for (const [what, press] of [['changed to $800.00', () => edit(800)], ['part paid', () => record(400)], ['paid in full', () => record(1000)], ['voided', () => voidIt()]]) for (const sent of [false, true]) {
-  seed(); if (sent) { await send(); mails = 0; row().updated_at = '2026-12-01T10:00:00Z'; }
+  seed(); if (sent) { await send(); mails = 0; Object.assign(row(), { updated_at: '2026-12-01T10:00:00Z', first_sent_at: '2026-12-01T10:00:00Z' }); }
   const real = globalThis.fetch; let done = false, atSend = 0;
   globalThis.fetch = async (input, init = {}) => {   // once the email is being written (its brand is read), the other press lands
     const u = String(typeof input === 'string' ? input : input.url);
