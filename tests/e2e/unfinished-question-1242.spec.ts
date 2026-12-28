@@ -50,6 +50,8 @@ async function mount(page: Page, changesData: unknown) {
 }
 const row = (page: Page, words: string) => page.locator('#ritWorth li', { hasText: words });
 const question = (page: Page, i: number) => page.locator('#formsCard .ff-q').nth(i);
+// what the question waits for (the box being written in has a mark of its own beside it, its count of letters)
+const waits = (page: Page, i: number) => question(page, i).locator('.hint[role="status"]');
 
 test.describe('a question that isn’t finished waits by itself (builder item 1242)', () => {
   test('the publish list names it, and its Fix lands in the question’s own box @touch', async ({ page }) => {
@@ -62,11 +64,11 @@ test.describe('a question that isn’t finished waits by itself (builder item 12
     const box = question(page, 2).getByPlaceholder('Question / label');
     await expect(box).toBeFocused();
     await expect(box).toBeInViewport();
-    await expect(question(page, 2).getByRole('status')).toHaveText('Visitors don’t see this question until it has words.');
-    await expect(question(page, 0).getByRole('status')).toBeHidden();
+    await expect(waits(page, 2)).toHaveText('Visitors don’t see this question until it has words.');
+    await expect(waits(page, 0)).toBeHidden();
     await box.fill('Which lamp?');
     await box.blur();
-    await expect(question(page, 2).getByRole('status')).toBeHidden();
+    await expect(waits(page, 2)).toBeHidden();
     await expect.poll(() => saves.at(-1)?.blocks?.[1]?.fields?.[2]?.label).toBe('Which lamp?');
   });
 
@@ -75,10 +77,10 @@ test.describe('a question that isn’t finished waits by itself (builder item 12
     await row(page, LIST).getByRole('button', { name: /^Fix/ }).click();
     const box = question(page, 3).getByPlaceholder('One choice per line');
     await expect(box).toBeFocused();
-    await expect(question(page, 3).getByRole('status')).toHaveText('Visitors don’t see this question until it has choices.');
+    await expect(waits(page, 3)).toHaveText('Visitors don’t see this question until it has choices.');
     await box.fill('A friend\nThe paper');
     await box.blur();
-    await expect(question(page, 3).getByRole('status')).toBeHidden();
+    await expect(waits(page, 3)).toBeHidden();
   });
 
   test('“+ Add field” says at once that visitors don’t see the new question yet', async ({ page }) => {
@@ -86,7 +88,7 @@ test.describe('a question that isn’t finished waits by itself (builder item 12
     await row(page, NEW).getByRole('button', { name: /^Fix/ }).click();
     await expect(question(page, 2).getByPlaceholder('Question / label')).toBeFocused();
     await page.locator('#formsCard').getByRole('button', { name: '+ Add field' }).click();
-    await expect(question(page, 4).getByRole('status')).toHaveText('Visitors don’t see this question until it has words.');
+    await expect(waits(page, 4)).toHaveText('Visitors don’t see this question until it has words.');
     await page.locator('#formsCard input[placeholder="Form title"]').fill('Ask us anything');
     await page.locator('#formsCard input[placeholder="Form title"]').blur();
     await expect.poll(() => saves.at(-1)?.blocks?.[1]?.fields?.length).toBe(5);
