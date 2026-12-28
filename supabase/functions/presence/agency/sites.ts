@@ -1173,10 +1173,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const names = rowsOf<{ id: string; name: string }>(await svc(`clients?id=eq.${src.client_id}&select=id,name&limit=1`).catch(() => null));
     const from = String(names[0]?.name || 'another site').trim();
     const kit = await kitFromSite(src.id);
-    kit.layout = await layoutFromSite(src.id, { label: from });
+    kit.layout = await layoutFromSite(src.id, { label: from, studio: member });
     // a site with no pages of its own still passes on its look
     if (!kit.layout.template_slug) kit.layout.template_slug = src.template_slug || null;
-    const applied = await applyKitTo(kit, dst.id, principal, `Started from ${from}’s setup`);
+    const applied = await applyKitTo(kit, dst.id, principal, `Started from ${from}’s setup`, { studio: member, from: src.id });
     let look = applied.layout && applied.layout.applied ? applied.layout.look : null;
     if (!look) {
       // the look on its own, when no pages came across: the source's template at its latest version, as Styles would set it

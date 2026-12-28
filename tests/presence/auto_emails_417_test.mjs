@@ -24,6 +24,7 @@ Deno.env.set('STRIPE_SECRET', 'sk_test_made_up');
 
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
+const eq = (n, got, want) => ok(n, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -269,6 +270,21 @@ for (const [what, setUp, run, kind, key] of [
   setUp(); push('suppressed_emails', ...['lena@ortiz.example', 'jordan@client.example'].map((email, i) => ({ id: id(50 + i), email, reason: 'opt_out', scope: null, created_at: day(-40) })));
   const stopped = await run(); await run();
   ok(`C10 ${what}: to somebody who unsubscribed nothing goes, nothing says it did, and nobody is troubled`, mail.tries === 0 && ledger(key).length === 1 && !/^(Follow-up \d|Reminder) sent/.test(ledger(key)[0].headline) && bell().length === 0 && sweepIssues({ x: stopped }).length === 0, seen());
+}
+{
+  // sales item 532: the second follow-up is the first one's second. When the first never reached them, no second goes to the same address
+  const second = async (mode, more = () => {}) => {
+    lena(); more(); mail.mode = mode; await follow();
+    const first = mail.tries; mail.mode = 'ok';
+    row('presence_form_submissions', EL).created_at = day(-8); for (const n of db.tables.presence_plan_notices) if (n.kind === 'lead_followup') n.created_at = day(-4);
+    await follow(); await follow();
+    return [first, mail.tries - first];
+  };
+  eq('C16 a first follow-up that went, or may have, has its second a few days on', [await second('ok'), await second('never')], [[1, 1], [1, 1]]);
+  eq('C17 …one their address refused for good has none', await second('bad'), [1, 0]);
+  ok('C18 …and the studio still reads that it never reached them, once', bell().length === 1 && /didn’t send/.test(bell()[0].headline), JSON.stringify(bell().map(say)));
+  eq('C19 …nor has one to somebody who unsubscribed', await second('ok', () => push('suppressed_emails', { id: id(50), email: 'lena@ortiz.example', reason: 'opt_out', scope: null, created_at: day(-40) })), [0, 0]);
+  ok('C20 …and nothing more is written about them', ledger(/^enqfollow:/).length === 1, seen());
 }
 {
   lena(); mail.mode = 'down'; await follow();

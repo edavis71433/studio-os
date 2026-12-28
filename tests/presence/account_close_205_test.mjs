@@ -13,6 +13,7 @@ const CLIENT = 'c1000000-0000-4000-8000-000000000001', OTHER_CLIENT = 'c1000000-
 const SITE = '5e000000-0000-4000-8000-000000000001', OTHER = '5e000000-0000-4000-8000-000000000002';
 const db = installFakePostgrest();
 const { runDeletionSweep } = await import('../../supabase/functions/presence/commerce/deletion.ts');
+const { CLOSED_NAME, customerNames } = await import('../../supabase/functions/presence/lib/customer_names.ts');
 const { ERASE_TABLES, eraseFolders, eraseDeps } = await import('../../supabase/functions/presence/commerce/erase.ts');
 
 // the store: what each folder holds, and what was removed
@@ -69,6 +70,7 @@ const deletion = () => T('presence_account_deletions')[0];
   ok('the publish history is kept (no one’s details in it)', onSite('presence_publishes', SITE).length === 1);
   const c = T('clients').find((x) => x.id === CLIENT);
   ok('the owner’s own record is anonymised, as before', c.name === 'Deleted account' && c.email === `deleted-${CLIENT}@deleted.invalid` && c.status === 'deleted' && T('clients').find((x) => x.id === OTHER_CLIENT).name === 'Other Shop');
+  ok('…and by the one name no page takes for a person’s or a business’s (sales item 533)', c.name === CLOSED_NAME && JSON.stringify(customerNames({ clientName: c.name, contactName: 'Dana Ortiz' })) === JSON.stringify({ name: 'Dana Ortiz', business_name: '', person_name: '' }), c.name);
   ok('the site is marked deleting', T('presence_sites').find((s) => s.id === SITE).status === 'deleting' && T('presence_sites').find((s) => s.id === OTHER).status === 'live');
 }
 

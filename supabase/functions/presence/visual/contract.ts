@@ -92,7 +92,11 @@ export interface BrandSnapshot {
   vocabulary: string[];     // words that ring true
   avoid: string[];          // words/looks to steer away from
   industry: string;         // the pack, plain (e.g. "restaurant")
+  source?: PictureSource;   // builder item 1229: the photo it is made from, when it is made from one
 }
+/** The photo a picture was made from, kept on its plan so the saved file can say whose that was, also when the photo is
+ *  gone by then (lib/file_owners.ts originalOwners). Written by the server only. */
+export interface PictureSource { made_from: string; original_owners?: Record<string, string[]>; client_private?: true }
 
 /** The platform stance the customer is owed, in plain words. Referenced by the UI
  *  and the docs so the promise is one source of truth. */

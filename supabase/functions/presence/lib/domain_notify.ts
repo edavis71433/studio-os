@@ -172,13 +172,12 @@ export async function oldHostTodo(siteId: string, domain: string, nowIso: string
   const [conn, old, link, ident] = await Promise.all([
     svc(`presence_monitor_connections?site_id=eq.${siteId}&select=domain&limit=1`).catch(() => null),
     svc(`presence_old_sites?site_id=eq.${siteId}&select=host,facts&limit=1`).catch(() => null),
-    svc(`presence_service_links?customer_site_id=eq.${siteId}&status=eq.active&select=project_id,agency_site_id&order=created_at.desc&limit=1`).catch(() => null),
+    import('./lead_project.ts').then((m) => m.projectOfSite(siteId, 'domain_connected')).catch(() => null),   // sales item 532: the project that website is about
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null),
   ]);
-  const on = String(rows(link)[0]?.project_id || '');
-  if (on && !(await shownProjects([on], rows(link)[0]?.agency_site_id, true).catch(() => [on])).length) return false;   // builder 954: that project was deleted, and its steps with it
+  const l = link, on = String(l?.project_id || '');
+  if (on && !(await shownProjects([on], l?.agency_site_id, true).catch(() => [on])).length) return false;   // builder 954: that project was deleted, and its steps with it
   const host = String(rows(old)[0]?.host || rows(conn)[0]?.domain || '');
-  const l = rows(link)[0];
   if (!host || !l?.project_id || !l?.agency_site_id) return false;
   const [{ studioDay }, { dayWords, LONG_DAY }, { plusDays }] = await Promise.all([import('./studio_clock.ts'), import('./day_in.ts'), import('./special_dates.ts')]);
   const [had, day] = await Promise.all([

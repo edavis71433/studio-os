@@ -15,12 +15,14 @@ export interface CustomerNameParts {
   contactCompany?: unknown;    // the linked contact's company
 }
 const t = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+/** What closing their account leaves for a name (commerce/deletion.ts). Nobody is called that: it shows only when nothing else is known. */
+export const CLOSED_NAME = 'Deleted account';
 
 /** name: what the lists lead with (the business first); business_name and
  *  person_name as known ('' when not). The person is never the same words as
  *  the business. */
 export function customerNames(p: CustomerNameParts): { name: string; business_name: string; person_name: string } {
-  const client = t(p.clientName), cname = t(p.contactName), company = t(p.contactCompany);
+  const kept = t(p.clientName), client = kept === CLOSED_NAME ? '' : kept, cname = t(p.contactName), company = t(p.contactCompany);
   // Second walk (Nov 8, item 49): converting a deal set up the customer's site
   // under the PERSON's name, so on the live account the site's "business name"
   // is just the contact's name again — a copy, not a business. (Matching the
@@ -30,7 +32,7 @@ export function customerNames(p: CustomerNameParts): { name: string; business_na
   const business = site || company;
   let person = cname || (business && client && client.toLowerCase() !== business.toLowerCase() ? client : '');
   if (person && business && person.toLowerCase() === business.toLowerCase()) person = '';
-  const name = business || client || person || 'Customer';
+  const name = business || client || person || kept || 'Customer';
   if (person && person.toLowerCase() === name.toLowerCase()) person = '';   // never the same words twice
   return { name, business_name: business, person_name: person };
 }

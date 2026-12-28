@@ -145,9 +145,10 @@ export function leadFollowupNoticeKey(leadId: string): { kind: string; period: s
 /** The inverse: the lead id a lead_followup notice's period names, or null for
  *  anything else (a weekly bucket, a blank, another kind's period). Pure. The
  *  notice's href deep-links that row (Oct 2026 audit, gap 2). Its reminders' keys end in a
- *  day or, before sales item 443, a week (lead:<id>:2026-12-22, lead:<id>:w2972). */
+ *  day or, before sales item 443, a week (lead:<id>:2026-12-22, lead:<id>:w2972), and in
+ *  `:again` while its email is still to go (sales item 532). */
 export function leadIdOfNoticePeriod(period: string | null | undefined): string | null {
-  const m = /^lead:([A-Za-z0-9_-]+)(?::(?:w\d+|\d{4}-\d{2}-\d{2}))?$/.exec(String(period || ''));
+  const m = /^lead:([A-Za-z0-9_-]+)(?::(?:w\d+|\d{4}-\d{2}-\d{2}(?::again)?))?$/.exec(String(period || ''));
   return m ? m[1] : null;
 }
 

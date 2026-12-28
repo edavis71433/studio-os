@@ -9,26 +9,29 @@ type Body = Record<string, unknown>;
 type Person = { id: string; name: string; email: string; phone: string; good_to_know: string };
 const CID = 'cccccccc-4530-4453-8453-cccccccccccc', DEAL = 'eeeeeeee-4530-4453-8453-eeeeeeeeeeee';
 const DANA: Person = { id: 'dddddddd-4530-4453-8453-000000000001', name: 'Dana Ortiz', email: 'dana@example.com', phone: '(818) 555-0110', good_to_know: '' };
+/** On a job of theirs, and never put on the customer (sales item 533). */
+const KIM: Person = { id: 'dddddddd-4530-4453-8453-000000000003', name: 'Kim Vale', email: 'kim@example.com', phone: '(818) 555-0144', good_to_know: '' };
 const ROBIN: Person = { id: 'dddddddd-4530-4453-8453-000000000002', name: 'Robin Helper', email: 'robin@example.com', phone: '(818) 555-0172', good_to_know: '' };
 
 /** Oak Bakery's record. `main`: who the main contact is, null for nobody, left out for a server that doesn't say yet. */
-async function open(page: Page, start: { people: Person[]; main?: string | null; deal?: boolean; keeps?: boolean; saves?: boolean }) {
-  const s = { ...start, people: [...start.people], sent: [] as Body[], asked: [] as string[], mailed: [] as Body[] };
+async function open(page: Page, start: { people: Person[]; main?: string | null; deal?: boolean; keeps?: boolean; saves?: boolean; jobs?: Person[]; closed?: boolean }) {
+  const s = { ...start, people: [...start.people], jobs: [...(start.jobs || [])], sent: [] as Body[], asked: [] as string[], mailed: [] as Body[] };
   const own = () => s.people.find((p) => p.id === s.main) || null;
   const deal = { id: DEAL, title: 'New website', stage: 'proposal', contact_id: ROBIN.id };
   await installApp(page, { api: {
     '/crm/record': () => { const p = own(); return { data: {
       identity: { contact_id: p?.id || null, deal_id: s.deal ? DEAL : null, client_id: CID, customer_site_id: null, project_id: null, person_id: p?.id || s.people[0]?.id || null },
-      header: { name: 'Oak Bakery', company: 'Oak Bakery', person: p?.name || '', email: p?.email || '', phone: p?.phone || '', status: 'customer' },
+      header: { name: 'Oak Bakery', company: 'Oak Bakery', person: p?.name || '', email: p?.email || '', phone: p?.phone || '', status: 'customer', ...(s.closed ? { closed: true } : {}) },
       highlights: {}, sections: { overview: false, messages: true, deal: !!s.deal, delivery: false, details: !!p }, default_tab: 'details', canonical: { key: 'client_id', value: CID }, related_projects: [], related_deals: [] } }; },
-    '/crm/activity': { data: { items: [], upcoming: [], project_id: null, deal_id: s.deal ? DEAL : null, reply_to: null, reply_support_to: null } },
+    '/crm/activity': { data: { items: [], upcoming: [], project_id: null, deal_id: s.deal ? DEAL : null, reply_to: start.closed ? '99999999-4530-4000-8000-000000000001' : null, reply_support_to: null } },
     '/sales/stages': { data: { chances: {} } },
     [`/sales/deals/${DEAL}`]: { data: { deal, contact: { name: ROBIN.name, email: ROBIN.email, company: '' }, events: [], proposals: [], contracts: [], invoices: [], tasks: [], allowed_next: [], next_job: null } },
     [`/sales/customers/${CID}`]: () => ({ data: { client_id: CID, business_name: 'Oak Bakery', person: own() && { name: own()!.name, email: own()!.email, company: '' },
-      ...(s.main === undefined ? {} : { main_contact: own() && { id: own()!.id, name: own()!.name } }), people: s.people.map(({ phone: _phone, ...p }) => p), open_deals: [], website: { state: 'none' }, portal: { state: 'none', email: '' }, offers: {} } }),
-    ...Object.fromEntries([DANA, ROBIN].map((p) => [`/sales/contacts/${p.id}`, { data: { contact: p, deals: [] } }])),
+      ...(s.main === undefined ? {} : { main_contact: own() && { id: own()!.id, name: own()!.name } }), people: s.people.map(({ phone: _phone, ...p }) => p), ...(start.jobs ? { job_people: s.jobs.map(({ id, name, email }) => ({ id, name, email })) } : {}), open_deals: [], website: { state: 'none' }, portal: { state: 'none', email: '' }, offers: {} } }),
+    ...Object.fromEntries([DANA, ROBIN, KIM].map((p) => [`/sales/contacts/${p.id}`, { data: { contact: p, deals: [] } }])),
     [`POST /sales/customers/${CID}/people`]: (b: Body) => {
       s.sent.push(b);
+      const job = s.jobs.find((p) => p.id === b.contact_id); if (job) { s.jobs.splice(s.jobs.indexOf(job), 1); s.people.push(job); }
       if (b.contact_id) { s.main = String(b.contact_id); return { data: { id: s.main, name: own()!.name, added: false, main: true } }; }
       const p = [DANA, ROBIN].find((x) => x.name === b.name)!; s.people.push(p);
       if (b.main && s.keeps !== false) s.main = p.id;
@@ -39,7 +42,7 @@ async function open(page: Page, start: { people: Person[]; main?: string | null;
   await page.route((u) => u.pathname.endsWith('/functions/v1/presence/sales/email'), (route) => {
     const r = route.request(), q = new URL(r.url()).searchParams, to = r.method() === 'POST' ? r.postDataJSON().contact_id : q.get('contact_id');
     if (r.method() === 'POST') s.mailed.push(r.postDataJSON()); else s.asked.push(q.toString());
-    const p = to === DANA.id ? DANA : ROBIN;
+    const p = [DANA, KIM].find((x) => x.id === to) || ROBIN;
     const data = r.method() === 'POST' ? { sent: true, to: p.email, name: p.name, logged: true } : { to: { name: p.name, email: p.email }, stopped: null, unsubscribed: false, as: 'Brightline Studio', from: 'hello@example.test', replies: 'inbox', reply_to: 'inbox@example.test' };
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) });
   });
@@ -104,6 +107,29 @@ test.describe('453: a customer’s main contact', () => {
     expect(s.asked[s.asked.length - 1]).toBe('contact_id=' + ROBIN.id);
     await page.locator('#act-more').click();
     await expect(page.getByRole('button', { name: 'Make Dana Ortiz the main contact' })).toBeVisible();
+  });
+
+  test('somebody known only from a job of theirs is under More too, and is theirs after the press', async ({ page }) => {
+    const s = await open(page, { people: [DANA], main: DANA.id, jobs: [KIM] });
+    await page.locator('#act-more').click();
+    await page.getByRole('button', { name: 'Make Kim Vale the main contact' }).click();
+    await expect(page.getByText('Kim Vale is their main contact.')).toBeVisible();
+    await expect(head(page)).toContainText('Kim Vale');
+    expect(s.sent).toEqual([{ contact_id: KIM.id, main: true }]);
+    await page.locator('#act-more').click();
+    await expect(page.getByRole('button', { name: /^Make .* the main contact$/ })).toHaveText(['Make Dana Ortiz the main contact']);
+  });
+
+  test('a customer who closed their account: the record says so where it says Customer', async ({ page }) => {
+    await open(page, { people: [DANA], main: DANA.id, closed: true });
+    const chip = page.locator('.rec-head .statuschip');
+    await expect(chip).toHaveText('Account closed');
+    // as quiet as Past client, not the green of a customer
+    expect(await chip.evaluate((c) => { const g = document.createElement('i'); g.style.color = 'var(--soft)'; c.parentElement!.append(g); const s = [getComputedStyle(c).color, getComputedStyle(g).color]; g.remove(); return s[0] === s[1]; })).toBe(true);
+    await expect(page.locator('#custsteps')).toContainText('Their account is closed, and their sign-in with it.');
+    await expect(page.locator('#custsteps')).not.toContainText(/In their portal|They’ve signed in|never invited|was made here/i);
+    await page.getByRole('tab', { name: 'Message' }).click();
+    await expect(page.locator('#msgUnheard')).toHaveText('Their account is closed, so nobody reads it.');
   });
 
   test('a job that is with somebody else: an email from the record goes to the one it names, kept on the job', async ({ page }) => {

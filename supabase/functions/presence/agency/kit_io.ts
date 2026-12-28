@@ -27,6 +27,7 @@ import { savedTodoLists, MAX_TODO_LISTS } from '../lib/todo_templates.ts';
 import { savedTemplates, MAX_SAVED_PROJECT_TEMPLATES } from '../lib/project_templates.ts';
 import { readReservedJsonOrThrow, updateReservedJson, writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 
+type Studio = import('../lib/page_photo_owners.ts').Studio;
 const rows = <T,>(r: { ok?: boolean; json?: unknown }): T[] => (r.ok !== false && Array.isArray(r.json) ? r.json as T[] : []);
 const UUIDISH = /^[0-9a-f-]{36}$/i;
 /** id=in.(…) reads, a batch at a time (a long list would outgrow the address) */
@@ -49,8 +50,9 @@ export async function inBatches<T, R>(items: T[], size: number, fn: (x: T) => Pr
  *  saved sections they link to, and the photos and files they use. With
  *  `keepPhotosIn` (a storage folder) the photos are copied there now, so a
  *  template outlives the site it was saved from; otherwise they are read from
- *  the site itself when the layout lands. */
-export async function layoutFromSite(siteId: string, opts: { label?: string; keepPhotosIn?: string } = {}): Promise<SiteLayout> {
+ *  the site itself when the layout lands. With `studio`, whose each photo is goes
+ *  with it (builder item 1229). */
+export async function layoutFromSite(siteId: string, opts: { label?: string; keepPhotosIn?: string; studio?: Studio } = {}): Promise<SiteLayout> {
   const [setQ, devQ, siteQ, identQ] = await Promise.all([
     svc(`presence_settings?site_id=eq.${siteId}&select=${LAYOUT_COLUMNS.join(',')}&limit=1`),
     svc(`presence_dev_customizations?site_id=eq.${siteId}&select=custom_css&limit=1`),
@@ -69,6 +71,7 @@ export async function layoutFromSite(siteId: string, opts: { label?: string; kee
   const first = firstPhotos(ids, ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []);
   let media = first.media;
   media = await (await import('../routes/photo_words.ts')).withWordsKind(siteId, media, [settings, library]);
+  if (opts.studio) media = await (await import('../lib/page_photo_owners.ts')).withOwners(opts.studio, siteId, media);
   if (opts.keepPhotosIn) {
     const kept = await inBatches(media, 6, async (m) => { const p = await copyObject(opts.keepPhotosIn!, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     media = kept.filter((m): m is LayoutMedia => !!m);
@@ -87,8 +90,10 @@ export async function layoutFromSite(siteId: string, opts: { label?: string; kee
  *  own copies (never a file shared with another site, whose clean-up could remove
  *  it), saved sections become its own, the old business's name in the words
  *  becomes this one's, the look is set, and the copy is recorded so publishing
- *  can say what is still exactly as copied (lib/copied_record.ts). */
-export async function applyLayoutTo(layout: SiteLayout, siteId: string, principal: Principal, opts: { label?: string } = {}) {
+ *  can say what is still exactly as copied (lib/copied_record.ts). With `studio`,
+ *  a copy on the studio's own website keeps whose its photo was (builder item
+ *  1229); `from` is the website the layout was saved from. */
+export async function applyLayoutTo(layout: SiteLayout, siteId: string, principal: Principal, opts: { label?: string; studio?: Studio; from?: string } = {}) {
   const counts = layoutCounts(layout.settings || {});
   if (!counts.sections && !counts.pages) return { applied: false as const, skipped: null };
   const [curQ, identQ] = await Promise.all([
@@ -110,13 +115,15 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
   const by = principal.email || principal.userId || null;
   const map: Record<string, string> = {};
   // the photos and files: the new site's own copies
-  const made = await inBatches((layout.media || []).slice(0, MAX_LAYOUT_MEDIA), 6, async (m) => {
+  const photosIn = (layout.media || []).slice(0, MAX_LAYOUT_MEDIA);
+  const notes = opts.studio ? await (await import('../lib/page_photo_owners.ts')).landedNotes(opts.studio, siteId, photosIn, String(opts.from || '')) : () => ({});
+  const made = await inBatches(photosIn, 6, async (m) => {
     const path = await copyObject(siteId, m.storage_path, m.mime || 'image/jpeg');
     if (!path) return null;
     const ins = await svc('presence_media', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       site_id: siteId, storage_path: path, alt_text: String(m.alt_text || '').trim().length >= 3 ? m.alt_text : 'Photo', mime: m.mime || '', bytes: m.bytes ?? null,
       width: m.width ?? null, height: m.height ?? null, focal_x: m.focal_x ?? null, focal_y: m.focal_y ?? null,
-      metadata: { copied_from: label, ...(m.words ? { words_were: m.words } : {}) }, asset_status: 'approved',
+      metadata: { copied_from: label, ...(m.words ? { words_were: m.words } : {}), ...notes(m) }, asset_status: 'approved',
     }) });
     const id = rows<{ id: string }>(ins)[0]?.id;
     if (!id) return null;
@@ -337,7 +344,7 @@ export const leftOf = (kit: KitPayload): { skipped?: string[] } => (kit.voice_le
  *  named `opts.label` on the new site when given. Item 512: and the rest of its
  *  set-up (applySetupTo), switched off; `opts.kit` names the template, so the site
  *  keeps which template it came from, what waits and how each part landed. */
-export async function applyKitTo(kit: KitPayload, siteId: string, principal: Principal, summary: string, opts: { label?: string; kit?: { id: string; name: string } } = {}) {
+export async function applyKitTo(kit: KitPayload, siteId: string, principal: Principal, summary: string, opts: { label?: string; kit?: { id: string; name: string }; studio?: Studio; from?: string } = {}) {
   const [off, faqs, voiceQ, setQ, devQ, nameQ] = await Promise.all([
     svc(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&select=id&limit=1`),
     svc(`presence_faqs?site_id=eq.${siteId}&deleted_at=is.null&select=id&limit=1`),

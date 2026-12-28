@@ -168,6 +168,17 @@ async function insertDeduped(table: string, row: Record<string, unknown>, extern
   return { ok: false };
 }
 
+/** Sales item 532: the project a customer's email lands on: the one that stands for them (lib/lead_project.ts), as an answer
+ *  from their record does, not whichever was made last. `links`: this studio's to them, newest first. */
+async function standsFor(siteId: string, links: Array<{ project_id?: unknown }>): Promise<string | null> {
+  if (new Set(links.map((l) => String(l.project_id || ''))).size > 1) {
+    const { readLeadProject } = await import('../lib/lead_project.ts');
+    const p = await readLeadProject(siteId, links).catch((e) => { if (isReadFailed(e)) throw new InfraRead(); throw e; });
+    if (p) return String(p.id);
+  }
+  return UUID_RE.test(String(links[0]?.project_id || '')) ? String(links[0].project_id) : null;
+}
+
 export interface SiteIdentity { kind: 'client' | 'contact'; id: string; contactId: string | null; emails: string[]; candidates: number; projectId: string | null; name: string }
 
 /** Resolve the inbound sender to a KNOWN identity ON THIS SITE. `clients` is
@@ -188,14 +199,13 @@ export async function matchSiteIdentity(siteId: string, fromEmail: string): Prom
   const clientIds = clientRows.map((c) => String(c.id)).filter((id) => UUID_RE.test(id));
   if (clientIds.length) {
     // bridged precedence: only a client with an ACTIVE link to THIS agency site is
-    // a valid sender here. The link also carries the delivery PROJECT (F1): the
-    // matched client's NEWEST active link names the thread their email lands on.
+    // a valid sender here. The link also carries the delivery PROJECT (F1): the one that
+    // stands for the matched client names the thread their email lands on (standsFor).
     const links = okRows(await svc(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&customer_client_id=in.(${clientIds.join(',')})&select=customer_client_id,project_id,created_at&order=created_at.desc&limit=25`));
     const bridged = new Set(links.map((l) => String(l.customer_client_id)));
     const hit = clientRows.find((c) => bridged.has(String(c.id)));
     if (hit) {
-      const link = links.find((l) => String(l.customer_client_id) === String(hit.id));   // created_at.desc → newest first
-      const projectId = link?.project_id && UUID_RE.test(String(link.project_id)) ? String(link.project_id) : null;
+      const projectId = await standsFor(siteId, links.filter((l) => String(l.customer_client_id) === String(hit.id)));   // created_at.desc → newest first
       return { kind: 'client', id: String(hit.id), contactId: hit.contact_id ? String(hit.contact_id) : null, emails: [hit.email, hit.contact_email].filter((e) => e && String(e).trim()).map(String), candidates: clientRows.filter((c) => bridged.has(String(c.id))).length, projectId, name: String(hit.name || '').trim() };
     }
   }
@@ -219,9 +229,9 @@ export async function matchSiteIdentity(siteId: string, fromEmail: string): Prom
   }
   if (other?.client_id && UUID_RE.test(other.client_id)) {
     const k = okRows(await svc(`clients?id=eq.${other.client_id}&deleted_at=is.null&select=id,name,email,contact_email,contact_id&limit=1`))[0];
-    const links = k ? okRows(await svc(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&customer_client_id=eq.${other.client_id}&select=customer_client_id,project_id,created_at&order=created_at.desc&limit=1`)) : [];
+    const links = k ? okRows(await svc(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&customer_client_id=eq.${other.client_id}&select=customer_client_id,project_id,created_at&order=created_at.desc&limit=25`)) : [];
     if (k && links.length) {
-      const projectId = links[0]?.project_id && UUID_RE.test(String(links[0].project_id)) ? String(links[0].project_id) : null;
+      const projectId = await standsFor(siteId, links);
       return { kind: 'client', id: String(k.id), contactId: k.contact_id ? String(k.contact_id) : null, emails: [k.email, k.contact_email, fromEmail].filter((e) => e && String(e).trim()).map(String), candidates: 1, projectId, name: String(k.name || '').trim() };
     }
   }

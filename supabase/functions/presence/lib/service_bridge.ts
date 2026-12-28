@@ -296,8 +296,8 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     const nobody = (read: { ok: boolean }) => { if (open?.once && read.ok) open.once.came = 'nobody'; return false; };
     const linkQ = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_client_id,customer_site_id&limit=1`), link = rows(linkQ)[0];
     if (!link?.customer_client_id) return nobody(linkQ);
-    const clientQ = await svc(`clients?id=eq.${link.customer_client_id}&select=email&limit=1`), client = rows(clientQ)[0];
-    const email = client?.email ? String(client.email) : '';
+    const clientQ = await svc(`clients?id=eq.${link.customer_client_id}&select=email,status&limit=1`), client = rows(clientQ)[0];
+    const email = client?.email && client.status !== 'deleted' ? String(client.email) : '';   // sales item 532: a closed account's address is a stand-in, and nobody reads it
     if (!email) return nobody(clientQ);
     // builder item 339: everyone on the client's account hears (the co-owners they added), not one address;
     // item 340: and a tap on the phone that said yes to alerts (best-effort, after the email)
@@ -407,19 +407,18 @@ export async function emailCustomerByClient(agencySiteId: string, customerClient
  *  nothing — there is no fresh-transition signal to gate on, and every
  *  handed-off project has been seeded since the 0120 backfill.)
  *
- *  Resolves the customer's site → the ACTIVE service link (tenant-safe, same
- *  hop the tick used) → the live URL from the site row, then reuses
+ *  Resolves the customer's site → the project it is about (tenant-safe, the
+ *  same one the tick used: lib/lead_project.ts) → the live URL from the site row, then reuses
  *  emailBridgedCustomer wholesale (studio brand, critical send, the "open your
  *  project" deep link). The operator already hears about the publish through
  *  existing rails — this is the CLIENT's email only. Best-effort: never throws. */
 export async function emailCustomerSiteLive(customerSiteId: string): Promise<boolean> {
   try {
     if (!customerSiteId) return false;
-    const [linkR, siteR] = await Promise.all([
-      svc(`presence_service_links?customer_site_id=eq.${customerSiteId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&order=created_at.desc&limit=1`),
+    const [link, siteR] = await Promise.all([
+      import('./lead_project.ts').then((m) => m.projectOfSite(customerSiteId, 'site_live')),   // sales item 532: the one the step was ticked on
       svc(`presence_sites?id=eq.${customerSiteId}&select=id,custom_domain,netlify_site_id&limit=1`),
     ]);
-    const link = rows(linkR)[0];
     if (!link?.project_id || !link?.agency_site_id) return false;   // not a bridged delivery — nothing to celebrate on this channel
     const siteRow = rows(siteR)[0];
     const liveUrl = siteOrigin(siteRow);
@@ -561,7 +560,7 @@ export async function ownerReplyTo(siteId: string): Promise<string> {
 // `via` says which rung answered, so an alert that reaches the studio can say why, and the
 // site can warn while no email is set (siteAlertWarning). Never throws.
 export type SiteAlertVia = 'business' | 'customer' | 'studio' | 'platform' | 'none';
-export interface SiteAlertRecipient { to: string; via: SiteAlertVia; ownerClientId: string; studioSiteId: string | null; businessName: string }
+export interface SiteAlertRecipient { to: string; via: SiteAlertVia; ownerClientId: string; studioSiteId: string | null; businessName: string; unread?: true }   // unread (sales item 532): the site or its Business details couldn't be read, so who it is may be wrong
 export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecipient> {
   const out: SiteAlertRecipient = { to: '', via: 'none', ownerClientId: '', studioSiteId: null, businessName: '' };
   try {
@@ -569,6 +568,7 @@ export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecip
       svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`),
       svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email&limit=1`),
     ]);
+    if (!siteR.ok || !identR.ok) out.unread = true;
     out.ownerClientId = String(rows(siteR)[0]?.client_id || '');
     const ident = rows(identR)[0];
     out.businessName = String(ident?.business_name || '').trim();
@@ -628,12 +628,13 @@ export function siteAlertWarning(via: SiteAlertVia): string {
 }
 
 /** Builder item 515: the lines an alert carries when it reached the studio instead of the
- *  business: whose site it is in the subject, and why it came to them. Pure. */
-export function alertForStudio(r: Pick<SiteAlertRecipient, 'via' | 'businessName'>, subject: string): { subject: string; why: string } {
+ *  business: whose site it is in the subject, and why it came to them (`refused`, sales item
+ *  532: the business has an address, and it takes no email from us). Pure. */
+export function alertForStudio(r: Pick<SiteAlertRecipient, 'via' | 'businessName'>, subject: string, refused = false): { subject: string; why: string } {
   if (r.via !== 'studio') return { subject, why: '' };
   const name = r.businessName || 'a client';
   const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  return { subject: `${name}: ${subject}`.slice(0, 180), why: `<p style="color:#6b6478">This came to you because no email is set for ${esc(name)}. Add one in their Business details and they will hear about it themselves.</p>` };
+  return { subject: `${name}: ${subject}`.slice(0, 180), why: `<p style="color:#6b6478">This came to you because ${refused ? `the email address of ${esc(name)} doesn’t take our email. Check it on their record and in their Business details` : `no email is set for ${esc(name)}. Add one in their Business details and they will hear about it themselves`}.</p>` };
 }
 
 const HEADLINE: Record<ClientActionKind, string> = {
@@ -1023,7 +1024,7 @@ export async function untickChecklistForDeal(agencySiteId: string, dealId: strin
 export async function tickChecklistForCustomerSite(customerSiteId: string, key: string, actor = 'system', actorKind = 'system'): Promise<boolean> {
   try {
     if (!customerSiteId) return false;
-    const link = rows(await svc(`presence_service_links?customer_site_id=eq.${customerSiteId}&status=eq.active&select=project_id,agency_site_id&order=created_at.desc&limit=1`))[0];
+    const link = await (await import('./lead_project.ts')).projectOfSite(customerSiteId, key);   // sales item 532: the project it is about, not the newest
     if (!link?.project_id || !link?.agency_site_id) return false;
     return await tickChecklistStep(String(link.agency_site_id), String(link.project_id), key, actor, actorKind);
   } catch { return false; }

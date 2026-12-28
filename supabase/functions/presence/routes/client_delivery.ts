@@ -1111,7 +1111,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   const clientIds = [...new Set(links.map((l) => l.customer_client_id).filter(Boolean).map(String))];
   const projectIds = [...new Set(links.map((l) => l.project_id).filter(Boolean).map(String))];
   const [clientsR, projectsR, supR] = await Promise.all([
-    clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email`) : Promise.resolve({ json: [] }),
+    clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email,status`) : Promise.resolve({ json: [] }),
     projectIds.length ? svc(`presence_projects?id=in.(${projectIds.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,status`) : Promise.resolve({ json: [] }),
     svc(`presence_support_requests?site_id=eq.${site.id}&status=in.(open,in_progress)&deleted_at=is.null&select=id,project_id,client_id,requester&limit=500`)
       .then((r) => (r.ok ? r : svc(`presence_support_requests?site_id=eq.${site.id}&status=in.(open,in_progress)&deleted_at=is.null&select=id,project_id&limit=500`))),
@@ -1154,7 +1154,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
         name: clean(names.name, 200) || 'Customer',
         business_name: clean(names.business_name, 200),
         person_name: clean(names.person_name, 200),
-        email: clean(c.email, 200),
+        email: c.status === 'deleted' ? '' : clean(c.email, 200),   // sales item 533: a closed account's is a stand-in
         project_id: readOk ? null : l.project_id || null,
         project_name: '',
         status: 'active',

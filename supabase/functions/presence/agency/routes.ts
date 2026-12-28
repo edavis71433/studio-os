@@ -944,7 +944,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       // Read first (round eight, PR 695's review): a read that fails stops the save before any
       // photo is copied into the template folder, where nothing would ever take it back out.
       const setup = await setupFromSite(siteId);
-      payload.layout = await layoutFromSite(siteId, { label: `your “${name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
+      payload.layout = await layoutFromSite(siteId, { label: `your “${name}” template`, keepPhotosIn: `templates/${member.agency_id}`, studio: member });
       const c = layoutCounts(payload.layout.settings);
       payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length, ...(payload.layout.left || {}) };
       payload.setup = setup;
@@ -1001,11 +1001,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!UUID_RE.test(siteId)) return json({ error: 'bad_request', message: 'A site_id is needed.' }, 400, cors);
       const ids = await agencySiteIds(member.agency_id, true);
       if (!ids.includes(siteId)) return json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
-      const kq = await svc(`presence_starter_kits?id=eq.${am[1]}&agency_id=eq.${member.agency_id}&select=payload,name&limit=1`);
+      const kq = await svc(`presence_starter_kits?id=eq.${am[1]}&agency_id=eq.${member.agency_id}&select=payload,name,created_from_site&limit=1`);
       if (!kq.json?.[0]) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       const kit = kq.json[0].payload as KitPayload;
       const kitName = String(kq.json[0].name || '');
-      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, kit: { id: am[1], name: kitName } }) }, 200, cors);
+      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, kit: { id: am[1], name: kitName }, studio: member, from: String(kq.json[0].created_from_site || '') }) }, 200, cors);
     }
   }
 

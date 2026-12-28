@@ -167,5 +167,26 @@ for (const [how, x] of [['the record is gone', null], ['the record is closed and
   const lost = await restore(gone.pid);
   ok('a step that didn’t save says so, and their link was never touched', lost.status === 502 && row(gone.pid).deleted_at && link(gone.pid).status === 'ended', J(lost));
 }
+
+// ═══ 4. an account that closes while they are still on Customers (sales item 532) ═══
+// Nobody pressed Delete customer, so nothing of theirs was put aside: the project is shown to them and their link runs. The
+// name and address on file are now stand-ins, and every email about the project went to that address.
+{
+  const { used, gone } = start();
+  const shutNow = await close(gone, '2026-12-20T18:00:00Z'), NOW = '2026-12-22T18:00:00Z';
+  ok('closed while on Customers: the project is still shown and its link still runs', shutNow && row(gone.pid).client_visible === true && !row(gone.pid).deleted_at && link(gone.pid).status === 'active', J([shutNow, row(gone.pid), link(gone.pid)]));
+  clock(NOW); for (const c of [used, gone]) waiting(c, NOW);
+  const to = await rounds(used, gone);
+  ok('…no round writes to the stand-in address, and the customer in use gets theirs', to.length >= 3 && to.every((x) => x.includes(used.email)), J(out.mails.map((m) => [m.to, m.subject])));
+  out.mails.length = 0;
+  const said = await front(() => C.handleMessages(req('POST', `/projects/${gone.pid}/messages`, { body: 'Hello', audience: 'client' }), 'jwt-owner', site, owner, gone.pid, {}));
+  const asked = await front(() => AS.handleProjectAsks(req('POST', `/projects/${gone.pid}/asks`, { kind: 'ok', title: 'The menu' }), 'jwt-owner', site, owner, gone.pid, {}));
+  await settled();
+  ok('…nor does the studio’s own message or ask, and neither says an email went', !out.mails.length && said.body?.reached !== 'email' && asked.body?.emailed !== true, J([out.mails.map((m) => [m.to, m.subject]), said, asked]));
+  ok('…the page says the message reaches nobody', said.body?.reached === 'nobody', J(said.body));
+  // the one door every email goes through says no by itself, whoever asks it
+  const { sendEmail } = await import('../../supabase/functions/presence/commerce/account.ts'), result = {}, went = await quiet(() => sendEmail(`deleted-${gone.pid}@deleted.invalid`, 'Hello', '<p>Hello</p>', undefined, { critical: true, result }));
+  ok('…and nothing else can send to such an address', went === false && result.why === 'suppressed' && !out.mails.length, J([went, result, out.mails.length]));
+}
 void member;
 done();

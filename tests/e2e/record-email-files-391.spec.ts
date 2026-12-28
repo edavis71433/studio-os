@@ -85,6 +85,26 @@ test.describe('sales item 391: whose file is it, in the Email box', () => {
     await expect(box.locator('.dm-fl li')).toHaveCount(0);
   });
 
+  // Sales item 531: Send email is off while it asks the server, and a button that is off loses the keyboard's place
+  test('Escape in that question goes back to where you were: the button, or your message', async ({ page }) => {
+    const sent: Sent[] = [];
+    const box = await openBox(page, sent);
+    await pressButton(box.getByRole('button', { name: 'Show other customers’ files (2)' }));
+    await pressButton(box.locator('[data-pickfile]', { hasText: 'Our logins' }));
+    await write(page);
+    const go = box.getByRole('button', { name: 'Send email' }), ask = page.getByRole('dialog').or(page.getByRole('alertdialog'));
+    for (const [at, key] of [[go, 'Enter'], [page.locator('#emBody'), 'ControlOrMeta+Enter']] as const) {
+      await at.focus();
+      await page.keyboard.press(key);
+      await expect(ask).toContainText('This is Aspen Dental’s file');
+      await page.keyboard.press('Escape');
+      await expect(ask).toHaveCount(0);
+      await expect(at).toBeFocused();
+      await expect(box.locator('.dm-err')).toContainText('Not sent.');
+    }
+    expect(sent.filter((b) => b.other_files_ok)).toEqual([]);
+  });
+
   test('two of them are both named in the one question', async ({ page }) => {
     const sent: Sent[] = [];
     const box = await openBox(page, sent);

@@ -981,12 +981,13 @@ const fmtDay=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).
 let INVITE_OPEN=new URLSearchParams(location.search).get('invite')==='1',ELSE_OPEN=false;   // builder item 563: a project's Invite them opens the invite at once
 // Sales item 466: what is written to somebody never invited to their portal reaches nobody: there is nowhere to read it, and
 // no email goes, not even to an address on their contact (gets_email). It said "Sent." The words stand by the box and after Send.
-const unheard=()=>{const p=CUST&&CUST.portal;return!!p&&p.state==='none'&&!(p.gets_email===undefined?p.email:p.gets_email);};
+const goneAcct=()=>!!(REC&&REC.header&&REC.header.closed);   // sales item 533: their account is closed
+const unheard=()=>{const p=CUST&&CUST.portal;return goneAcct()||!!p&&p.state==='none'&&!(p.gets_email===undefined?p.email:p.gets_email);};
 const leavingNow=()=>!!(ENDING&&ENDING.ending);   // sales item 465: a last day is set (or has passed)
-const cantSee=()=>leavingNow()?'They were never invited to their portal, so they can’t see it.':'They can’t see it until they’re invited to their portal.';
+const cantSee=()=>goneAcct()?'Their account is closed, so nobody reads it.':leavingNow()?'They were never invited to their portal, so they can’t see it.':'They can’t see it until they’re invited to their portal.';
 function paintUnheard(){
   const on=unheard(),n=$('msgNote'),h=$('notehint');
-  if(n)n.innerHTML=on?`<p class="muted" id="msgUnheard">${cantSee()}</p>${CUST.offers&&CUST.offers.invite&&!leavingNow()?'<button type="button" class="abtn" id="msgInvite">Invite to their portal</button>':''}`:'';
+  if(n)n.innerHTML=on?`<p class="muted" id="msgUnheard">${cantSee()}</p>${CUST&&CUST.offers&&CUST.offers.invite&&!leavingNow()&&!goneAcct()?'<button type="button" class="abtn" id="msgInvite">Invite to their portal</button>':''}`:'';
   const b=$('msgInvite');if(b)b.addEventListener('click',()=>{INVITE_OPEN=true;renderCustSteps();const e=$('csEmail');if(e){e.focus();e.select();}});
   if(h)h.textContent=NEWAUD!=='shared'?'Internal notes stay with your studio.':on?cantSee():'The client will see this note.';
 }
@@ -997,9 +998,10 @@ function renderCustSteps(){
   const w=CUST.website, p=CUST.portal, o=CUST.offers||{}, biz=CUST.business_name||(REC&&REC.header&&REC.header.name)||'them';
   // sales item 465: a customer who is leaving, or has left, is not asked for anything: what is true, in a quiet card
   const quiet=(id,k,t,words)=>`<section class="cs-card plain" aria-labelledby="${id}"><span class="cs-k">${k}</span><h2 class="cs-t" id="${id}">${t}</h2><p class="cs-p">${words}</p></section>`;
-  const left=leavingNow();
+  const gone=goneAcct(),left=leavingNow()||gone;
   let web='';
-  if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
+  if(gone&&(w.state==='none'||w.state==='workspace'))web=quiet('csWebT','Their website','None here now','Their account is closed.');
+  else if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
   // round ten (builder item 812): when the next step card is Start building, it is the one button for their website
   else if((w.state==='none'||w.state==='workspace')&&(left||o.create_website===false))web=quiet('csWebT','Their website','No website was made here','There’s nothing of theirs to take down.');
   else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We check it every 15 minutes and watch its domain’s renewal date. Before a domain of their own runs out, we email them and you. Nothing is published, and nothing is sent now.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
@@ -1008,7 +1010,8 @@ function renderCustSteps(){
   else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:left?'Made, and never published.':'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
   let por='';
   const email=p.email||'';
-  if(p.state==='none'&&(left||o.invite===false))por=quiet('csPorT','Their client portal','Never invited','They have no sign-in to close.');
+  if(gone)por=quiet('csPorT','Their client portal','Closed','Their account is closed, and their sign-in with it.');
+  else if(p.state==='none'&&(left||o.invite===false))por=quiet('csPorT','Their client portal','Never invited','They have no sign-in to close.');
   else if(o.invite_again===false&&(p.state==='waiting'||p.state==='expired'))por=quiet('csPorT','Their client portal',p.invited_at?'Invited '+esc(fmtDay(p.invited_at)):'Invited','They never opened it, and it has closed.');
   else if(o.invite){
     por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">Not invited yet</h2><p class="cs-p">Their own sign-in, with their project, messages, files and invoices. Invite them when you’re ready, with or without a website.</p>`
@@ -1227,8 +1230,8 @@ function renderActions(){
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
   if(timeFor())btns.push({id:'act-time',label:'Log time',on:()=>{if(TIME)TIME.open();else{const h=$('timecard');if(h)h.scrollIntoView({block:'center'});}}});   // sales item 199
   if(CUST&&Array.isArray(CUST.people))btns.push({id:'act-person',label:'Add a person…',on:()=>openAddPerson()});   // sales item 375
-  // sales item 453: a row for each of their other people
-  if(CUST&&CUST.main_contact!==undefined)CUST.people.filter(p=>p.id!==(CUST.main_contact||{}).id).forEach((p,i)=>btns.push({id:'act-main'+i,label:'Make '+(p.name||p.email)+' the main contact',on:()=>makeMain(p)}));
+  // sales items 453, 533: a row for each of their other people, those known only from a job of theirs too
+  if(CUST&&CUST.main_contact!==undefined)[...CUST.people,...(CUST.job_people||[])].filter(p=>p.id!==(CUST.main_contact||{}).id).forEach((p,i)=>btns.push({id:'act-main'+i,label:'Make '+(p.name||p.email)+' the main contact',on:()=>makeMain(p)}));
   // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
   if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
   // round ten (builder item 807): moving the stage by hand, and the deal's own next step, are under More
@@ -1766,9 +1769,9 @@ function startBuilding(btn){
 async function writeProposal(btn){
   const d=DEAL&&DEAL.deal;
   if(!d||!window.ddsDealPath||!ddsDealPath.startProposal){openBilling('proposal');return;}
-  if(btn)btn.disabled=true;
+  if(btn)btn.disabled=true;   // a button that is off loses the keyboard's place, and the box gives it back to whatever had it (sales item 531)
   const sv=await apiAg('/sales/services').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[]);
-  if(btn)btn.disabled=false;
+  if(btn){btn.disabled=false;if(document.activeElement===document.body)btn.focus();}
   ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,extra:ddsDealPath.workAgreed(DEAL),services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
     editorUrl:(pid,ai)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(d.id)+(ownBusiness()?'&client='+encodeURIComponent(ownBusiness()):'')+(ai?'&ai=1':'')+'&from=crm'});
 }
@@ -3605,7 +3608,7 @@ async function openHandover(){
 function endChipHtml(isCust){
   const st=ENDING&&ENDING.ending&&ENDING.status&&ENDING.status.key!=='customer'?ENDING.status:null;
   if(st)return `<span class="statuschip ${esc(st.key)}" id="endChip">${esc(st.words)}</span>`;
-  return `<span class="statuschip ${isCust?'customer':''}">${isCust?'Customer':'Prospect'}</span>`;
+  return `<span class="statuschip ${goneAcct()?'past':isCust?'customer':''}">${goneAcct()?'Account closed':isCust?'Customer':'Prospect'}</span>`;
 }
 function paintEndChip(){
   const sub=document.querySelector('.rec-head .rec-sub');const chip=sub&&sub.querySelector('.statuschip');if(!chip)return;

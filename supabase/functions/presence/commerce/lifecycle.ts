@@ -39,12 +39,11 @@ import { whereToGo } from '../lib/rdap.ts';
 import { provisionSsl } from '../lib/netlify.ts';
 import { verifyApex, dkimPresent, NETLIFY_APEX_IP, bareDomain } from '../platform/dns.ts';
 import { clearFoundPlans } from '../platform/plan_found.ts';
-import { leadFollowupStep, leadFollowupAgo, leadFollowupCopy, leadIdOfNoticePeriod, renewalReminderWindow, renewalNoticePeriod, renewalReminderCopy } from '../lib/commercial.ts';
+import { leadFollowupStep, leadIdOfNoticePeriod, renewalReminderWindow, renewalNoticePeriod, renewalReminderCopy } from '../lib/commercial.ts';
 import { supportAgingDue, supportAgingPeriod, SUPPORT_AGING_DAYS } from '../lib/intake.ts';
 import { planWords } from './catalog.ts';   // builder item 426: plans in the words Sites uses
 import { sendEmail, type SendResult } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
-import { isClientSite } from '../lib/sender.ts';   // sales item 444
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
 import { dayIn } from '../lib/day_in.ts';   // builder item 735
@@ -53,7 +52,7 @@ import { daysLeft } from '../agency/needs_dates.ts';   // builder item 860: the 
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, dealFollowupPeriodPrefix, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, dealFollowupPeriodPrefix, LEAD_AGAIN, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
 import { summarizePipeline, splitLineItems } from '../lib/sales_lifecycle.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
 import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking_words.ts';
@@ -818,8 +817,9 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
   const went: { sent: number; failures?: number } = await runEnquiryFollowups(limit).catch(() => ({ sent: 0, failures: 1 })), followups = went.sent;
   // builder item 449 rides it too: a site whose hour of alerts went past 20 gets its one summary
   await import('../lib/owner_alerts.ts').then((m) => m.runOwnerAlertSummaries()).catch(() => null);
+  let nudged = 0, failures = went.failures || 0;   // sales item 532: a list that can't be read is a failure the 15-minute job hears of
   const trash = await theTrash();
-  if (!trash) return { nudged: 0, followups };   // builder item 750
+  if (!trash) return { nudged, followups, failures: failures + 1 };   // builder item 750
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 7 * 86400_000).toISOString();   // still fresh (<1 week)
   const to = new Date(Date.now() - 24 * 3600_000).toISOString();     // aged at least a day
@@ -827,19 +827,17 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
   // went (sales item 201's follow-up; sales_three_nov23_test.mjs runs it on a database that returns only what is asked
   // for). Newest first, up to `limit` a run, and only the ones owed a nudge: the 20 oldest of every site, nudged or not,
   // once filled all the places (Dec 13 review, 03 #1). A failed read stops the run rather than nudge on a guess.
-  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  const base = appBase();
   const PAGE = 100;
-  let nudged = 0;
   // Sales item 443: when each of the week's messages was asked about so far, whatever key that reminder had. The
-  // second is counted from the first, so without this read nobody is asked.
-  const told = new Map<string, string[]>();
+  // second is counted from the first, so without this read nobody is asked. Sales item 532: one whose email is still to
+  // go (`owed`) was not asked about yet.
+  const told = new Map<string, string[]>(), owed = new Set<string>();
   const sent = await readAll<{ period?: string; created_at?: string }>(`presence_plan_notices?kind=eq.lead_followup&period=like.${encodeURIComponent('lead:')}*&created_at=gte.${encodeURIComponent(from)}&select=period,created_at`, { order: 'created_at.desc', what: 'the reminders sent' }).catch(() => null);
-  if (!sent) return { nudged, followups, failures: (went.failures || 0) + 1 };
-  for (const n of sent.rows) { const id = leadIdOfNoticePeriod(n.period); if (id) told.set(id, [...(told.get(id) || []), String(n.created_at || '')]); }
+  if (!sent) return { nudged, followups, failures: failures + 1 };
+  for (const n of sent.rows) { const id = leadIdOfNoticePeriod(n.period); if (id && String(n.period).endsWith(LEAD_AGAIN)) owed.add(id); else if (id) told.set(id, [...(told.get(id) || []), String(n.created_at || '')]); }
   for (let page = 0; page < 10 && nudged < limit; page++) {
-    const q = await svc(`presence_form_submissions?status=eq.new&spam=is.false&created_at=gte.${encodeURIComponent(from)}&created_at=lte.${encodeURIComponent(to)}&select=id,site_id,form_kind,name,email,status,spam,created_at&order=created_at.desc&limit=${PAGE}&offset=${page * PAGE}`);
-    if (!q.ok || !Array.isArray(q.json)) break;
+    const q = await svc(`presence_form_submissions?status=eq.new&spam=is.false&created_at=gte.${encodeURIComponent(from)}&created_at=lte.${encodeURIComponent(to)}&select=id,site_id,form_kind,name,email,status,spam,created_at&order=created_at.desc&limit=${PAGE}&offset=${page * PAGE}`).catch(() => null);
+    if (!q || !q.ok || !Array.isArray(q.json)) { failures++; break; }
     const leads = q.json as Array<{ id: string; site_id: string; form_kind: string; name?: string; email?: string; status?: string; spam?: boolean; created_at: string }>;
     if (!leads.length) break;
     for (const lead of leads) {
@@ -847,26 +845,13 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
       const step = leadFollowupStep(lead, told.get(lead.id) || [], nowIso);   // pure: the first, the last, or none (defends the SQL window)
       if (!step) continue;
       if (trash.sites.has(String(lead.site_id))) continue;             // builder item 750
-      const siteQ = await svc(`presence_sites?id=eq.${lead.site_id}&select=client_id&limit=1`);
-      const clientId = siteQ.json?.[0]?.client_id;
-      if (!clientId) continue;
-      const who = lead.name || lead.email || 'Someone';
-      const copy = leadFollowupCopy(lead.form_kind, who, step === 2);
-      const fresh = await raiseNotice({ siteId: lead.site_id, clientId, kind: 'lead_followup', period: leadFollowupPeriod(lead.id, lead.created_at, step), headline: copy.headline, body: copy.body });
-      if (fresh) {
-        nudged++;
-        // emailOperator, not `presence_identity.email || silence` — see the note at
-        // the top of this file's operator-mail section (and lib/service_bridge.ts).
-        const brand = await loadEmailBrand(lead.site_id);   // BR-1: on the owner's brand
-        // sales item 444: a client's website is named beside the message, so a studio can open one its own Inbox
-        // doesn't list; the business itself opens it in its own Inbox either way, so it is named when that can't be told, too
-        const at = (await isClientSite(lead.site_id)) !== false ? `&amp;site=${encodeURIComponent(lead.site_id)}` : '';
-        await emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website ${leadFollowupAgo(lead.created_at, nowIso)} and ${step === 2 ? 'still isn’t marked as answered in your Inbox' : 'isn’t marked as answered in your Inbox yet'}.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}${at}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#6b6478;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => false);   // waited for (L03 #3)
-      }
+      const came = await import('../lib/lead_reminder.ts').then((m) => m.remindOfMessage(lead, step, owed.has(lead.id), nowIso)).catch(() => 'again' as const);
+      if (came !== 'taken') nudged++;
+      if (came === 'again') failures++;   // its email surely didn't go: the next run tries again
     }
     if (leads.length < PAGE) break;
   }
-  return { nudged, followups, ...(went.failures ? { failures: went.failures } : {}) };
+  return { nudged, followups, ...(failures ? { failures } : {}) };
 }
 
 // ── QUIET ENQUIRIES: two follow-ups in the owner's words (sales item 87) ──────
@@ -878,25 +863,29 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
 // stops it. Send-once: the ledger row `enqfollow:<enquiry>:<n>` (a silent
 // lead_followup notice) is written before the email, so no tick can send it twice.
 const DAY_MS = 86_400_000;
-/** What each enquiry already got, from the ledger: { <id>: { 1?: at, 2?: at } }. */
+/** What each enquiry already got, from the ledger: { <id>: { 1?: at, 2?: at } }. Sales item 532: a first one that never
+ *  reached them (a refused address, an unsubscribe) counts as both, so no second goes to the same address. */
 async function followupsSent(ids: string[]): Promise<Map<string, { 1?: string; 2?: string }> | null> {
   const out = new Map<string, { 1?: string; 2?: string }>();
   if (!ids.length) return out;
   // L03 #6: 35 at a time (a page of candidates no longer fits one address), and a read that fails is
   // null, never "nothing sent yet"
-  const found: Array<{ period: string; created_at?: string }> = [];
+  const found: Array<{ period: string; created_at?: string; headline?: string }> = [];
   for (let i = 0; i < ids.length; i += 35) {   // PR 696 review: 35 ids keep the address under ~4 KB (100 made ~11 KB, past the ~8 KB limit ops/scheduler.ts notes)
     const part = ids.slice(i, i + 35);
     const periods = part.flatMap((id) => [`"enqfollow:${id}:1"`, `"enqfollow:${id}:2"`]).join(',');
-    const r = await svc(`presence_plan_notices?kind=eq.lead_followup&period=in.(${periods})&select=period,created_at&limit=${part.length * 2}`).catch(() => null);
+    const r = await svc(`presence_plan_notices?kind=eq.lead_followup&period=in.(${periods})&select=period,created_at,headline&limit=${part.length * 2}`).catch(() => null);
     if (!r || !r.ok || !Array.isArray(r.json)) return null;
-    found.push(...(r.json as Array<{ period: string; created_at?: string }>));
+    found.push(...(r.json as typeof found));
   }
+  if (!found.length) return out;
+  const { claimSays } = await import('../lib/goes_by_itself.ts');
   for (const row of found) {
     const m = /^enqfollow:([0-9a-f-]{36}):([12])$/.exec(row.period || '');
     if (!m) continue;
     const cur = out.get(m[1]) || {};
     cur[m[2] === '1' ? 1 : 2] = String(row.created_at || new Date().toISOString());
+    if (claimSays(row.headline) === 'missed') cur[2] ||= cur[1];
     out.set(m[1], cur);
   }
   return out;

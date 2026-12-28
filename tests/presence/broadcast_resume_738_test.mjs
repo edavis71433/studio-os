@@ -141,6 +141,7 @@ const req = (method, body) => new Request('https://fn.test/functions/v1/presence
   const r = await quiet(() => R.handleBroadcastSend(req('POST', {}), site, owner, BC, {}));
   const body = await r.json();
   ok('Send now to 60: answered as going out (a list that size went one by one inside the request)', r.status === 200 && body.data?.status === 'queued', JSON.stringify(body).slice(0, 200));
+  ok('…in two plain sentences (builder item 1228)', body.data?.note === 'Sending now. It goes out over the next few minutes.', body.data?.note);
   ok('…and it goes out at once, everyone once, marked sent (was: left for the next scheduled run)', db.tables.presence_broadcasts[0].status === 'sent' && mail.length === 60 && new Set(mail).size === 60, JSON.stringify({ status: db.tables.presence_broadcasts[0].status, mailed: mail.length }));
 }
 

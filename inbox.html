@@ -297,7 +297,7 @@
   }
 
   /* Support toolkit editor sheets (Saved replies, Customer FAQ) — unchanged */
-  .sheet-back{position:fixed;inset:0;background:rgba(20,15,30,.5);display:flex;align-items:flex-start;justify-content:center;padding:var(--dds-s6,24px) var(--dds-s4,16px);overflow:auto;z-index:1000}
+  .sheet-back{position:fixed;inset:0;background:rgba(20,15,30,.5);display:flex;align-items:flex-start;justify-content:center;padding:var(--dds-s6,24px) var(--dds-s4,16px);overflow:auto;z-index:2147483002}   /* over the side menu and the bars */
   .sheet{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow);width:100%;max-width:560px;padding:var(--dds-s6,24px);margin:auto}
   .sheet-head{display:flex;align-items:center;gap:10px}
   .sheet-head h3{font-family:var(--serif);font-weight:500;font-size:21px;margin:0}
@@ -1278,7 +1278,7 @@ function siteEnquiryCard(it){
     ${l.message?`<div class="body">${esc(l.message)}</div>`:'<div class="body muted">No message. They just left their details.</div>'}
     ${files?`<div class="body muted">${files===1?'A file':files+' files'} came with it. ${files===1?'It opens':'They open'} in ${esc(it.customer||'their')}’s own Inbox.</div>`:''}
     ${sent.map(x=>`<div class="lreply"><div class="muted" style="font-size:12.5px">${x.unsure?'May not have arrived':'Replied'}${x.at?' · '+esc(when(x.at)):''}</div><div class="body">${esc(x.body)}</div></div>`).join('')}
-    <p class="muted" id="siteEnqWaits" style="font-size:12.5px;margin:10px 0 0">${waits?'It waits for a reply until someone answers it.':'It has been answered.'}</p>`;
+    <p class="muted" id="siteEnqWaits" style="font-size:12.5px;margin:10px 0 0">${waits?'It waits for a reply until someone answers it.':l.status==='replied'?'It has been answered.':'It no longer waits for a reply.'}</p>`;
 }
 // Builder item 568: and answered here. Reading and replying meant Open and reply, a second page, in a view
 // whose name read Studio. The reply box sends the way that site's own Messages does (POST

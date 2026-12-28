@@ -650,7 +650,7 @@ function salesBand(d){
   // invoices — HIDDEN entirely when the read isn't available (null)
   if(s.invoices){
     const iv=s.invoices;
-    const any=iv.paid_count||iv.sent_count||iv.overdue_count||iv.processing_count,way=iv.processing_cents||0;   // sales item 450: a payment on its way, said when there is one
+    const any=iv.paid_count||iv.sent_count||iv.overdue_count||iv.processing_count||iv.back_count,way=iv.processing_cents||0;   // sales item 450: a payment on its way, said when there is one
     const body=any?donut(
       [{v:iv.paid_cents,c:'var(--good)'},{v:iv.sent_cents,c:'var(--c2)'},{v:iv.overdue_cents,c:'var(--bad)'},{v:way,c:'var(--info)'}],
       money(iv.outstanding_cents),'outstanding',

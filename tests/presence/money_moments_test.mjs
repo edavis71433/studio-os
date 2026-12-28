@@ -438,12 +438,14 @@ try {
   // Part 1b: the same silent skip, five more times.
   ok('lifecycle: the silent `const owner = ident.json?.[0]?.email` idiom is GONE from every sweep',
     !/const owner = ident\.json\?\.\[0\]\?\.email/.test(lc) && !/presence_identity\?site_id=eq\.[^&]*&select=email/.test(lc));
-  const kinds = ['lead_followup', 'deal_followup', 'support_aging', 'renewal_reminder', 'agreement_renewal', 'deal_task_due'];
+  const kinds = ['deal_followup', 'support_aging', 'renewal_reminder', 'agreement_renewal', 'deal_task_due'];
   for (const k of kinds) ok(`lifecycle: the ${k} email now routes through emailOperator (it was dying silently)`, new RegExp(`emailOperator\\([\\s\\S]*?'${k}'`).test(lc));
-  // seven call sites: the five originals + the one deal_task_due send (sales item 222: overdue
+  // the email about an unanswered message is in a file of its own, and goes by the same rule: the business, or the studio
+  // that looks after its website when there is no address, or that one refuses it (tests/presence/second_reminder_443_test.mjs)
+  // six call sites: four of the originals + the one deal_task_due send (sales item 222: overdue
   // to-dos and passed next-step dates are one email per studio per run — runDealTaskReminders) +
   // the studio's copy of each domain expiry reminder (builder list item 133, runDomainWatch).
-  ok('lifecycle: every operator send goes through the ONE door', (lc.match(/emailOperator\(/g) || []).length === 7);
+  ok('lifecycle: every operator send goes through the ONE door', (lc.match(/emailOperator\(/g) || []).length === 6);
   ok('lifecycle: the domain expiry reminder reaches the studio through the same door', /emailOperator\(String\(studioSite\)[\s\S]*?'domain-expiry'\)/.test(lc));
 }
 {

@@ -56,6 +56,12 @@ async function dealsWith(clientId: string, site: string, people: any[], o: { sel
   return deals && deals.filter((d) => d.converted_client_id ? String(d.converted_client_id) === clientId : siteOf.get(String(d.contact_id || '')) === String(d.site_id));
 }
 
+/** Somebody who isn't a customer yet: every deal of theirs that was made into nobody (sales item 533). Null when it couldn't be read. */
+export async function dealsOfPerson(studioSiteId: string, contactId: string, select: string): Promise<any[] | null> {
+  if (!UUID_RE.test(studioSiteId) || !UUID_RE.test(contactId)) return [];
+  return list(await svc(`presence_deals?contact_id=eq.${contactId}&site_id=eq.${studioSiteId}&converted_client_id=is.null&deleted_at=is.null&select=id,contact_id,${select}&order=updated_at.desc&limit=200`).catch(() => null));
+}
+
 /** One of their deals by the same rule: the deal, undefined when it isn't theirs, null when it couldn't be read. */
 export async function dealOfCustomer(clientId: string, dealId: string, select: string): Promise<any | null | undefined> {
   if (!UUID_RE.test(dealId)) return undefined;

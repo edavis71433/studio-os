@@ -738,7 +738,7 @@
          colour and logo come from the website's brand (Files › Set as logo); here the studio picks a
          cover picture for the sign-in page and the heading font (PUT /agency/portal { look }). -->
     <div class="swrow pw-note" id="portalLookRow">
-      <div class="t"><b>The look<span id="portalLookSaved"></span></b><div class="how">Your colour and logo come from your website’s brand. Pick a picture for your clients’ sign-in page, and the font for headings.</div>
+      <div class="t"><b>The look<span id="portalLookSaved"></span></b><div class="how">Your color and logo come from your website’s brand. Pick a picture for your clients’ sign-in page, and the font for headings.</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:10px">
           <img id="portalCoverPic" alt="" hidden style="width:120px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)">
           <button type="button" class="btn sm" id="portalCoverPick">Choose a picture</button><button type="button" class="btn sm" id="portalCoverClear" hidden>Use the default</button>
@@ -3050,6 +3050,7 @@ function wirePagesCard() {
   $('pgFind').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });   // looking for a file never saves the page
   $('pageForm').querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => startAdd(b.getAttribute('data-add'))));
   $('pgAddOk').addEventListener('click', finishAdd);
+  $('pgAdd').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); finishAdd(); } });   // builder item 1228: Enter adds it; it pressed the page's own Save
   $('pgAddNo').addEventListener('click', () => { $('pgAdd').hidden = true; });
   $('linkForm').addEventListener('submit', (e) => { e.preventDefault(); saveLink(); });
   $('lkCancel').addEventListener('click', () => closeDlg($('linkDlg')));
@@ -3169,6 +3170,7 @@ function finishAdd() {
   if (!/^https:\/\/[^\s/?#]+\.[^\s]+$/i.test(url)) { $('pgErr').textContent = 'The address needs to start with https://.'; $('pgAddUrl').focus(); return; }
   PG_EDIT.items.push({ kind: PG_ADD_KIND === 'video' ? 'video' : 'link', label: label || (PG_ADD_KIND === 'video' ? 'Watch the video' : url.replace(/^https:\/\//, '').replace(/\/$/, '')), url });
   $('pgAdd').hidden = true; $('pgErr').textContent = ''; paintPgItems();
+  $('pageForm').querySelector(`[data-add="${PG_ADD_KIND}"]`).focus();
 }
 async function savePage(okFiles) {
   if (pagesLocked() || !PG_EDIT) return false;

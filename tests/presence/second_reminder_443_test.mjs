@@ -8,6 +8,9 @@
 //        again within hours, both times "about a day ago".
 //   444: the link in the email names the client's website too, so the studio's Inbox can open the message
 //        (the page's own half is in tests/e2e/inbox-lead-link-444.spec.ts), and the bell's line opens it again.
+//   532: an email that can't go is seen by somebody. A business with no address, or one its address refuses, has a
+//        studio that hears it instead; one the email service didn't take is tried again, and the second is counted
+//        from the one that went.
 // Every check runs the real sweep on the pretend database, with the clock held. Everybody here is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -16,9 +19,11 @@ Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('APPROVAL_SECRET', 'test-approval-secret');
 const OWNER = '33333333-3333-4333-8333-333333333333';
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'owner@studio.example' } }, unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
-const fake = globalThis.fetch, mail = [];
+const fake = globalThis.fetch, mail = [], tried = [];
 let lost = '';   // one read that gets no answer, by a part of its address
+let service = null;   // what the email service answers instead of taking it: a status, or 'silence'
 globalThis.fetch = async (url, init = {}) => {
+  if (String(url).startsWith('https://api.resend.com/emails') && service) { tried.push(String(JSON.parse(String(init.body)).to)); if (service === 'silence') throw new TypeError('no answer'); return new Response('{"message":"no"}', { status: service, headers: { 'Content-Type': 'application/json' } }); }
   if (String(url).startsWith('https://api.resend.com/emails')) { mail.push({ ...JSON.parse(String(init.body)), at: new Date().toISOString() }); return new Response('{"id":"m"}', { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (lost && String(url).includes(lost)) return new Response('{"message":"upstream"}', { status: 503, headers: { 'Content-Type': 'application/json' } });
   return fake(url, init);
@@ -46,7 +51,7 @@ const AG = '44444444-4444-4444-8444-444444444444';
 const id = (n) => `55555555-5555-4555-8555-${String(n).padStart(12, '0')}`;
 const message = (n, at, over = {}) => ({ id: id(n), site_id: OAK.site, form_kind: 'contact', name: 'Priya Nair', email: 'priya@example.com', phone: '', message: 'Do you cater for thirty?', source_page: '/', status: 'new', spam: false, created_at: new Date(at).toISOString(), fields: {}, ...over });
 function seed(messages, notices = []) {
-  forgetClientSites(); mail.length = 0; db.fail.clear(); db.failMethod.clear();
+  forgetClientSites(); mail.length = tried.length = 0; service = null; db.fail.clear(); db.failMethod.clear();
   db.reset({
     presence_agency_members: [{ id: '55555555-5555-4555-8555-555555555555', agency_id: AG, email: 'owner@studio.example', role: 'owner', status: 'active', user_id: OWNER }],
     presence_agencies: [{ id: AG, name: 'Larkspur Studio', status: 'active', seat_limit: 3, client_limit: 50, plan: 'studio', branding: {} }],
@@ -60,7 +65,7 @@ function seed(messages, notices = []) {
 }
 const reminders = () => (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'lead_followup' && String(n.period).startsWith('lead:'));
 // the database dates a new row by the clock of the day; the pretend one counts its own, so a new reminder is dated here
-const sweep = async () => { const before = new Set(reminders()); await quiet(() => L.runLeadFollowups(20)); for (const n of reminders()) if (!before.has(n)) n.created_at = new Date().toISOString(); };
+const sweep = async () => { const before = new Set(reminders()), out = await quiet(() => L.runLeadFollowups(20)); for (const n of reminders()) if (!before.has(n)) n.created_at = new Date().toISOString(); return out; };
 const words = (m) => String(m.html).replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const agoIn = (m) => (words(m).match(/about (?:a day|\d+ days) ago/) || [''])[0];
 
@@ -185,6 +190,77 @@ const agoIn = (m) => (words(m).match(/about (?:a day|\d+ days) ago/) || [''])[0]
   const feed = await quiet(async () => (await (await W.handlePortalFeed('jwt-owner', { id: STUDIO.site, client_id: STUDIO.client, status: 'live', edition: 'presence', custom_domain: 'studio.example' }, { kind: 'client', userId: OWNER, email: 'owner@studio.example', jwt: 'jwt-owner', requestId: 't' }, {})).json()).data);
   const line = (feed?.notices || []).find((n) => n.id === 'new-enquiries');
   ok('444: with one message asked about and one just in, the bell names the new one', line?.headline === 'New enquiry from Gus Vale' && line?.href === `/inbox.html#enquiries?sel=lead:${id(2)}`, JSON.stringify((feed?.notices || []).map((n) => [n.kind, n.headline, n.href])));
+}
+
+// ═══ 7 · an email that can't go ═══
+const noAddress = () => { db.tables.clients.find((c) => c.id === OAK.client).email = null; db.tables.presence_identity.find((i) => i.site_id === OAK.site).email = ''; };
+const active = () => reminders().filter((n) => n.status === 'active');
+{
+  seed([message(1, pt('2026-12-21T12:21'))]); noAddress();
+  clock(pt('2026-12-22T13:00')); await sweep();
+  ok('532: a message on the website of a client with no address on file is told to the studio', mail.length === 1 && mail[0].to === 'owner@studio.example', JSON.stringify(mail.map((m) => m.to)));
+  ok('532: …in words that say whose website it is, and why it came to them', mail.length === 1 && /^Oak Street Bakery: A message is waiting/.test(mail[0].subject) && /through Oak Street Bakery’s website/.test(words(mail[0])) && /no email is set for Oak Street Bakery/.test(words(mail[0])) && !/ your (website|Inbox)/i.test(words(mail[0])), mail.map((m) => m.subject + words(m)).join());
+  ok('532: …and the button opens that message on that website', mail.length === 1 && mail[0].html.includes(`/inbox.html#enquiries?sel=lead:${id(1)}&amp;site=${OAK.site}`));
+  clock(pt('2026-12-25T13:15')); await sweep();
+  ok('532: …the second one too, and that is all', mail.length === 2 && mail[1].to === 'owner@studio.example' && /still waiting/.test(mail[1].subject), JSON.stringify(mail.map((m) => [m.to, m.subject])));
+  // nobody has an address at all: the line in the bell is what there is, and nothing goes round and round
+  seed([message(1, pt('2026-12-21T12:21'))]); noAddress(); db.tables.presence_agency_clients = [];
+  clock(pt('2026-12-22T13:00')); await sweep(); await sweep();
+  ok('532: with no address and no studio, the line in the bell stands, once', mail.length === 0 && active().length === 1);
+}
+{
+  // their address takes no more email from us
+  seed([message(1, pt('2026-12-21T12:21'))]); db.tables.suppressed_emails = [{ id: id(700), email: 'rosa@oak.example', reason: 'bounce', scope: 'platform', created_at: new Date(pt('2026-12-01T09:00')).toISOString() }];
+  clock(pt('2026-12-22T13:00')); await sweep(); await sweep();
+  ok('532: when mail to the business’s address comes back, the studio hears it instead, once', mail.length === 1 && mail[0].to === 'owner@studio.example' && /^Oak Street Bakery: /.test(mail[0].subject), JSON.stringify(mail.map((m) => [m.to, m.subject])));
+  ok('532: …and is told that their address is the trouble', mail.length === 1 && /doesn’t take our email\. Check it on their record and in their Business details/.test(words(mail[0])) && !/no email is set/.test(words(mail[0])), mail.map(words).join());
+  db.tables.suppressed_emails = [];
+  // the service says the address itself is wrong
+  seed([message(1, pt('2026-12-21T12:21'))]); service = 422; await sweep(); service = null; await sweep();
+  ok('532: an address the email service won’t have is tried once, then the studio’s', tried.join() === 'rosa@oak.example,owner@studio.example' && active().length === 1, tried.join());
+}
+{
+  // the email service is down at the first reminder
+  seed([message(1, pt('2026-12-21T12:21'))]);
+  clock(pt('2026-12-22T12:30')); service = 503; const first = await sweep();
+  ok('532: a reminder the service didn’t take is a failure the 15-minute job hears of', mail.length === 0 && tried.length === 1 && first?.failures === 1, JSON.stringify(first));
+  const line = active();
+  ok('532: …its line is in the bell already, and opens the message', line.length === 1 && W.noticeHrefFor(line[0]) === `/inbox.html#enquiries?sel=lead:${id(1)}`, JSON.stringify(line));
+  clock(pt('2026-12-22T12:45')); await sweep();
+  ok('532: …it is tried again at the next run', tried.length === 2 && mail.length === 0);
+  service = null; clock(pt('2026-12-23T09:00')); await sweep(); await sweep();
+  ok('532: …until it goes, once, and it is the first one', mail.length === 1 && mail[0].to === 'rosa@oak.example' && !/still/.test(mail[0].subject) && agoIn(mail[0]) === 'about a day ago', JSON.stringify(mail.map((m) => m.subject)));
+  ok('532: …with one line in the bell for all of it', active().length === 1 && active()[0].id === line[0].id, JSON.stringify(active()));
+  clock(pt('2026-12-25T13:00')); await sweep();
+  eq('532: the second one is counted from the first that went, not from the one that didn’t', mail.length, 1);
+  clock(pt('2026-12-26T09:15')); await sweep(); clock(pt('2026-12-28T09:15')); await sweep();
+  ok('532: …three days after it, and nothing more', mail.length === 2 && / still /.test(mail[1].subject), JSON.stringify(mail.map((m) => [m.at, m.subject])));
+}
+{
+  // the second one meets the same trouble
+  seed([message(1, pt('2026-12-21T12:21'))]);
+  clock(pt('2026-12-22T12:30')); await sweep();
+  clock(pt('2026-12-25T12:45')); service = 503; await sweep(); service = null;
+  clock(pt('2026-12-25T13:00')); await Promise.all([sweep(), sweep()]);
+  ok('532: the second one is tried again too, and two runs at the same moment send one', mail.length === 2 && / still /.test(mail[1].subject), JSON.stringify(mail.map((m) => m.subject)));
+  // answered before it could go
+  seed([message(1, pt('2026-12-21T12:21'))]);
+  clock(pt('2026-12-22T12:30')); service = 503; await sweep(); service = null;
+  await quiet(() => Com.handleFormStatus(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ status: 'replied' }) }), { id: OAK.site, client_id: OAK.client }, id(1), {}));
+  clock(pt('2026-12-22T12:45')); await sweep();
+  ok('532: a message marked as dealt with meanwhile is not asked about, and its line is gone', mail.length === 0 && active().length === 0, JSON.stringify(reminders().map((n) => [n.period, n.status])));
+}
+{
+  // no answer at all: it may have gone, so it isn't sent twice
+  seed([message(1, pt('2026-12-21T12:21'))]);
+  clock(pt('2026-12-22T12:30')); service = 'silence'; await sweep(); service = null; clock(pt('2026-12-22T12:45')); await sweep();
+  ok('532: one the service never answered may have gone, and isn’t sent a second time', tried.length === 1 && mail.length === 0 && active().length === 1, JSON.stringify([tried, mail.length]));
+  // whose address it is can't be read just now
+  seed([message(1, pt('2026-12-21T12:21'))]);
+  clock(pt('2026-12-22T12:30')); lost = `presence_identity?site_id=eq.${OAK.site}`; const out = await sweep(); lost = '';
+  ok('532: when the address can’t be read, nothing goes and nothing is marked as told', mail.length === 0 && reminders().length === 0 && out?.failures === 1, JSON.stringify([mail.map((m) => m.to), out]));
+  clock(pt('2026-12-22T12:45')); await sweep();
+  ok('532: …the next run tells the business itself', mail.length === 1 && mail[0].to === 'rosa@oak.example', JSON.stringify(mail.map((m) => m.to)));
 }
 
 if (undo) undo();

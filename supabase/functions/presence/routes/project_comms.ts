@@ -29,9 +29,10 @@ async function messageReached(siteId: string, projectId: string, emailed: boolea
     if (!link.ok) return '';
     const cid = String(rows(link)[0]?.customer_client_id || '');
     if (!UUID_RE.test(cid)) return 'nobody';
-    const client = await svc(`clients?id=eq.${cid}&select=email,contact_id&limit=1`);
+    const client = await svc(`clients?id=eq.${cid}&select=email,contact_id,status&limit=1`);
     if (!client.ok) return '';
     const c = rows(client)[0];
+    if (c?.status === 'deleted') return 'nobody';   // sales item 532: their account is closed, and the sign-in with it
     return c?.contact_id ? 'portal' : c?.email ? '' : 'nobody';
   } catch { return ''; }
 }
