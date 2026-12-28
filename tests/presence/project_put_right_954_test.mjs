@@ -452,6 +452,7 @@ const kept = () => JSON.stringify(WATCHED.map((t) => db.tables[t]));
   ok('Recently deleted says when the projects couldn’t be read', (part.body?.data?.partial || []).includes('projects') && !(part.body?.data?.projects || []).length, JSON.stringify(part.body?.data?.partial));
   // with a deleted customer
   fresh();
+  row('presence_invoices', INV).status = 'void';   // Delete customer asks about open bills first (sales item 469)
   await H.del(A(), BAD);
   const cust = await quiet(() => call(CU.handleCustomerDelete(req('POST', `/sales/customers/${CUST}/delete`, { site: 'keep' }), A().site, A().principal, CUST, cors)));
   const g2 = await H.deleted();

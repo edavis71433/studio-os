@@ -417,9 +417,10 @@ try {
   ok('sign: …and it returns whether the studio was told just now, not a constant',   // sales item 371: true for a second yes too
     /const fresh = await raiseNoticeAgain\(\{ siteId, clientId: site\.client_id, kind: 'deal_signed'/.test(sales) && /\n    return fresh;/.test(sales));
   const signFn = sales.slice(sales.indexOf('export async function handleSalesContractSign'), sales.indexOf('export async function handleSalesPublicView'));
-  ok('sign: the sign path captures that flag', /const signedIsNews = await raiseDealReady\(tok\.site_id, dealId, 'signed', id, undefined, signedBefore\);/.test(signFn));
-  ok('sign: …and the operator email is GATED on it, so a replayed sign emails once',
-    /if \(signedIsNews\) \{[\s\S]{0,1400}?emailOperator\(tok\.site_id,/.test(signFn));
+  ok('sign: the sign path tells the studio on Home', /await raiseDealReady\(tok\.site_id, dealId, 'signed', id, undefined, signedBefore, '', deposit\);/.test(signFn));
+  // sales item 458: the email goes also when that line couldn’t be written. The history’s own line stops a replay, and the email is kept under the agreement’s number
+  ok('sign: …and the operator email goes one time only, so a replayed sign emails once',
+    /isUniqueViolation\(line\)\) return null;[\s\S]*emailOperator\(tok\.site_id,[\s\S]{0,1800}?once: `signed:\$\{id\}`/.test(signFn));
   ok('sign: the operator email names the signer, the deal, and links to the deal',
     /Signed — \$\{dealTitle\}/.test(signFn) && /esc\(signerName\)/.test(signFn) && /label: 'Open the deal', href: `\$\{base\}\/pipeline\.html\?deal=\$\{dealId\}`/.test(signFn));
   ok('sign: …and the button is rendered on the STUDIO’s brand accent, never a hardcoded colour',
@@ -427,11 +428,11 @@ try {
   ok('sign: it uses emailOperator (studioRecipient’s fallback chain), never a bare presence_identity read',
     /emailOperator\(/.test(signFn) && !/presence_identity\?/.test(signFn));
   ok('sign: the operator email can never fail the signature (its own swallowed try)',
-    /if \(signedIsNews\) \{\s*\n\s*try \{/.test(signFn));
+    /try \{\s*\n\s*const signedDeal = [\s\S]{0,1800}?\n  \} catch \{/.test(signFn));
   ok('sign: signing ticks checklist step 1', /tickChecklistForDeal\(tok\.site_id, dealId, 'agreement_signed'/.test(signFn));
 }
 {
-  const lcRaw = read('supabase/functions/presence/commerce/lifecycle.ts');
+  const lcRaw = read('supabase/functions/presence/commerce/lifecycle.ts') + read('supabase/functions/presence/commerce/studio_notes.ts');   // its three once-a-day notes to the studio (sales item 475)
   // strip line comments — the header WARNS about the old idiom by quoting it, and
   // a "this must not exist" check has to look at code, not at the warning.
   const lc = lcRaw.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
@@ -449,17 +450,17 @@ try {
   ok('lifecycle: the domain expiry reminder reaches the studio through the same door', /emailOperator\(String\(studioSite\)[\s\S]*?'domain-expiry'\)/.test(lc));
 }
 {
-  const sb = read('supabase/functions/presence/lib/service_bridge.ts');
+  const sb = read('supabase/functions/presence/lib/service_bridge.ts'), ho = read('supabase/functions/presence/lib/deal_handoff.ts');
   ok('recipient: studioRecipient is EXPORTED so it is the one resolver everywhere', /export async function studioRecipient\(/.test(sb));
   ok('recipient: emailOperator warns (never returns silently) when it resolves to nobody',
     /\[operator-mail\] no operator recipient/.test(sb));
   ok('recipient: operator mail is critical:true (an opt-out must not silently suppress it)',
-    /sendEmail\(to, subject\.slice\(0, 180\), (why \+ )?body, brand, \{ critical: true \}\)/.test(sb));
+    /sendEmail\(to, subject\.slice\(0, 180\), (why \+ )?body, brand, \{ critical: true, /.test(sb));
   ok('recipient: operator mail omits siteId, so Reply can never post into /email/inbound',
     !/emailOperator[\s\S]{0,900}siteId:/.test(sb));
-  ok('handoff: a converted deal’s project is seeded with the checklist', /await seedProjectChecklist\(agencySiteId, project\.id\);/.test(sb));
+  ok('handoff: a converted deal’s project is seeded with the checklist', /await seedProjectChecklist\(agencySiteId, project\.id\);/.test(ho));
   ok('handoff: …and the already-true steps are reconciled from evidence, not left lying at todo',
-    /await reconcileChecklistFacts\(agencySiteId, deal\.id, project\.id\);/.test(sb));
+    /await reconcileChecklistFacts\(agencySiteId, deal\.id, project\.id\);/.test(ho));
 }
 {
   const hook = read('supabase/functions/stripe-webhook/index.ts');

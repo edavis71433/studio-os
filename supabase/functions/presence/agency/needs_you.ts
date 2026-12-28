@@ -27,7 +27,7 @@
 // Pure: no DB, no network, no clock (nowIso is an input). routes.ts gathers the
 // rows (fixed query count) and calls needsYouPayload().
 import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
-import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
+import { OPEN_DEAL_STAGES, DEPOSIT_HELD } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { publishedOnce } from '../lib/site_live.ts';   // builder item 914
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
@@ -124,7 +124,7 @@ export interface NeedsInput {
    *  client's page shows; routes.ts keeps the ones on something that happened). Absent when it couldn't be read. */
   /** sales item 374: retainers that bill less than the plans they accepted */
   plansShort?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; client_id?: string | null; site_id?: string | null; key: string; agreed: string; bills: string; status: string; at?: string | null }>;
-  nextJobs?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; key: string; title: string; verb: string; href: string; at?: string | null }>;
+  nextJobs?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; key: string; title: string; verb: string; href: string; at?: string | null }> | null;   // null: they couldn't be read
   /** review of PR 719, S7: false for a Home that doesn't read the studio's book (builder 783c reach website or none): no
    *  to-dos, money or deals were read, so an empty list never says they are all done */
   book?: boolean;
@@ -531,6 +531,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // round ten (builder 806): a deal's next job, in the words its own page shows, keyed on the deal and the job so a
   // snooze wakes when the job changes. A deal with one has no "accepted" or "signed" notice row besides.
   const nextDeals = new Set<string>();
+  const depositOf = new Map<string, { key: string; title: string }>();   // sales item 541: signed, and building waits for the deposit
   const saysAnother = new Set<string>();   // the deals whose next job already says they accepted another proposal
   // sales item 370 (with money-r10): a plan they chose rides along, from the acceptance notice's own words
   const planOf = new Map<string, string>();
@@ -542,6 +543,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (!j || !j.deal_id || !j.key) continue;
     const title = String(j.deal_title || '').trim() || 'A deal', who = String(j.contact_name || '').trim();
     const dk = String(j.deal_id).toLowerCase(), plan = planOf.get(dk);
+    if (DEPOSIT_HELD.test(j.key)) { depositOf.set(dk, j); continue; }
     nextDeals.add(dk); if (/another proposal/.test(String(j.title || ''))) saysAnother.add(dk);
     push({ key: `next:${j.deal_id}:${j.key}`, kind: 'deal', site_id: null, client_id: null, name: who || title,
       what: String(j.title || '').replace(/^\w/, (c) => c.toLowerCase()),
@@ -567,13 +569,18 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       // round ten: its next job is the row, unless they accepted another proposal and the job is about something else (sales item 371)
       const dk = dealId.toLowerCase();
       if (nextDeals.has(dk) && (signed || saysAnother.has(dk) || !/^They accepted another proposal/.test(head))) continue;
-      const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^(?:Proposal accepted|They accepted another proposal|They signed another agreement) —\s*/, '').trim() || 'A deal';
+      const title = head.replace(/^Agreement signed — (?:ready to (?:convert|start building)\s*)?/, '').replace(/^(?:Proposal accepted|They accepted another proposal|They signed another agreement) —\s*/, '').trim() || 'A deal';
       // sales item 371: a second yes says it is one, and a deal already a customer's has nothing to start
       const again = /^They (?:accepted another proposal|signed another agreement)/.test(head), started = !!i.own?.deals?.[dealId.toLowerCase()]?.converted_client_id;
       // sales item 370 (round ten, with money-r10): a proposal accepted with a monthly or yearly plan says so, as the
       // notice's own words do ("Set up the retainer from the deal"); it read "send the agreement", and the retainer
       // was asked for nowhere
       const plan = !signed && /set up the retainer/i.test(String(n.body || '')) ? (/(\$[\d,]+(?:\.\d{1,2})?) a (month|year)/.exec(String(n.body || '')) || [''])[0] || 'a' : '';
+      // sales item 541: while the deposit waits, the row says what the deal says. Late or not sent, that invoice is a row of its
+      // own, in the deal's words too. Next steps nobody could read: they signed, and no more than that
+      const held = signed && !started ? depositOf.get(dk) : undefined, asDeal = (what: string, verb: string, more: string): void => push(row({ key: `deal:signed:${dealId}`, kind: 'deal', site_id: null, client_id: null, what, verb, href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${more}` }, withWho(dealId, title, 'Agreement signed')));
+      if (held) { if (/^deposit:(?:deposit|paying)$/.test(held.key)) asDeal(held.title.replace(/^\w/, (c) => c.toLowerCase()), 'See the invoice', '&dtab=billing'); continue; }
+      if (signed && !started && i.nextJobs === null) { asDeal(`signed ${again ? 'another' : 'the'} agreement`, 'Open deal', ''); continue; }
       push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
         what: signed ? `signed ${again ? 'another' : 'the'} agreement${started ? '' : ' — start building'}` : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : again ? 'accepted another proposal — bill it or send its agreement' : 'accepted your proposal — send the agreement',
         verb: signed && !started ? 'Start building' : 'Open deal',   // builder item 818: the one name for it (it read Convert)

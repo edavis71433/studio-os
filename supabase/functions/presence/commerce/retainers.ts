@@ -19,6 +19,7 @@
 import { centsSent, amountSays } from '../lib/amount.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc } from '../lib/db.ts';
+import { askTwice } from '../lib/their_answer.ts';   // sales item 458
 import { stripeMetaOf, stripeSubscriptionIdOf, subscriptionPeriodEnd, invoicePaidCents, invoicePaidAt, subscriptionAmount } from './stripe_shape.ts';
 import { stripeConfigured, retrieveSubscription, cancelSubscription } from './stripe.ts';
 
@@ -489,6 +490,8 @@ async function emailChargeReceipt(siteId: string, dealId: string, eventId: strin
 // again. Every step is safe to run twice. A notice or an email that fails never
 // asks for a retry: the state is what matters, and Stripe would re-send forever.
 
+/** The same block, whatever order its parts come back in. */
+const inOrder = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 /** Dec 13 2026 review, L03 #10: the retainer is one block on the deal, and this sync used to
  *  read it, ask Stripe (a second or two), then write the whole block back. Anything saved in
  *  between was lost: a new amount waiting for its day, "ends at the period's end", an extra
@@ -500,8 +503,13 @@ export async function writeRetainerIfUnchanged(dealId: string, siteId: string, r
   const guard = readAt ? `&updated_at=eq.${encodeURIComponent(String(readAt))}` : '';
   const up = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}${guard}&select=id`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }),
-  }).catch(() => ({ ok: false, json: null as unknown }));
-  if ((up as { ok?: boolean }).ok !== true) return 'failed';
+  }).catch(() => ({ ok: false, status: 0, json: null as unknown }));
+  if (up.ok !== true) {
+    // sales item 458: saved, and only the answer lost. A new price then read "That didn't save" and still went to the client
+    if (up.status > 0 && up.status < 500) return 'failed';
+    const now = await askTwice(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}&select=retainer&limit=1`);
+    return now?.ok && Array.isArray(now.json) && now.json[0] && inOrder(now.json[0].retainer) === inOrder(next) ? 'ok' : 'failed';
+  }
   const rows = (up as { json?: unknown }).json;
   return Array.isArray(rows) && rows.length === 0 ? 'moved' : 'ok';
 }

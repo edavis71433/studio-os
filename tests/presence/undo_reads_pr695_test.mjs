@@ -92,6 +92,8 @@ for (const [label, fail] of [
 }
 
 // ═══ 2. Convert a deal: a failed read of who they are, then the deal can't be stamped ═══
+// a question that got no answer: index.ts answers it 502 (sales item 471: an account that couldn't be looked up isn't "no account")
+const unread = (e) => { if (e?.name !== 'ReadFailed') throw e; return { status: 502 }; };
 {
   const { handleSalesConvert } = await import('../../supabase/functions/presence/routes/sales.ts');
   const DEAL = 'f1000000-0000-4000-8000-000000000001', P = 'f2000000-0000-4000-8000-000000000002', EXIST = 'c7000000-0000-4000-8000-000000000007';
@@ -106,7 +108,7 @@ for (const [label, fail] of [
   });
   failOnce = [{ method: 'GET', has: 'clients?or=(email.eq.' }];   // who they are can't be read
   refuse = [{ method: 'PATCH', has: 'presence_deals?id=eq.', body: 'converted_client_id' }];   // the deal can't be stamped
-  const res = await quiet(() => handleSalesConvert(new Request('http://stub.local/x', { method: 'POST', body: '{}' }), site, { kind: 'client', userId: 'u1', email: 'eric@studio.example' }, DEAL, {}));
+  const res = await quiet(() => handleSalesConvert(new Request('http://stub.local/x', { method: 'POST', body: '{}' }), site, { kind: 'client', userId: 'u1', email: 'eric@studio.example' }, DEAL, {}).catch(unread));
   refuse = [];
   ok('convert, a failed read then a failed stamp: it does not answer ok', res.status >= 400, String(res.status));
   ok('…the customer who was there before is still there (only the record this convert made is taken back)', db.tables.clients.some((c) => c.id === EXIST) && db.tables.clients.length === 1, JSON.stringify(db.tables.clients.map((c) => c.id)));
@@ -119,7 +121,7 @@ for (const [label, fail] of [
   db.reset({ presence_agencies: [], clients: [{ id: EXIST, name: 'Owner Co', email: 'owner@studio-two.example', contact_email: 'owner@studio-two.example', deleted_at: null }], presence_entitlements: [], presence_sites: [], ops_errors: [] });
   failOnce = [{ method: 'GET', has: 'clients?or=(email.eq.' }];   // the owner's record can't be read
   refuse = [{ method: 'POST', has: 'presence_entitlements' }];   // the workspace's plan can't be written
-  const res = await quiet(() => handleAdmin(new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify({ name: 'Studio Two', owner_email: 'owner@studio-two.example' }) }), '/admin/agencies', 'POST', { kind: 'staff', userId: 'u9', email: 'eric@studio.example' }, {}));
+  const res = await quiet(() => handleAdmin(new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify({ name: 'Studio Two', owner_email: 'owner@studio-two.example' }) }), '/admin/agencies', 'POST', { kind: 'staff', userId: 'u9', email: 'eric@studio.example' }, {}).catch(unread));
   refuse = [];
   ok('studio provisioning, a failed read then a failed workspace: it does not answer ok', !!res && res.status >= 400, String(res?.status));
   ok('…the owner\'s existing record is still there (only what this call made is taken back)', db.tables.clients.some((c) => c.id === EXIST) && db.tables.clients.length === 1, JSON.stringify(db.tables.clients.map((c) => c.id)));

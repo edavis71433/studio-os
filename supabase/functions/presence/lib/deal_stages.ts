@@ -10,3 +10,6 @@ export function isOpenDealStage(stage: unknown): boolean {
 }
 /** The PostgREST filter for the open stages: `stage=in.(lead,qualified,proposal,contract)`. */
 export const OPEN_DEAL_STAGES_FILTER = `stage=in.(${OPEN_DEAL_STAGES.join(',')})`;
+/** Sales item 541: a next step (lib/next_step.ts) of a signed deal whose deposit is with them, on its way, late or not sent
+ *  yet. Setting up a plan and asking for a missing deposit are the studio's own jobs, so they are not among these. */
+export const DEPOSIT_HELD = /^deposit:(?!(?:retainer|missing)$)/;

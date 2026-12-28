@@ -2042,7 +2042,7 @@ function paintWho(d) {
   const mail = d.blocked === 'no_website' ? null : d.blocked;   // builder item 943: that one is about their website, not their email
   const main = d.to
     ? `<li class="main${mail ? ' blocked' : ''}"><span>${esc(d.client_name || 'The client')}</span><span class="sub">${esc(d.to)} · on their record${mail && mail !== 'no_email' ? ' · ' + esc(CC_BLOCK_WORDS[mail] || 'can’t be emailed') : ''}</span></li>`
-    : `<li class="main nomail"><span>${esc(d.client_name || 'The client')}</span><span class="sub">no email on their record</span></li>`;
+    : `<li class="main nomail"><span>${esc(d.client_name || 'The client')}</span><span class="sub">${d.to_unread ? 'we couldn’t read their email just now' : 'no email on their record'}</span></li>`;
   const extra = cc.map((e) => `<li${blocked[e] ? ' class="blocked"' : ''}><span>${esc(e)}</span>${blocked[e] ? `<span class="sub">${esc(CC_BLOCK_WORDS[blocked[e]] || 'left out')}</span>` : ''}<button type="button" class="rp-x" data-ccx="${esc(e)}" aria-label="${esc('Take ' + e + ' off')}">×</button></li>`).join('');
   const add = cc.length < max && !CC_OPEN ? '<li style="padding:0;border:0;background:none"><button type="button" class="rp-add" id="ccAdd"><span aria-hidden="true">+</span> Add someone</button></li>' : '';
   $('reportTo').innerHTML = main + extra + add;

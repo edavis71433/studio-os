@@ -19,7 +19,9 @@ import type { LiveCopy } from './live_hours.ts';
 // Sales item 78: the business's address on one line, for the footer of the mail it sends.
 // Builder item 532: the site the brand was loaded for, so the one send point knows whose
 // unsubscribe list the mail answers to (commerce/account.ts sendScope).
-export interface EmailBrand { name: string; accent: string; accentDark: string; logoUrl?: string | null; address?: string | null; siteId?: string }
+/** `unread` (sales item 479): the business's own name couldn't be read, so `name` is only the platform's. What goes by itself in a
+ *  business's name waits for the next run then: a customer doesn't know Studio OS. */
+export interface EmailBrand { name: string; accent: string; accentDark: string; logoUrl?: string | null; address?: string | null; siteId?: string; unread?: boolean }
 export const EMAIL_BRAND_DEFAULT: EmailBrand = { name: 'Studio OS', accent: '#5b3fa0', accentDark: '#3a2470' };
 /** Who runs the platform, with its postal address: the footer of the platform's own mail, and of a
  *  business's optional mail when no address is known for it (an email people can unsubscribe from
@@ -155,16 +157,20 @@ export function brandEmailShell(bodyHtml: string, brand: EmailBrand = EMAIL_BRAN
 }
 
 /** The business name on a site's account (clients.name), '' when there is none or the read fails. */
-export async function accountNameOf(siteId: string): Promise<string> {
+export async function accountNameOf(siteId: string): Promise<string> { return (await accountName(siteId)) ?? ''; }
+/** The same, and null when it couldn't be read. */
+async function accountName(siteId: string): Promise<string | null> {
   try {
     if (!/^[0-9a-f-]{36}$/.test(siteId)) return '';
     const s = await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`);
     const clientId = s.ok && Array.isArray(s.json) ? String(s.json[0]?.client_id || '') : '';
-    if (!/^[0-9a-f-]{36}$/.test(clientId)) return '';
+    if (!/^[0-9a-f-]{36}$/.test(clientId)) return told(s) ? '' : null;
     const c = await svc(`clients?id=eq.${clientId}&select=name&limit=1`);
-    return accountNameFrom(c.ok && Array.isArray(c.json) ? c.json[0]?.name : '');
-  } catch { return ''; }
+    return told(c) ? accountNameFrom(Array.isArray(c.json) ? c.json[0]?.name : '') : null;
+  } catch { return null; }
 }
+/** The database answered, if only that it has no such column. Pure. */
+const told = (r: { ok: boolean; status: number }): boolean => r.ok || r.status < 500;
 /** A name fit to show: trimmed, at most 80 characters, never the platform's own. Pure. */
 export function accountNameFrom(raw: unknown): string {
   const n = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -183,17 +189,21 @@ export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number; l
     // builder item 1094: with `live` (the live site's copy, or its answer on the way), the name and the address are the live
     // site's; what is typed stands in where there is no such copy, or it couldn't be read
     const up = Promise.resolve(opts.live).catch(() => null);
-    const [live, s, i, l] = await Promise.all([
-      up,
+    const read = () => Promise.all([
       svc(`presence_settings?site_id=eq.${siteId}&select=brand_kit,logo_media_id&limit=1`),
       up.then((live) => (live?.who.name ? null : svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`))),
       // sales item 78: the address on the site's Business details, for the footer of mail the business sends
       up.then((live) => (live ? null : svc(`presence_locations?site_id=eq.${siteId}&select=address_line1,address_line2,city,region,postal_code&limit=1`).catch(() => null))),
     ]);
+    // sales item 479: asked once more before their email goes out in our name; not of a database that only hangs
+    const since = Date.now(), first = await read().catch((e) => { if (Date.now() - since > 5_000) throw e; return null; });
+    const [s, i, l] = first && told(first[0]) && (!first[1] || told(first[1])) ? first : await read();
     const row = (s.ok && Array.isArray(s.json) && s.json[0]) || null;
     const kit = row?.brand_kit || null;
-    const name = live?.who.name || String((i?.ok && Array.isArray(i.json) && i.json[0]?.business_name) || '').trim() || await accountNameOf(siteId);
-    const brand: EmailBrand = brandFromKit(kit, name);
+    const live = await up;
+    const own = live?.who.name || String((i?.ok && Array.isArray(i.json) && i.json[0]?.business_name) || '').trim(), account = own ? '' : await accountName(siteId);
+    const brand: EmailBrand = brandFromKit(kit, own || account || '');
+    if (!own && ((i && !told(i)) || account === null)) brand.unread = true;
     const address = addressOf(live ? live.place : (l?.ok && Array.isArray(l.json) && l.json[0]) || null).split('\n').filter(Boolean).join(', ');
     if (address) brand.address = address;
     const logoId = String(row?.logo_media_id || kit?.logo_media_id || '');
@@ -206,7 +216,7 @@ export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number; l
   } catch {
     // item 532: a brand that couldn't be read still names its site, so the business's own
     // unsubscribe list is still the one its mail checks
-    return /^[0-9a-f-]{36}$/i.test(String(siteId || '')) ? { ...EMAIL_BRAND_DEFAULT, siteId } : EMAIL_BRAND_DEFAULT;
+    return /^[0-9a-f-]{36}$/i.test(String(siteId || '')) ? { ...EMAIL_BRAND_DEFAULT, siteId, unread: true } : EMAIL_BRAND_DEFAULT;
   }
 }
 

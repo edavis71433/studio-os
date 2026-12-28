@@ -23,6 +23,7 @@ import { planWords } from '../commerce/catalog.ts';   // builder item 426
 const needsYouMod = () => import('./needs_you.ts');
 import { readStudioSiteEnquiries } from './site_enquiries.ts';   // builder item 562: the client sites' enquiries, whatever their state (sales item 206: read side by side)
 import { clearNotice } from '../lib/notice.ts';
+import { DEPOSIT_HELD } from '../lib/deal_stages.ts';   // sales item 541
 import { healSupportOwners, supportActivity } from '../lib/service_bridge.ts';
 import { buildPortalFeed, noticeHrefFor } from '../routes/workspace.ts';
 import { resolveSite, SITE_COLS } from '../lib/site.ts';
@@ -1416,6 +1417,8 @@ export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<
 // Round ten, after 713: the rule's money jobs (an invoice overdue or not sent, `<step>:overdue:<id>`, `<step>:unsent:<id>`)
 // stay off this list: Home has its own row for each invoice. They signed and a plan or a deposit is the studio's move:
 // deposit:retainer and deposit:missing are on it.
+// Sales item 541: signed, and the deposit is with them, on its way, late or not sent: what the deal says then comes along too
+// (needs_you.ts DEPOSIT_HELD), so the signature's own row never says Start building meanwhile.
 export const NEXT_JOB_KEYS: ReadonlySet<string> = new Set(['proposal:send', 'proposal:declined', 'proposal:expired', 'agreement:write', 'agreement:send', 'agreement:remake', 'deposit:retainer', 'deposit:missing', 'build:start']);
 // Sales item 390: the quiet-deal nudge takes its words from the same rule. With `only` (deal ids) it answers those deals'
 // steps whatever they are, a client's move too, with the step's `words` and `state`.
@@ -1448,7 +1451,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
       // care_active null: not read here, so the rule never says "set up monthly care" from it; a null job is no row
       const step = nextStep({ deal: d, now: nowIso, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
         invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), care_active: null, today });
-      if (!step || (!only && (step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)))) continue;
+      if (!step || (!only && !DEPOSIT_HELD.test(step.key) && (step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)))) continue;
       if (!only && step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
       out.push({ deal_id: id, deal_title: String(d.title || ''), contact_id: d.contact_id ? String(d.contact_id) : null, key: step.key, title: step.title, words: step.words, state: step.state, verb: step.button?.label || 'Open', href: nextHref({ deal: d }), at: d.updated_at ? String(d.updated_at) : null });
     }
@@ -1648,7 +1651,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
           const theirs = whose && await (await import('../lib/customer_invoices.ts')).customersOfDealsForStudio(own.id, dl);   // sales item 395: named as the rows above name them
           ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, theirs ? theirs({ ...d, contact_id }) : d.converted_client_id) }]));
           // batch B: the stale ones clear side by side, not one after another
-          await (await import('../lib/accepted_notice.ts')).markAgreementsOut(own.id, ownFeed.notices || [], ownDeals, (nextJobs || []).map((j) => String(j.deal_id)));   // sales item 399
+          await (await import('../lib/accepted_notice.ts')).markAgreementsOut(own.id, ownFeed.notices || [], ownDeals, (nextJobs || []).filter((j) => !DEPOSIT_HELD.test(j.key)).map((j) => String(j.deal_id)));   // sales item 399
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
       }
@@ -1673,7 +1676,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       book: bookReach,
       nowIso: now, today, tzo, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
-      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id, whose?.(j)) })) : undefined,
+      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id, whose?.(j)) })) : null,
       plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; body?: string; created_at: string }>(remQ).map((r) => ({ period: r.period, body: r.body, at: r.created_at })),
       drafts: drafts?.row,

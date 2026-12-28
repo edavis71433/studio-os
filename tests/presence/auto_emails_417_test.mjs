@@ -86,7 +86,7 @@ const start = (more = {}, when = NOW) => {
     presence_settings: [settings()], presence_deals: [deal(DEAL, JORDAN)], presence_contacts: [contact(JORDAN, 'Jordan Ellis', 'jordan@client.example')],
     presence_invoices: [], presence_contracts: [], presence_proposals: [], presence_estimates: [], presence_form_submissions: [], presence_appointments: [], presence_plan_notices: [], presence_deal_events: [],
     presence_support_requests: [], presence_support_messages: [], presence_project_messages: [], presence_person_events: [], presence_person_emails: [], presence_inbound_held: [], presence_contact_imports: [], presence_deleted_customers: [], presence_service_links: [],
-    presence_site_members: [], presence_agency_members: [], presence_agency_clients: [], contacts: [], suppressed_emails: [], email_outbox: [], presence_media: [], ...more,
+    presence_site_members: [], presence_agencies: [], presence_agency_members: [], presence_agency_clients: [], contacts: [], suppressed_emails: [], email_outbox: [], presence_media: [], ...more,
   });
 };
 const row = (table, rid) => db.tables[table].find((r) => r.id === rid);
@@ -176,6 +176,7 @@ const talk = (requester, more = {}) => ({ id: crypto.randomUUID(), site_id: STUD
 const line = (request, author, when) => ({ id: crypto.randomUUID(), site_id: STUDIO, request_id: request.id, body: 'x', author, author_kind: 'client', created_at: when, deleted_at: null });
 const alsoAt = (email, who) => ({ id: crypto.randomUUID(), site_id: STUDIO, email, contact_id: null, client_id: null, added_by: 'owner@studio.example', created_at: day(-30), ...who });
 const push = (table, ...rows) => db.tables[table].push(...rows);
+const AGENCY = uuid('8'), from = (email) => { row('presence_form_submissions', EL).email = email; };
 /** The studio holds a second address for her, on her contact. */
 const alsoHome = () => { push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-4) })); push('presence_person_emails', alsoAt(HOME, { contact_id: L1 })); };
 const closedDeal = (when) => { alsoHome(); push('presence_deals', deal(LENA_DEAL, L1, { stage: 'lost', created_at: day(-30) })); push('presence_deal_events', { id: id(34), deal_id: LENA_DEAL, site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: when, from_stage: 'proposal', to_stage: 'lost', detail: {} }); };
@@ -201,6 +202,14 @@ for (const [name, make] of [
   // sales item 210: an import's Undo lets nobody go, and is told from a hand on the list by the undo itself, not by a day having passed
   ['she came in with an import the day before, and was taken off by hand', () => { push('presence_contact_imports', { id: id(46), site_id: STUDIO, file_name: 'list.csv', started_by: 'owner@studio.example', on_existing: 'skip', created_at: day(-1.6), undone_at: null, undone_by: '' }); push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { came_in: 'import', created_at: day(-1.5), deleted_at: day(-1) })); }],
   ['the studio deleted her as a customer since', () => push('presence_deleted_customers', { id: id(44), studio_site_id: STUDIO, client_id: id(43), name: 'x', email: 'lena@ortiz.example', deleted_at: day(-1), restored_at: null, closed_at: null })],
+  // sales item 480: the studio's own note says they're on it, and nobody here is chased about their own test of the form
+  ['the studio wrote a note on her enquiry', () => { row('presence_form_submissions', EL).fields = { __studio_note: { body: 'Spoke at the fair. She calls in March.', at: day(-3) } }; }],
+  ['it came from the address the studio signs in with', () => from(' Owner@Studio.example ')],
+  ['it came from the address on the studio’s website', () => { db.tables.presence_identity[0].email = 'hello@studio.example'; from('hello@studio.example'); }],
+  ['it came from somebody who works at the studio', () => { push('presence_agencies', { id: AGENCY, name: 'Pine Studio', home_site_id: STUDIO, created_at: day(-100) }); push('presence_agency_members', { id: id(48), agency_id: AGENCY, email: 'dana@studio.example', user_id: null, role: 'designer', status: 'active', created_at: day(-100) }); from('dana@studio.example'); }],
+  ['it came from the studio that looks after this website', () => { push('presence_agency_clients', { agency_id: AGENCY, site_id: STUDIO, status: 'active' }); push('presence_agency_members', { id: id(48), agency_id: AGENCY, email: 'dana@studio.example', user_id: null, role: 'owner', status: 'active', created_at: day(-100) }); from('dana@studio.example'); }],
+  ['it came from somebody who has a seat on this website', () => { push('presence_site_members', { id: id(49), site_id: STUDIO, email: 'sam@studio.example', user_id: null, role: 'business_staff', status: 'active', created_at: day(-100) }); from('sam@studio.example'); }],
+  ['it was sent from a shared draft of the website', () => { row('presence_form_submissions', EL).source_page = '/draft.html'; }],
 ]) {
   lena(); make(); await follow();
   ok(`B2 no follow-up when ${name}`, sent() === 0 && ledger(/^enqfollow:/).length === 0, seen());
@@ -212,6 +221,9 @@ for (const [name, make] of [
   ['she came in with an import that was undone since', () => { push('presence_contact_imports', { id: id(46), site_id: STUDIO, file_name: 'list.csv', started_by: 'owner@studio.example', on_existing: 'skip', created_at: day(-1.6), undone_at: new Date(Date.parse(day(-1)) - 2000).toISOString(), undone_by: 'owner@studio.example' }); push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { came_in: 'import', created_at: day(-1.5), deleted_at: day(-1) })); }],
   ['she was taken off the list long before she wrote again', () => push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-50) }))],
   ['her deal was closed as Not a fit long before she wrote again', () => closedDeal(day(-29))],
+  ['the studio’s note on it was cleared', () => { row('presence_form_submissions', EL).fields = { __studio_note: { body: ' ', at: day(-3) } }; }],
+  ['somebody who used to work at the studio wrote', () => { push('presence_agencies', { id: AGENCY, name: 'Pine Studio', home_site_id: STUDIO, created_at: day(-100) }); push('presence_agency_members', { id: id(48), agency_id: AGENCY, email: 'lena@ortiz.example', user_id: null, role: 'designer', status: 'revoked', created_at: day(-100) }); }],
+  ['the website has a page of its own called Draft', () => { row('presence_form_submissions', EL).source_page = '/draft/'; }],
 ]) {
   lena(); make(); await follow();
   ok(`B3 it still goes when ${name}`, sent() === 1 && ledger(/^enqfollow:.*:1$/).length === 1, seen());
@@ -228,6 +240,22 @@ for (const [name, make] of [
     if (failed[0] || failed[1] || sent() !== 1) bad.push(`${t}: ${failed.join('/')} then ${sent()}`);
   }
   ok(`B4 with any of the ${asked.length} tables it asks unreadable nothing goes and nothing is noted, and the next run sends it`, asked.length >= 12 && bad.length === 0, bad.join(' | ') || asked.join(', '));
+  // sales item 480: the Inbox promises none of these, and says why. With their addresses unread it shows what it showed before
+  const C = await import(`${P}/routes/commercial.ts`), shown = async (more = {}, fail = '') => {
+    lena(); Object.assign(row('presence_form_submissions', EL), { created_at: day(-1), ...more });
+    if (fail) db.fail.add(fail);
+    const r = await quiet(async () => (await C.handleFormInbox({ id: STUDIO, client_id: STUDIO_CLIENT }, {})).json()), f = r?.data?.submissions?.[0]?.followups;
+    db.fail.clear();
+    return [!!f?.next, f?.held || ''];
+  };
+  const NOTE = { fields: { __studio_note: { body: 'Called back, wants a quote in March.', at: day(-1) } } }, MINE = { email: 'owner@studio.example' };
+  for (const [name, more, fail, want] of [
+    ['a stranger', {}, '', [true, '']], ['one with the studio’s own note on it', NOTE, '', [false, 'Follow-ups stopped: you wrote a note on this one.']],
+    ['the studio’s own test', MINE, '', [false, 'No follow-ups: this one came from your own address.']],
+    ['one sent from a draft', { source_page: '/draft.html' }, '', [false, 'No follow-ups: this one was sent from a draft of the website.']],
+    ['the studio’s own test, its addresses unread', MINE, 'presence_site_members', [true, '']],
+    ['one with a note that was answered', { ...NOTE, status: 'replied' }, '', [false, '']],
+  ]) { const got = await shown(more, fail); ok(`B7 the Inbox: ${name}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got)); }
   // someone wrote under a sign-in nobody here knows, and the sign-in service can't be asked: it may have been her
   lena(); push('presence_support_requests', talk(UNKNOWN)); signIns.down = true; await follow();
   const waited = sent() === 0 && ledger(/^enqfollow:/).length === 0;

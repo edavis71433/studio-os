@@ -36,8 +36,8 @@ const KEYED = 'presence_invoices?select=id,deal_id,purpose,mint_key,created_at';
 /** For the reminder sweep: may this deposit be reminded today? It waits until its agreement is signed, and from then on it is taken
  *  as if it had gone out that day (`first_sent_at`; `agreement_signed` changes its words). With a due date of its own that passed
  *  while they were deciding, the days the studio waits after a due date count from the signing. One that can't be read waits for
- *  the next run. Read once for the page, and only when a deposit comes up. */
-export function signedFirst(invoices: Row[]): (inv: Row, auto: { invoice_reminders: boolean; invoice_remind_after_days: number }, today: string, tz?: string) => Promise<boolean> {
+ *  the next run, and `unread` hears its id, so the job says that it waits. Read once for the page, and only when a deposit comes up. */
+export function signedFirst(invoices: Row[], unread: (id: string) => void = () => {}): (inv: Row, auto: { invoice_reminders: boolean; invoice_remind_after_days: number }, today: string, tz?: string) => Promise<boolean> {
   let read: Promise<Map<string, DepositAgreement> | null> | null = null;
   const load = async () => {
     const deposits = await byIds(KEYED, 'id', ids(invoices.filter((v) => v.purpose === 'deposit').map((v) => v.id))), of = await agreementsOf(deposits);
@@ -45,7 +45,8 @@ export function signedFirst(invoices: Row[]): (inv: Row, auto: { invoice_reminde
   };
   return async (inv, auto, today, tz) => {
     if (!auto.invoice_reminders) return true;   // none goes at all, so there is nothing to ask
-    const a = (await (read ??= load().catch(() => null)))?.get(String(inv.id)), at = ms(a?.signed_at);
+    const all = await (read ??= load().catch(() => null)), a = all?.get(String(inv.id)), at = ms(a?.signed_at);
+    if (!all) unread(String(inv.id));
     if (!a || a.waits) return false;
     if (at <= ms(inv.first_sent_at || inv.created_at)) return true;
     Object.assign(inv, { first_sent_at: a.signed_at, agreement_signed: true });
@@ -60,11 +61,11 @@ export async function depositsWait(list: unknown[]): Promise<Map<string, Deposit
   return new Map(deposits.map((v) => [String(v.id), of(v).waits]));
 }
 /** For a late fee: the studio's day they signed the agreement this deposit came with, or '' when it waits for none. Null while
- *  it isn't signed, or when that can't be read: no fee then. */
+ *  it isn't signed, 'unread' when that can't be read: no fee then. */
 export async function signedDay(inv: Row): Promise<string | null> {
   try {
     const row = byId(await byIds(KEYED, 'id', ids([inv.id]))).get(String(inv.id));
     const a = row && (await agreementsOf([row]))(row);
     return !a || a.waits ? null : a.signed_at ? localClock(await studioZone(String(inv.site_id)), Date.parse(a.signed_at)).ymd : '';
-  } catch { return null; }
+  } catch { return 'unread'; }
 }

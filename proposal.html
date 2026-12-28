@@ -293,13 +293,26 @@ function standing(){
 function notes(){
   const n=[];
   if(NEEDS_UPDATE)n.push(`<div class="ed-note warn" role="status"><p>Proposal pages need a quick database update before they can be saved. Your words are still on this screen; nothing is lost while it stays open.</p></div>`);
-  if(READONLY)n.push(`<div class="ed-note" role="status"><p>${esc(standing().text)}</p><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></div>`);
+  // sales item 540: its deal was deleted, so every link of it is shut
+  if(D&&D.deal_gone)n.push(`<div class="ed-note warn" role="status"><p>This proposal’s deal is in Recently deleted, so ${READONLY?'the client’s link opens nothing':'it can’t be sent'} until you bring it back.</p><button type="button" class="ed-btn go" id="dealBack">Bring it back</button></div>`);
+  else if(READONLY)n.push(`<div class="ed-note" role="status"><p>${esc(standing().text)}</p><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></div>`);
   else if(AI_NOTE)n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>${esc(AI_NOTE)}</p><button type="button" class="ed-btn" id="aiAgain">Write it again</button><button type="button" class="ed-btn go" id="aiOk">Looks right</button></div>`);
   else if(!READONLY&&wordsEmpty())n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>Want a first draft of the words? AI can write them from ${esc(firstName()?firstName()+'’s':'their')} enquiry, your call notes and the packages on this page, for you to read and change. It never sets a price. About 1 cent.</p><button type="button" class="ed-btn go" id="aiWrite">Write the words for me</button></div>`);
   $('notes').innerHTML=n.join('');
+  $('send').disabled=READONLY||!!(D&&D.deal_gone);
+  const b=$('dealBack');if(b)b.onclick=()=>bringBack(b);
   const w=$('aiWrite');if(w)w.onclick=()=>aiWords(false,w);
   const a=$('aiAgain');if(a)a.onclick=()=>aiWords(true,a);
   const k=$('aiOk');if(k)k.onclick=()=>{AI_NOTE=null;notes();};
+}
+// the same press as Recently deleted's: the deal comes back with its papers, and this page as it is now stays
+async function bringBack(b){
+  b.disabled=true;
+  const r=await api('/sales/deals/'+encodeURIComponent(D.proposal.deal_id)+'/restore','POST',{});
+  if(!r.ok){b.disabled=false;toast((r.body&&r.body.message)||'That didn’t come back just now. Try again.',true);return;}
+  D.deal_gone=false;toast('The deal is back.');
+  if(!DIRTY||await save(false)){HIST=[];await load();}else notes();
+  (READONLY?$('close'):$('send')).focus();
 }
 function wordsEmpty(){return (PAGE.sections||[]).every((s)=>!String(s.body||'').trim()&&!(s.items||[]).some((i)=>String(i.text||'').trim()));}
 
@@ -630,8 +643,12 @@ $('send').onclick=async()=>{
   if(!yes)return;
   $('send').disabled=true;
   if(!(await save(false))){$('send').disabled=false;return;}
-  const r=await api('/sales/proposals/'+ID+'/send','POST',{});
-  if(!r.ok){$('send').disabled=false;toast((r.body&&r.body.message)||'It didn’t send just now. Your draft is saved.',true);return;}
+  let r=await api('/sales/proposals/'+ID+'/send','POST',{});const q=r.body&&r.body.ask;
+  if(!r.ok&&q){   // sales item 544: it names another client
+    if(!(await ddsConfirm(q))){$('send').disabled=false;toast(q.not);return;}
+    r=await api('/sales/proposals/'+ID+'/send','POST',{names_ok:true});
+  }
+  if(!r.ok){$('send').disabled=false;if(r.body&&r.body.error==='deal_gone'){D.deal_gone=true;notes();}toast((r.body&&r.body.message)||'It didn’t send just now. Your draft is saved.',true);return;}
   toast(r.body.emailed?`Sent. ${forName()==='the client'?'They':firstName()} got an email with the link.`:'Ready. Copy the link from the deal and send it yourself.');
   setTimeout(()=>location.assign(backUrl()),900);
 };

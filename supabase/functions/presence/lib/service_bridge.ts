@@ -13,28 +13,34 @@ import { UUID_RE, UUID_RE as SUPPORT_UUID_RE, UUID_RE as UUID } from './uuid.ts'
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
 
-async function projectEventRow(siteId: string, projectId: string, kind: string, actor: string, actorKind: string, clientVisible: boolean, detail: Record<string, unknown> = {}) {
+export async function projectEventRow(siteId: string, projectId: string, kind: string, actor: string, actorKind: string, clientVisible: boolean, detail: Record<string, unknown> = {}) {
   await svc('presence_project_events', { method: 'POST', headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ project_id: projectId, site_id: siteId, kind, actor, actor_kind: actorKind, client_visible: clientVisible, detail }) }).catch(() => {});
 }
 
 /** Upsert the bridge for a project (idempotent — UNIQUE(project_id)). Enforces the
  *  frozen launch constraint: ONE primary agency per customer. A customer already
- *  owned by a DIFFERENT agency is refused (returns false) — the link is not made. */
-export async function ensureBridge(agencySiteId: string, projectId: string, customerClientId: string | null, customerSiteId: string | null, dealId: string | null): Promise<boolean> {
-  if (!customerClientId) return false; // a project with no customer (manual studio project) needs no bridge
+ *  owned by a DIFFERENT agency is refused ('elsewhere') — the link is not made. 'failed' couldn't be read or saved, so asking
+ *  again may help (sales item 471); an answer that got lost on the way back is looked up. */
+export async function ensureBridge(agencySiteId: string, projectId: string, customerClientId: string | null, customerSiteId: string | null, dealId: string | null): Promise<'linked' | 'elsewhere' | 'failed'> {
+  if (!customerClientId) return 'elsewhere'; // a project with no customer (manual studio project) needs no bridge
   // claim the customer's primary agency (first writer wins; PK enforces one-agency)
   await svc('presence_customer_agency?on_conflict=customer_client_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
     body: JSON.stringify({ customer_client_id: customerClientId, agency_site_id: agencySiteId }) }).catch(() => {});
-  const owner = rows(await svc(`presence_customer_agency?customer_client_id=eq.${customerClientId}&select=agency_site_id&limit=1`))[0];
-  if (owner && owner.agency_site_id !== agencySiteId) return false; // belongs to another agency — refuse (multi-agency is deferred)
+  const said = await svc(`presence_customer_agency?customer_client_id=eq.${customerClientId}&select=agency_site_id&limit=1`).catch(() => null);
+  if (!said?.ok) return 'failed';
+  const owner = rows(said)[0];
+  if (!owner) return 'failed';   // the claim above wasn't saved: linked without it, they were nobody's customer
+  if (owner.agency_site_id !== agencySiteId) return 'elsewhere'; // belongs to another agency — refuse (multi-agency is deferred)
   const r = await svc('presence_service_links?on_conflict=project_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     // builder item 615: a customer saved with no site gets one later (linkCustomerSite), so a re-run
     // with no site in hand leaves the stored one alone instead of writing a null over it
     body: JSON.stringify({ agency_site_id: agencySiteId, project_id: projectId, customer_client_id: customerClientId, ...(customerSiteId ? { customer_site_id: customerSiteId } : {}), deal_id: dealId, status: 'active' }),
-  });
-  return r.ok;
+  }).catch(() => null);
+  if (r?.ok) return 'linked';
+  const there = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id&limit=1`).catch(() => null);
+  return there?.ok && rows(there).length ? 'linked' : 'failed';
 }
 
 /** Builder item 615: a customer saved with no site (Convert, Add a customer) gets one later: their
@@ -49,64 +55,6 @@ export async function linkCustomerSite(studioSiteId: string, clientId: string, s
     fill(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&converted_site_id=is.null`, { converted_site_id: siteId }),
     fill(`presence_invoices?site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&customer_site_id=is.null`, { customer_site_id: siteId }),
   ]);
-}
-
-export interface DealForHandoff { id: string; title?: string | null; created_project_id?: string | null; converted_client_id?: string | null; converted_site_id?: string | null; }
-
-/** Idempotently ensure a delivery PROJECT + BRIDGE exist for a converted deal.
- *  Creates the project on the AGENCY site (client_id = the customer), stamps
- *  deal.created_project_id (race-safe), links the bridge, and records a handoff
- *  event. Re-running returns the existing project (never a duplicate). */
-export async function ensureProjectForDeal(opts: {
-  agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string; targetDate?: string | null; customerName?: string;   // the name they were saved under on this press (sales item 495)
-}): Promise<{ ok: boolean; project: any | null; idempotent: boolean; conflict?: boolean }> {
-  const { agencySiteId, deal, clientId, customerSiteId, actor, actorKind } = opts;
-  // builder item 868: someone in Recently deleted comes back first, with the project they had. When that can't be done, nothing is made
-  if (clientId && !(await (await import('./deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId).then(() => true, () => false))) return { ok: false, project: null, idempotent: false };
-
-  // already handed off → return the existing project (+ ensure the bridge)
-  if (deal.created_project_id) {
-    const had = await svc(`presence_projects?id=eq.${deal.created_project_id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`);
-    if (!had.ok || !Array.isArray(had.json)) return { ok: false, project: null, idempotent: false };   // builder 954: one that couldn't be read isn't gone, so no second one is made
-    let existing = rows(had)[0];
-    // builder 954: the date asked for at Start building goes on a project that has none; one it has stays
-    if (existing && opts.targetDate && !existing.target_date) existing = rows(await svc(`presence_projects?id=eq.${existing.id}&site_id=eq.${agencySiteId}&target_date=is.null&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ target_date: opts.targetDate }) }))[0] || existing;
-    if (existing) { await ensureBridge(agencySiteId, existing.id, clientId, customerSiteId, deal.id); return { ok: true, project: existing, idempotent: true }; }
-  }
-
-  // sales item 476: the client reads this name, so it is theirs for the work, never the deal's own title
-  const name = await (await import('./client_words.ts')).projectNameForDeal(agencySiteId, deal, clientId, opts.customerName);
-  const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, deal_id: deal.id, name, description: '', status: 'active', client_visible: true, ...(opts.targetDate ? { target_date: opts.targetDate } : {}) }) });
-  const project = rows(ins)[0];
-  if (!project) return { ok: false, project: null, idempotent: false };
-
-  // claim the handoff atomically (UNIQUE created_project_id backs this)
-  const claim = await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${agencySiteId}&created_project_id=${deal.created_project_id ? `eq.${deal.created_project_id}` : 'is.null'}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ created_project_id: project.id }) });
-  if (!rows(claim)[0]) { // lost the race → drop our orphan (nameless, so Recently deleted doesn't offer it: builder 954), return the winner
-    await svc(`presence_projects?id=eq.${project.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: nowIso(), name: '' }) }).catch(() => {});
-    const fresh = rows(await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${agencySiteId}&select=created_project_id&limit=1`))[0];
-    const won = fresh?.created_project_id ? rows(await svc(`presence_projects?id=eq.${fresh.created_project_id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`))[0] : null;
-    if (won) { await ensureBridge(agencySiteId, won.id, clientId, customerSiteId, deal.id); return { ok: true, project: won, idempotent: true }; }
-    return { ok: false, project: null, idempotent: false, conflict: true };
-  }
-
-  await ensureBridge(agencySiteId, project.id, clientId, customerSiteId, deal.id);
-  // A handed-off project is NOT an empty shell. Before this, a converted deal
-  // produced a project with zero tasks, so the record page read "PROGRESS 0% ·
-  // 0/0 tasks" forever — progress is COMPUTED from tasks (progressOf), so with
-  // none there was no number to move. It starts as the studio's ten-step
-  // delivery checklist instead; two of those steps then tick themselves off the
-  // facts the system already owns (signing, the deposit). Best-effort and
-  // self-guarding — the handoff is complete with or without it.
-  await seedProjectChecklist(agencySiteId, project.id);
-  // …and the two self-ticking steps are ALREADY TRUE by the time a project
-  // exists: the normal order is sign → pay the deposit → convert, so a freshly
-  // seeded checklist that started every step at 'todo' would be lying about two
-  // facts nobody would ever go back and tick. Reconcile them from the evidence.
-  await reconcileChecklistFacts(agencySiteId, deal.id, project.id);
-  await projectEventRow(agencySiteId, project.id, 'project_created', actor, actorKind, true, { name: project.name, from_deal: deal.id });
-  return { ok: true, project, idempotent: false };
 }
 
 // ── customer-side resolution (the /client/* endpoints) ──
@@ -505,23 +453,25 @@ export const noticePeriodFor = (threadKey: string, bucket = true): string =>
  *  wave — this helper sits on the front of a chain that must finish before an
  *  edge response resolves, so every avoidable serial hop is latency the email
  *  might not survive. */
-export async function studioRecipient(agencySiteId: string): Promise<{ to: string; ownerClientId: string }> {
+export async function studioRecipient(agencySiteId: string): Promise<{ to: string; ownerClientId: string; unread?: true }> {
+  let unread = false;   // sales item 475: one of them couldn't be read, so an empty address is not "none"
+  const ask = async (path: string) => { const r = await svc(path).catch(() => null); if (r?.ok) return r; const again = await svc(path); if (!again.ok) unread = true; return again; };   // sales item 458: asked once more when nobody answers
   const [siteR, identR] = await Promise.all([
-    svc(`presence_sites?id=eq.${agencySiteId}&select=client_id&limit=1`),
-    svc(`presence_identity?site_id=eq.${agencySiteId}&select=business_name,email&limit=1`),
+    ask(`presence_sites?id=eq.${agencySiteId}&select=client_id&limit=1`),
+    ask(`presence_identity?site_id=eq.${agencySiteId}&select=business_name,email&limit=1`),
   ]);
   const site = rows(siteR)[0];
   const ownerClientId = site?.client_id ? String(site.client_id) : '';
   const ident = rows(identR)[0];
   let to = String(ident?.email || '').trim();
   if (!to && ownerClientId) {
-    const owner = rows(await svc(`clients?id=eq.${ownerClientId}&select=email,contact_email&limit=1`))[0];
+    const owner = rows(await ask(`clients?id=eq.${ownerClientId}&select=email,contact_email&limit=1`))[0];
     to = String(owner?.email || owner?.contact_email || '').trim();
   }
   if (!to && Deno.env.get('AGENCY_SITE_ID') && Deno.env.get('AGENCY_SITE_ID') === agencySiteId) {
     to = String(Deno.env.get('OPS_ALERT_EMAIL') || '').trim();   // the platform's OWN agency site only
   }
-  return { to, ownerClientId };
+  return { to, ownerClientId, ...(unread ? { unread: true as const } : {}) };
 }
 
 /** ROADMAP item 72: where a site's OWN customer's reply goes. A booking
@@ -857,7 +807,7 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
  *  — a caller building its own button has to hardcode an accent colour, and a
  *  hardcoded accent is wrong for every studio but one. Never throws; returns
  *  whether a send was actually accepted. */
-export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown; deal?: unknown; business?: boolean }): Promise<boolean> {
+export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown; deal?: unknown; business?: boolean; once?: string }): Promise<boolean> {
   try {
     if (!agencySiteId) return false;
     // sales item 335: an alert about a deal can name the deal, and its owner is read here
@@ -885,7 +835,8 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
     const body = cta
       ? `${html}<p class="cta"><a href="${cta.href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${cta.label} →</a></p>`
       : html;
-    const send = (to: string, why = '') => sendEmail(to, subject.slice(0, 180), why + body, brand, { critical: true }).catch(() => false);
+    // sales item 458, `once`: what it is about. That email goes one time only, and one the service didn't take is tried again for a day
+    const send = async (to: string, why = '') => sendEmail(to, subject.slice(0, 180), why + body, brand, { critical: true, ...(opts?.once ? { keep: 'agreement' as const, once: await (await import('./one_time_id.ts')).idFrom(`${opts.once}:${to.toLowerCase()}`) } : {}) }).catch(() => false);
     let sent = await send(to);
     // the teammate's address was refused (mail to it bounced before): the business hears it, so nobody's payment goes unsaid
     if (!sent && business && String(to).toLowerCase() !== business.toLowerCase()) {
@@ -916,7 +867,7 @@ export async function seedProjectChecklist(siteId: string, projectId: string): P
     // uses. A studio that deleted these steps meant it; re-seeding them on the
     // next call (or the next time the backfill is pasted) would resurrect work
     // they threw away.
-    const existing = rows(await svc(`presence_tasks?project_id=eq.${projectId}&site_id=eq.${siteId}&select=id&limit=1`));
+    const existing = mustRows(await svc(`presence_tasks?project_id=eq.${projectId}&site_id=eq.${siteId}&select=id&limit=1`), 'its steps');
     if (existing.length) return 0;   // never merge into a project that already has work on it
     const { checklistRows } = await import('./project_checklist.ts');
     const body = checklistRows(siteId, projectId);

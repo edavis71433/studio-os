@@ -252,7 +252,10 @@ const echo = async (id, secret = 'echo-secret-for-tests') => call(null, 'POST', 
   world({ presence_invoices: [invoice({ id: DEP_A, purpose: 'deposit', title: 'Deposit', due_date: null })] });
   const held = await sign(CON_A, await tokenFor(CON_A, A));
   ok('signing while the deposit is still open: the deal stays at Agreement out', held.status === 200 && dealOf(DEAL_A).stage === 'contract' && events('stage_change').every((e) => e.to_stage !== 'won'), held.text.slice(0, 160));
-  ok('…and "ready to start building" is raised all the same', noticeAt(CLIENT_A, `signed:${DEAL_A}`)?.status === 'active');
+  { const n = noticeAt(CLIENT_A, `signed:${DEAL_A}`);
+    ok('…and the studio is told all the same, without being sent off to build before it is paid (sales item 541)', n?.status === 'active' && n.headline === 'Agreement signed — Website refresh' && /^The client signed\. Once their deposit is paid, press Start building on their deal: /.test(n.body), JSON.stringify([n?.headline, n?.body]));
+    const { noticeHrefFor } = await import(new URL('../../supabase/functions/presence/routes/workspace.ts', import.meta.url).href);
+    ok('…and the bell opens their Billing, not Start building; with nothing to wait for it opens that', noticeHrefFor(n) === `/pipeline.html?deal=${DEAL_A}&dtab=billing` && noticeHrefFor({ ...n, headline: 'Agreement signed — ready to start building Website refresh' }) === `/pipeline.html?deal=${DEAL_A}#convert`, noticeHrefFor(n)); }
   world({ presence_invoices: [invoice({ id: DEP_A, purpose: 'deposit', title: 'Deposit', due_date: null, processing_since: agoIso(1) })] });
   await sign(CON_A, await tokenFor(CON_A, A));
   ok('a deposit already settling doesn’t hold it: Won', dealOf(DEAL_A).stage === 'won');

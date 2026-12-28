@@ -753,7 +753,8 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
   // 2) the owner's login + client record — reuse by email, never duplicate
   //    (the provisionCustomerAccount pattern; rollback tracks only what WE made)
   let clientId: string | null = null, createdAuthId: string | null = null, createdClient = false, alreadyExisted = false;
-  const existing = await findClientByEmail(ownerEmail);
+  const stop = async (e: unknown): Promise<never> => { await rollbackAgency(); throw e; };   // sales item 471: not read isn't "nobody"; what this press made goes
+  const existing = await findClientByEmail(ownerEmail).catch(stop);
   if (existing) { clientId = existing.id; alreadyExisted = true; }
   else {
     const auth = await createAuthUser(ownerEmail, crypto.randomUUID() + 'Aa1!');
@@ -764,7 +765,7 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
       clientId = chain.clientId; createdClient = true;
     } else if (auth.error === 'account_exists') {   // they already sign in; link a client by email if missing
       alreadyExisted = true;
-      clientId = (await findClientByEmail(ownerEmail))?.id || null;
+      clientId = (await findClientByEmail(ownerEmail).catch(stop))?.id || null;
       if (!clientId) { const ci = await svc('clients', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ name, email: ownerEmail, contact_email: ownerEmail, status: 'active' }) }); clientId = ci.json?.[0]?.id || null; if (clientId) createdClient = true; }
     } else { await rollbackAgency(); return json({ error: 'auth_failed', message: 'We couldn’t set up the owner’s login — please try again.' }, 502, cors); }
   }

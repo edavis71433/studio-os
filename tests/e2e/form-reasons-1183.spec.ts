@@ -2,6 +2,7 @@ import { test, expect, Locator, Page, Route } from '@playwright/test';
 import { senderTag, signupForm, bookingScript, withBookingData, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 import { injectBubble } from '../../supabase/functions/presence/lib/message_bubble';
 import { renderForm } from '../../supabase/functions/presence/lib/forms';
+import { shellCss } from '../../supabase/functions/presence/lib/site_shell';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
 import { pinClock } from './helpers/clock';
 
@@ -12,8 +13,9 @@ import { pinClock } from './helpers/clock';
 const SITE = 'https://shop.example', EP = 'https://db.example.supabase.co/functions/v1/presence/forms/5e000000-0000-4000-8000-000000001183/submit';
 const BK = 'https://db.example.supabase.co/functions/v1/presence/book/5e000000-0000-4000-8000-000000001183';
 const answer = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
-// every template's page glides when it moves (scroll-behavior) and keeps its header at the top
-const GLIDE = 'html{scroll-behavior:smooth}body{margin:0;font:16px/1.5 system-ui}header{position:sticky;top:0;height:64px;background:#eee;z-index:5}main{padding:0 16px}.above{height:1500px}.card{max-width:560px}label{font-weight:600}input:not([type=checkbox]):not([type=radio]),textarea,select{display:block;width:100%;box-sizing:border-box;padding:10px}.hp{position:absolute;left:-9999px}.nl-row{display:flex;flex-wrap:wrap;gap:8px}.nl-row .nl-label{flex:1 0 100%}.nl-row input{flex:1 1 180px;width:auto}';
+// every template's page glides when it moves (scroll-behavior), keeps its header at the top, and leaves room for it when it
+// moves to something: that rule is taken from the published page's own styles, so this page can't be kinder than a real one
+const GLIDE = 'html{scroll-behavior:smooth;--hdr-h:64px}' + /html\{scroll-padding-top:[^}]+\}/.exec(shellCss())![0] + 'body{margin:0;font:16px/1.5 system-ui}header{position:sticky;top:0;height:64px;background:#eee;z-index:5}main{padding:0 16px}.above{height:1500px}.card{max-width:560px}label{font-weight:600}input:not([type=checkbox]):not([type=radio]),textarea,select{display:block;width:100%;box-sizing:border-box;padding:10px}.hp{position:absolute;left:-9999px}.nl-row{display:flex;flex-wrap:wrap;gap:8px}.nl-row .nl-label{flex:1 0 100%}.nl-row input{flex:1 1 180px;width:auto}';
 // the Contact page's form, as lib/template_kit.ts draws it
 const CONTACT = `<form method="post" action="${EP}" class="card presence-form" data-one-of="email phone"><h2>Send us a message</h2>
 <input type="hidden" name="form_kind" value="contact"><input type="hidden" name="source_page" value="/contact/">
@@ -25,6 +27,9 @@ const CONTACT = `<form method="post" action="${EP}" class="card presence-form" d
 <p><label for="f-msg">Message</label><textarea id="f-msg" name="message" required maxlength="2000" rows="14"></textarea></p>
 <p>Please don’t include sensitive information.</p><button class="btn" type="submit">Send</button></form>`;
 const doc = (body: string, tail = senderTag(EP)) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact</title><style>${GLIDE}</style></head><body data-reach-tel="(555) 010-0142"><header>Copper Line</header><main id="main"><h1>Contact</h1><p class="above">About us</p>${body}<p class="above">More</p></main>${tail}</body></html>`;
+
+/** The form as the last thing on its page: nothing under it, so the page can't be moved further before the keyboard is there. */
+const LAST = doc(CONTACT).replace('<p class="above">More</p>', '');
 
 let sent: string[] = [];
 async function open(page: Page, html: string, reply: { status: number; body: unknown } = { status: 200, body: { data: { ok: true, message: 'Thank you, your message was sent.' } } }) {
@@ -43,6 +48,24 @@ async function says(box: Locator, words?: string | RegExp) {
   await expect(box.page().getByText(why, { exact: true }).last()).toBeVisible();
 }
 const free = async (box: Locator) => expect(box).not.toHaveAttribute('aria-invalid', 'true');
+
+/** A booking up to its own form: the service, the day and the time are chosen. Answers what was booked. */
+async function bookATime(page: Page) {
+  await pinClock(page, '2026-11-30T18:00:00Z', { ticking: true });
+  const offer = { enabled: true, intro: 'Pick a service, then a time.', timezone: 'America/Los_Angeles', max_days_ahead: 60, goes_out: true, types: [{ id: 't1', name: 'Yard check-up visit', duration_min: 60, price_text: '$65', description: '' }] };
+  const booked: unknown[] = [];
+  await page.route(`${BK}/**`, (r) => {
+    const last = new URL(r.request().url()).pathname.split('/').pop();
+    return answer(r, 200, { data: last === 'ticket' ? { ticket: '1.abc', wait_s: 0 } : last === 'types' ? offer : last === 'days' ? { today: '2026-11-30', open: ['2026-11-30'], next: '2026-11-30T15:00', last: '2027-01-28' } : { slots: ['2026-11-30T15:00'] } });
+  });
+  await page.route(BK, (r) => { booked.push(r.request().postDataJSON()); return answer(r, 200, { data: { ok: true, status: 'confirmed', message: 'You’re booked.' } }); });
+  await open(page, withBookingData(doc(`<section><h2>Choose a time</h2><div class="booking-widget" data-book="${BK}"><p class="bk-intro">Pick a service, then a time.</p><div class="bk-stage" aria-live="polite"></div></div></section>`, bookingScript()), offer));
+  await page.locator('.booking-widget').scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: /Yard check-up visit/ }).click();
+  await page.locator('.bk-next-btn').click();
+  await page.getByRole('button', { name: '3:00 PM' }).click();
+  return booked;
+}
 
 test.describe('a website’s form says what is wrong, under the box (item 1183)', () => {
   test('the Contact form: every wrong box says why, and the first is in view with its words though the page glides @layout', async ({ page }) => {
@@ -100,6 +123,136 @@ test.describe('a website’s form says what is wrong, under the box (item 1183)'
     await page.keyboard.press('Enter');
     await says(email, 'Leave an email or a phone number, so we can reply.');
     await expect.poll(async () => { const [why, bar] = [(await page.locator('#f-email + .ps-why').boundingBox())!, (await page.locator('.bar').boundingBox())!]; return why.y + why.height <= bar.y; }).toBe(true);
+  });
+
+  // A phone's keyboard covers the lower part of the page, and the page only hears of it afterwards. Measured in Safari on an iPhone 17
+  // (iOS 27): the page's window is 714 high, the keyboard and its bar leave the first 384, and then a page can be moved past its own end.
+  const PHONE = { width: 402, height: 714 }, ROOM = 384, HEADER = 64;
+  const onPhone = async (page: Page) => { test.skip(!test.info().project.use.hasTouch, 'only a touch screen has the keyboard'); await page.setViewportSize(PHONE); };
+  /** What the page hears when `height` of it can still be seen: a keyboard, or only a toolbar that comes or goes. */
+  const seen = (page: Page, height: number, room = 0) => page.evaluate(([h, r]) => {
+    if (r) document.body.style.paddingBottom = `${r}px`;
+    Object.defineProperty(visualViewport!, 'height', { configurable: true, get: () => h }); visualViewport!.dispatchEvent(new Event('resize'));
+  }, [height, room]);
+  const spot = (box: Locator) => box.evaluate((e: HTMLElement & { why?: HTMLElement }) => ({ top: Math.round(e.getBoundingClientRect().top), end: Math.round(e.why!.getBoundingClientRect().bottom) }));
+  /** The box and its words stand below what stays at the top, and above the keyboard. */
+  const clear = async (box: Locator, head = HEADER) => { await expect(box).toBeFocused(); await expect(async () => { const at = await spot(box); expect(at.top).toBeGreaterThan(head + 20); expect(at.end).toBeLessThan(ROOM); }).toPass({ timeout: 4000 }); };
+  const answered = async (at: Page | Locator, rows = 5) => { await at.getByLabel('Your name').fill('Sam'); await at.getByLabel(/^Email/).fill('sam@customer.example'); await at.getByLabel('Message').evaluate((e: HTMLTextAreaElement, n) => { e.rows = n; }, rows); };
+
+  test('on a phone the first wrong box and its words stand where the keyboard leaves room, below the header @touch', async ({ page }) => {
+    await open(page, doc(CONTACT + '<div style="height:900px"></div>'));
+    await onPhone(page);
+    await page.addStyleTag({ content: 'html{scroll-behavior:auto}' });
+    const name = page.getByLabel('Your name'), msg = page.getByLabel('Message'), send = page.getByRole('button', { name: 'Send' }), y = () => page.evaluate(() => scrollY);
+    const putAt = (top: number) => msg.evaluate((e, t) => scrollBy(0, e.getBoundingClientRect().top - t), top);
+    await send.scrollIntoViewIfNeeded();
+    await send.click();
+    await clear(name);
+    await answered(page);
+    await putAt(430);   // on the screen, but where the keyboard comes
+    await page.locator('form').evaluate((f: HTMLFormElement) => f.requestSubmit());
+    await clear(msg);
+    await msg.fill('x'); await msg.fill('');
+    await putAt(110);   // high enough already: nothing moves
+    const was = await y();
+    await page.locator('form').evaluate((f: HTMLFormElement) => f.requestSubmit());
+    await clear(msg);
+    expect(await y()).toBe(was);
+    await msg.evaluate((e: HTMLTextAreaElement) => { e.rows = 14; });   // too tall for that room: its words show, with the box above them
+    await page.locator('form').evaluate((f: HTMLFormElement) => f.requestSubmit());
+    await expect.poll(async () => (await spot(msg)).end).toBeLessThan(ROOM);
+    expect((await spot(msg)).end).toBeGreaterThan(HEADER + 100);
+  });
+
+  test('at the end of the page the box comes up once the keyboard is there, and the page is the visitor’s again after that @touch', async ({ page }) => {
+    await open(page, LAST);
+    await onPhone(page);
+    await page.addStyleTag({ content: 'html{scroll-behavior:auto}' });
+    const msg = page.getByLabel('Message');
+    await answered(page);
+    await page.evaluate(() => scrollTo(0, 99999));
+    await page.getByRole('button', { name: 'Send' }).click();
+    await says(msg);
+    await seen(page, 660);   // a toolbar
+    expect((await spot(msg)).end, 'the page has no more to give yet').toBeGreaterThan(ROOM);
+    await seen(page, ROOM, 330);
+    await clear(msg);
+    await page.evaluate(() => scrollTo(0, 0));   // the visitor looks further up
+    await seen(page, ROOM + 100);   // the address slides away under the keyboard
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test('a page made larger for reading: the keyboard is still noticed, and the box comes up @touch', async ({ page }) => {
+    await open(page, LAST);
+    await onPhone(page);
+    // Safari's Page Zoom at 150%, as measured there: the page is 268 by 476, the keyboard leaves 256, and Safari calls it a scale of 1.5
+    await page.setViewportSize({ width: 268, height: 476 });
+    await page.addStyleTag({ content: 'html{scroll-behavior:auto}' });
+    await page.evaluate(() => { Object.defineProperty(visualViewport!, 'scale', { configurable: true, get: () => 1.5 }); });
+    const msg = page.getByLabel('Message');
+    await answered(page);
+    await page.evaluate(() => scrollTo(0, 99999));
+    await page.getByRole('button', { name: 'Send' }).click();
+    await says(msg);
+    await seen(page, 256, 330);
+    await expect.poll(async () => (await spot(msg)).end).toBeLessThan(256);
+    expect((await spot(msg)).end).toBeGreaterThan(HEADER + 100);
+  });
+
+  test('a form in a dialog: while the keyboard is there the dialog fits above it, and it goes back after @touch', async ({ page }) => {
+    const files = injectBubble({ 'about/index.html': doc('', '') }, { settings: { message_bubble: { on: true }, industry: 'florist' } }, { formEndpoint: EP });
+    await open(page, String(files['about/index.html']));
+    await onPhone(page);
+    const js = Object.keys(files).find((k) => k.endsWith('.js'))!;
+    await page.route(`${SITE}/${js}`, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: String(files[js]) }));
+    await page.getByRole('link', { name: 'Message us' }).click();
+    const d = page.getByRole('dialog'), msg = d.getByLabel('Message'), foot = async () => { const b = (await d.boundingBox())!; return b.y + b.height; };
+    await answered(d);
+    await d.getByRole('button', { name: 'Send' }).click();
+    await says(msg);
+    const before = (await d.boundingBox())!;
+    expect((await spot(msg)).end).toBeGreaterThan(ROOM);
+    await seen(page, ROOM);
+    await clear(msg, 0);
+    expect(await foot()).toBeLessThan(ROOM);
+    await seen(page, PHONE.height);
+    await expect.poll(async () => (await d.boundingBox())!).toEqual(before);
+  });
+
+  // Next asks the step's first wrong box twice (checkValidity, then reportValidity, lib/forms.ts), so its words are written twice
+  test('on a phone Next on an empty step brings the box and its words up, wherever they stood @touch', async ({ page }) => {
+    await open(page, doc(renderForm({ type: 'form', id: 'steps', title: 'Ask us', kind: 'quote', confirmation_text: '', rules: [], fields: [
+      { key: 'name', label: 'Your name', type: 'text', required: true, step: 1 }, { key: 'details', label: 'Tell us more', type: 'textarea', required: true, step: 2 },
+    ] } as never, { esc, attr, safeHref, formEndpoint: EP })));
+    await onPhone(page);
+    await page.addStyleTag({ content: 'html{scroll-behavior:auto}' });
+    const name = page.getByLabel('Your name');
+    for (const top of [430, 560, -40]) {
+      await name.evaluate((e, t) => { (document.activeElement as HTMLElement)?.blur(); scrollBy(0, e.getBoundingClientRect().top - t); [...e.closest('form')!.querySelectorAll('button')].find((b) => b.textContent === 'Next')!.click(); }, top);
+      await clear(name);
+    }
+  });
+
+  test('on a phone the second step of a form in steps, and a booking, keep their words above the keyboard too @touch', async ({ page }) => {
+    await open(page, doc(renderForm({ type: 'form', id: 'steps', title: 'Ask us', kind: 'quote', confirmation_text: '', rules: [], fields: [
+      { key: 'name', label: 'Your name', type: 'text', required: true, step: 1 }, { key: 'details', label: 'Tell us more', type: 'textarea', required: true, step: 2 },
+    ] } as never, { esc, attr, safeHref, formEndpoint: EP })));
+    await onPhone(page);
+    await page.getByLabel('Your name').fill('Ana');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Send' }).click();
+    await says(page.getByLabel('Tell us more'));
+    await clear(page.getByLabel('Tell us more'));
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await bookATime(page);
+    const name = page.getByLabel('Your name'), email = page.getByLabel('Email'), go = page.getByRole('button', { name: 'Confirm booking' });
+    await go.click();
+    await clear(name);
+    await name.fill('Dana'); await page.getByLabel('Address for the visit').fill('12 Elm St, Burbank');
+    await go.click();
+    await says(email, 'Leave an email or a phone number, so we can confirm.');
+    await clear(email);
   });
 
   test('a phone answers for the email; the server’s own reason stands under the box it is about', async ({ page }) => {
@@ -197,19 +350,7 @@ test.describe('a website’s form says what is wrong, under the box (item 1183)'
   });
 
   test('a booking: a name, where to come and a way to reach them, each said under its box @layout', async ({ page }) => {
-    await pinClock(page, '2026-11-30T18:00:00Z', { ticking: true });
-    const offer = { enabled: true, intro: 'Pick a service, then a time.', timezone: 'America/Los_Angeles', max_days_ahead: 60, goes_out: true, types: [{ id: 't1', name: 'Yard check-up visit', duration_min: 60, price_text: '$65', description: '' }] };
-    const booked: unknown[] = [];
-    await page.route(`${BK}/**`, (r) => {
-      const last = new URL(r.request().url()).pathname.split('/').pop();
-      return answer(r, 200, { data: last === 'ticket' ? { ticket: '1.abc', wait_s: 0 } : last === 'types' ? offer : last === 'days' ? { today: '2026-11-30', open: ['2026-11-30'], next: '2026-11-30T15:00', last: '2027-01-28' } : { slots: ['2026-11-30T15:00'] } });
-    });
-    await page.route(BK, (r) => { booked.push(r.request().postDataJSON()); return answer(r, 200, { data: { ok: true, status: 'confirmed', message: 'You’re booked.' } }); });
-    await open(page, withBookingData(doc(`<section><h2>Choose a time</h2><div class="booking-widget" data-book="${BK}"><p class="bk-intro">Pick a service, then a time.</p><div class="bk-stage" aria-live="polite"></div></div></section>`, bookingScript()), offer));
-    await page.locator('.booking-widget').scrollIntoViewIfNeeded();
-    await page.getByRole('button', { name: /Yard check-up visit/ }).click();
-    await page.locator('.bk-next-btn').click();
-    await page.getByRole('button', { name: '3:00 PM' }).click();
+    const booked = await bookATime(page);
     const name = page.getByLabel('Your name'), where = page.getByLabel('Address for the visit'), email = page.getByLabel('Email'), go = page.getByRole('button', { name: 'Confirm booking' });
     await go.click();
     await says(name, 'Please add your name.'); await says(where, 'Please add the address for the visit.'); await says(email, 'Leave an email or a phone number, so we can confirm.');

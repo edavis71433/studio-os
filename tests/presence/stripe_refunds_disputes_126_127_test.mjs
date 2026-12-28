@@ -21,6 +21,7 @@ const db = installFakePostgrest({ unique: {
   presence_money_returns: [['stripe_id']],
   presence_plan_notices: [['client_id', 'kind', 'period']],
   stripe_webhook_events: [['event_id']],
+  email_outbox: [['id']],   // sales item 458: a refund's email goes one time only by its own number there, as on the real table
 } });
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
@@ -75,14 +76,15 @@ let hook = null;
 // a Stripe event in the version the endpoint is on, signed the way Stripe signs it
 let evt = 0;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const LOUD = [console.error, console.warn, console.log];   // two at once: the second must not put back the first one's silence
 async function stripeEvent(type, object, opt = {}) {
   const raw = JSON.stringify({ id: opt.id || `evt_126_${++evt}`, object: 'event', api_version: STRIPE_API_VERSION, type, livemode: false, created: Math.floor(Date.now() / 1000), data: { object } });
   const t = Math.floor(Date.now() / 1000);
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(HOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${raw}`)));
-  const quiet = [console.error, console.warn, console.log]; console.error = console.warn = console.log = () => {};
+  console.error = console.warn = console.log = () => {};
   try { return await hook(new Request('https://x/stripe-webhook', { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${sig}` }, body: raw })); }
-  finally { [console.error, console.warn, console.log] = quiet; }
+  finally { [console.error, console.warn, console.log] = LOUD; }
 }
 const quietly = async (f) => { const q = [console.error, console.warn, console.log]; console.error = console.warn = console.log = () => {}; try { return await f(); } finally { [console.error, console.warn, console.log] = q; } };
 
@@ -107,7 +109,7 @@ function seed(invoices = [invoice(1)]) {
     presence_deals: [{ id: DEAL, site_id: STUDIO.id, title: 'Harbor website', contact_id: PERSON, converted_client_id: null, deleted_at: null }],
     presence_contacts: [{ id: PERSON, site_id: STUDIO.id, name: 'Marcus Bell', email: 'marcus@client.example' }],
     presence_invoices: invoices,
-    presence_plan_notices: [], presence_money_returns: [], presence_deal_events: [], stripe_webhook_events: [],
+    presence_plan_notices: [], presence_money_returns: [], presence_deal_events: [], stripe_webhook_events: [], email_outbox: [],
   });
   Object.assign(stripe, { charges: {}, refunds: {}, disputes: {}, intents: {}, invoicePayments: {}, down: false, calls: [] });
   mail.length = 0;

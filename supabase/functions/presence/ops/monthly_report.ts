@@ -44,7 +44,7 @@ import { readVisitDrop, sourcesFromRows, type VisitDrop } from '../lib/visit_dro
 import type { SiteRow } from '../lib/site.ts';
 import { json } from '../../_shared/http.ts';
 import { publishedOnce } from '../lib/site_live.ts';
-import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
+import { clientReach, studioOf, studioSiteFor } from '../lib/client_reach.ts';
 import { watchedMonth, whereWatched } from './report_watched.ts';   // builder item 943
 import { theTrash } from '../lib/trash_quiet.ts';   // builder item 750
 import { addressTag, claimFrom, keyForgotten, leftOver, mayHaveGone, wentBefore, type MonthClaim } from '../lib/month_claim.ts';   // builder item 701
@@ -682,8 +682,9 @@ const studioSiteOf = (siteId: string) => studioSiteFor(siteId);   // item 267: t
 const clientOf = (site: SiteRow) => clientReach(site.client_id);
 /** The client's address, their name, and why they can't be emailed (or null). Read
  *  before anything else, so a client who can't be reached costs two small reads. */
-export async function reachOf(site: SiteRow): Promise<{ email: string | null; name: string | null; blocked: string | null }> {
+export async function reachOf(site: SiteRow): Promise<{ email: string | null; name: string | null; blocked: string | null; unread?: true }> {
   const c = await clientOf(site);
+  if (c.unread) return { ...c, blocked: null };   // sales item 474: a record that couldn't be read is not one with no email
   let suppression: string | null = null;
   if (c.email) { const { suppressionOf } = await import('../routes/email_infra.ts'); suppression = await suppressionOf(c.email, await reportScope(site)).catch(() => null); }
   return { ...c, blocked: blockedReason(c.email, suppression) };
@@ -720,9 +721,9 @@ export async function readReportSetting(siteId: string): Promise<ReportSetting> 
  *  176: the parts the studio switched off stay out, the month's suggestion goes in
  *  (`proposal`), and the studio's copy says whose report it is. `data` may come
  *  read already (the job reads it once for the quiet-month check). */
-export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth>, setting: ReportSetting, to: string, opts: { preview?: boolean; copy?: boolean; clientName?: string | null; timeZone?: string; data?: ReportData | null; proposal?: string | null; key?: string; result?: SendResult } = {}): Promise<boolean> {
-  const studio = await studioSiteOf(site.id);
-  const [data, brand] = await Promise.all([opts.data ? Promise.resolve(opts.data) : loadReportData(site, win, opts.timeZone), studio ? loadEmailBrand(studio) : Promise.resolve(EMAIL_BRAND_DEFAULT)]);
+export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth>, setting: ReportSetting, to: string, opts: { preview?: boolean; copy?: boolean; clientName?: string | null; timeZone?: string; data?: ReportData | null; proposal?: string | null; key?: string; result?: SendResult; from?: { studio: string | null; brand: EmailBrand } } = {}): Promise<boolean> {
+  const studio = opts.from ? opts.from.studio : await studioSiteOf(site.id);
+  const [data, brand] = await Promise.all([opts.data ? Promise.resolve(opts.data) : loadReportData(site, win, opts.timeZone), opts.from ? opts.from.brand : studio ? loadEmailBrand(studio) : Promise.resolve(EMAIL_BRAND_DEFAULT)]);
   // item 184: a PDF copy to keep, attached unless the studio switched it off
   const file = setting.pdf !== false ? reportFileName(data.siteName, data.monthLabel) : null;
   // sales item 261: what the studio did that month for this client (the "This month" board), when it wrote it
@@ -822,7 +823,7 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
   if (!anyZoneInSendDays(nowIso)) return { sent: 0, skipped: 0, unreachable: 0, failures: 0, not_due: true };
   // builder item 750: a client in the Trash is sent nothing and their month isn't marked, so one restored in time still gets it; when the Trash can't be read, nobody is this round
   const trash = await theTrash();
-  if (!trash) return { sent: 0, skipped: 0, unreachable: 0, failures: 0 };
+  if (!trash) return { sent: 0, skipped: 0, unreachable: 0, failures: 1 };   // said, so it is tried again in 15 minutes
   // Item 209 (review file 06, finding 63): every client with the report on, a page at a
   // time in a set order, until `limit` went out. One read of up to 200 in no order used
   // to be all of it, so past about 100 clients the same ones came back every time.
@@ -841,7 +842,8 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
     const tz = zones.get(String(r.site_id)) || REPORT_DEFAULT_TZ;
     if (!reportDueNow(seen, nowIso, tz)) { skipped++; continue; }
     const win = lastMonth(nowIso, tz);
-    const sq = await svc(`presence_sites?id=eq.${r.site_id}&select=*&limit=1`);
+    const sq = await svc(`presence_sites?id=eq.${r.site_id}&select=*&limit=1`).catch(() => null);
+    if (!sq?.ok) { failures++; continue; }   // sales item 474: nobody answered, so their month stays due
     const site = (Array.isArray(sq.json) ? sq.json[0] : null) as SiteRow | null;
     if (!site) { skipped++; continue; }
     // item 200: "how your website did" for a site nobody can visit yet reads as bad news, so the
@@ -851,7 +853,7 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
     if (!reportDueNow(seen, nowIso, tz, google)) { waiting++; continue; }
     // builder item 943: no website address anywhere, so nothing to report on; one that couldn't be read is not "none", and the next round asks again
     const at = site.edition === 'monitor' ? (await whereWatched(site)).host : 'here';
-    if (at === null) { skipped++; continue; }
+    if (at === null) { failures++; continue; }
     if (!reportSiteLive(site) || !at) {
       const held = await SAVE(site.id, (s) => {
         if (!reportDueNow(s, nowIso, tz, google)) throw new NotDue();
@@ -861,22 +863,27 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
       continue;
     }
     const reach = await reachOf(site);
+    // sales item 474: whose address, or whose name it goes out in, couldn't be read. The month was marked as skipped for good, with
+    // "no email on their record" as the reason, or the report went out as Studio OS. It stays due, and the next round asks again
+    const from = await studioOf(site.id), brand = from.site ? await loadEmailBrand(from.site) : EMAIL_BRAND_DEFAULT;
+    if (reach.unread || from.unread || brand.unread) { failures++; continue; }
     // claim the month: only if it is still due on the LATEST setting; only the month mark (and, for a client who can't be emailed, the reason) changes
     let before: string | null = null, claimedSetting: ReportSetting | null = null;
+    let theirs = false;
     const claimed = await SAVE(site.id, (s) => {
       if (!reportDueNow(s, nowIso, tz, google)) throw new NotDue();
       const next: ReportSetting = reach.blocked ? { ...s, claim: undefined, last_month: win.month, last_result: { month: win.month, status: 'skipped', reason: reach.blocked, at: nowIso } } : takeReport(s, win.month, nowIso);
       before = next.claim ? next.claim.was : s.last_month;
       claimedSetting = next;
       return next;
-    }).catch(() => null);
-    if (!claimed || !claimedSetting) { skipped++; continue; }   // another tick has it, it was switched off, or the save failed: nothing sent
+    }).catch((e) => { theirs = e instanceof NotDue; return null; });
+    if (!claimed || !claimedSetting) { if (theirs) skipped++; else failures++; continue; }   // another tick has it, or it was switched off; or the save failed. Nothing sent
     if (reach.blocked) { unreachable++; continue; }
     const setting = claimedSetting as ReportSetting, mine = setting.claim;
     if (!mine) { failures++; continue; }   // builder item 701: cut off every time, or too long ago to be sure: given up on, and said
     /** One person's copy, under the key the first try had: true when they have it, from this try or an earlier one. */
     const give = async (to: string, who: string, opts: Parameters<typeof sendReport>[4], came: SendResult = {}) =>
-      (await sendReport(site, win, setting, to, { ...opts, key: `report-${site.id}-${win.month}-${Date.parse(mine.key)}-${who}`, result: came }).catch(() => false)) || wentBefore(came);
+      (await sendReport(site, win, setting, to, { ...opts, from: { studio: from.site, brand }, key: `report-${site.id}-${win.month}-${Date.parse(mine.key)}-${who}`, result: came }).catch(() => false)) || wentBefore(came);
     const data = await loadReportData(site, win, tz).catch(() => null);
     // item 160: a quiet month under the studio's number is skipped once, and the card says so
     if (data && quietMonth(setting.quiet_min, data.visitors)) {
@@ -924,7 +931,7 @@ async function reportCard(site: SiteRow, s: ReportSetting, principal: { email?: 
   const pr = await proposalFor(site, s, month, nowIso, true).catch(() => ({ next: null, options: [] as Proposal[] }));
   return {
     ...s, claim: undefined, ai_claim: undefined, last_result: reportResult(s, nowIso), ai_result: aiResultNow(s, nowIso, tz), note_max: REPORT_NOTE_MAX, next_month: month, blocked: at?.host === '' ? 'no_website' : reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
-    to: reach?.email || null, client_name: reach?.name || null, me: principal.email || null,
+    to: reach?.email || null, ...(!reach || reach.unread ? { to_unread: true } : {}), client_name: reach?.name || null, me: principal.email || null,
     cc_max: REPORT_CC_MAX, cc_blocked: ccBlocked, quiet_default: QUIET_DEFAULT, propose_max: PROPOSE_TEXT_MAX,
     parts: partsFor(theirs).map((k) => ({ key: k, words: REPORT_PART_WORDS[k] })), ...(theirs ? { watched: true } : {}),   // builder item 943
     maps_on: (await readGridSetting(site.id).catch(() => null))?.enabled === true,   // item 185: the map part waits for the grid

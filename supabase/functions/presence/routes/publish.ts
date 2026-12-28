@@ -956,6 +956,7 @@ export async function takeSiteOffline(site: SiteRow, principal: Principal): Prom
 
   // offline only makes sense for a site that has actually gone live
   const lastLive = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=id&order=created_at.desc&limit=1`);
+  if (!lastLive.ok) return { ok: false, error: 'read_failed', message: 'We couldn’t check whether the site is live just now. Try again in a moment.', status: 502 };   // sales item 473: not "nothing to take offline"
   if (!lastLive.json?.[0]) return { ok: false, error: 'not_live', message: 'Your site isn’t live yet — there’s nothing to take offline.', status: 409 };
   // never interleave with a publish in flight (the deploy would race it)
   const inflight = await svc(`presence_publishes?site_id=eq.${site.id}&status=in.(queued,deploying)&select=id&limit=1`);

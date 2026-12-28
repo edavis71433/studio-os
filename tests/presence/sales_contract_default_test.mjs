@@ -61,6 +61,8 @@ const matches = (row, key, expr) => {
 globalThis.fetch = (input, init) => {
   const url = typeof input === 'string' ? input : input.url;
   const u = new URL(url);
+  // sales item 544: whose names could be in it, and who signs for the studio. This studio has no other clients (tests/presence/templates_clean_544_test.mjs has some)
+  if (u.hostname === 'example.supabase.co' && /^\/rest\/v1\/presence_(deals|contacts|service_links|identity|settings|sites)$/.test(u.pathname)) return Promise.resolve(jres(200, []));
   if (u.hostname !== 'example.supabase.co' || !u.pathname.startsWith('/rest/v1/presence_sales_templates')) {
     world.escaped.push(url); return Promise.resolve(jres(500, { error: 'escaped the fake' }));
   }

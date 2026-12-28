@@ -134,6 +134,31 @@ test.describe('Inbox — the follow-ups an enquiry got (sales item 87)', () => {
     await expect(pane.getByRole('button', { name: 'Stop follow-ups' })).toHaveCount(0);
   });
 
+  // sales item 480: the studio's own note says they're on it, so no follow-up goes, and the line says so as soon as it's saved
+  test('a note stops them: said at once, and nothing goes', async ({ page }) => {
+    const row = queueRow({ followups: { sent: [], off: false, next: { n: 1, at: new Date(Date.now() + 86400000).toISOString() } } });
+    await installApp(page, { api: INBOX_API(row) });
+    let posted: unknown = null;
+    await page.route('**/functions/v1/presence/forms/inbox/l-7', (route) => { if (route.request().method() !== 'POST') return route.fallback(); posted = route.request().postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"ok":true}}' }); });
+    await page.goto('/inbox.html#enquiries');
+    await page.locator('#rows [role=option]').filter({ hasText: 'Sam Lee' }).first().click();
+    const pane = page.locator('#rpane');
+    await expect(pane.locator('.lfu')).toContainText('Follow-up 1 goes on');
+    await pane.locator('#leadNote').fill('Called back, wants a quote in March.');
+    await pane.getByRole('button', { name: 'Save note' }).click();
+    await expect.poll(() => posted).toEqual({ note: 'Called back, wants a quote in March.' });
+    await expect(pane.locator('.lfu')).toHaveText('Follow-ups stopped: you wrote a note on this one.');
+    await expect(pane.getByRole('button', { name: 'Stop follow-ups' })).toHaveCount(0);
+    await expect(pane.locator('#leadNote')).toHaveValue('Called back, wants a quote in March.');
+  });
+
+  test('why none goes is what the server says', async ({ page }) => {
+    await installApp(page, { api: INBOX_API(queueRow({ followups: { sent: [], off: false, next: null, held: 'No follow-ups: this one came from your own address.' } })) });
+    await page.goto('/inbox.html#enquiries');
+    await page.locator('#rows [role=option]').filter({ hasText: 'Sam Lee' }).first().click();
+    await expect(page.locator('#rpane .lfu')).toHaveText('No follow-ups: this one came from your own address.');
+  });
+
   test('with nothing planned there is no Stop button and nothing extra to read', async ({ page }) => {
     await installApp(page, { api: INBOX_API(queueRow({ followups: { sent: [], off: false, next: null } })) });
     await page.goto('/inbox.html#enquiries');

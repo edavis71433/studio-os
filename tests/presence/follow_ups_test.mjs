@@ -64,6 +64,10 @@ const ago = (d) => new Date(NOW - d * DAY).toISOString();
   ok('245: …while the owner\'s marks still come first', followupStopReason({ status: 'not_a_fit' }, { answered: true }) === 'marked' && followupStopReason({ status: 'new' }, { off: true, answered: true }) === 'off');
   { const a = followupPlan(s, { __studio_replies: [{ body: 'Called you back', at: ago(1) }] }, cfg, NOW);
     ok('245: the Inbox shows no next follow-up once answered, and says so', a.next === null && a.answered === true, JSON.stringify(a)); }
+  // sales item 480: the studio's own note stops the series too, and says so only where one had still to go
+  const noted = { __studio_note: { body: 'Called back', at: ago(1) } }, held = FOLLOWUP_STOP_WORDS.noted;
+  ok('480: a note stops what was still to go, in its own words', followupStopReason({ status: 'read' }, { noted: true }) === 'noted' && followupPlan(s, noted, cfg, NOW).next === null && followupPlan(s, noted, cfg, NOW).held === held && followupPlan({ ...s, created_at: ago(4) }, { ...noted, __followups: [{ n: 1, at: ago(1) }] }, cfg, NOW).held === held);
+  ok('480: …and is quiet where nothing was to go anyway', [followupPlan(s, noted, { ...cfg, on: false }, NOW), followupPlan(s, { ...noted, __followups_off: true }, cfg, NOW), followupPlan({ ...s, status: 'converted' }, noted, cfg, NOW), followupPlan(s, { ...noted, __followups: [{ n: 1, at: ago(9) }, { n: 2, at: ago(2) }] }, cfg, NOW)].every((p) => p.next === null && !p.held));
   ok('inbox: switch off → nothing planned, what went still shows', followupPlan(s, { __followups: [{ n: 1, at: ago(1) }] }, { ...cfg, on: false }, NOW).next === null && followupPlan(s, { __followups: [{ n: 1, at: ago(1) }] }, { ...cfg, on: false }, NOW).sent.length === 1);
   ok('inbox: junk in the list is ignored', followupPlan(s, { __followups: [{ n: 3 }, 'x', null, { n: 2, at: 5 }] }, cfg, NOW).sent.length === 0);
 }

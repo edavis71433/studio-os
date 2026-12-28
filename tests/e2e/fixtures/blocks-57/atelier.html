@@ -327,7 +327,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 </div></footer>
 <script>(function(){try{document.querySelectorAll('.holiday').forEach(b=>{let t=new Date().toLocaleDateString('sv',{timeZone:b.dataset.tz}),k=0;b.querySelectorAll('time').forEach(e=>e.parentNode.hidden=e.dateTime<t||!++k);b.hidden=!k})}catch(e){}})()</script>
 <style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err,.ps-why{border-left:3px solid #b42318;padding-left:10px}.ps-why{display:block;margin-top:6px;font-weight:400}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0));outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style><script>(function(){
-if(!window.fetch||!window.FormData||!document.addEventListener)return;
+if(!window.fetch||!window.FormData)return;
 var EP="https://db.example.supabase.co/functions/v1/presence/forms/5e000000-0000-4000-8000-000000000057/submit",WAIT=15000,B=document.body;
 var TKURL=EP.replace(/\/submit$/,'/ticket'),TK='',TKAT=0,TKP=null;
 function ticket(){if(TK&&Date.now()-TKAT<1200000)return Promise.resolve(TK);if(TKP)return TKP;
@@ -335,27 +335,31 @@ TKP=fetch(TKURL,{headers:{accept:'application/json'}}).then(function(r){if(!r.ok
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+3500-Date.now()));});}
 var SAY={gone:'Your message didn’t send. What you wrote is still here, so you can try again in a minute.',busy:'A lot of messages were sent from here just now. Wait a minute, then send it again.',closed:'This form isn’t taking messages right now.'};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
-function txt(p,s){p.appendChild(document.createTextNode(s));}
+function txt(p,s){p.append(s);}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
 txt(p,' You can also ');if(tel){txt(p,'call ');var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
-function busy(f,on){var b=btnOf(f);if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b.tagName==='INPUT'?b.value:b.textContent);b.disabled=true;if(b.tagName==='INPUT')b.value='Sending…';else b.textContent='Sending…';}}
-else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null){if(b.tagName==='INPUT')b.value=l;else b.textContent=l;}b.disabled=false;}}}
-var NO=0,ON=0;
-function unsay(e){if(!e.why)return;e.why.remove();e.why=0;e.removeAttribute('aria-invalid');if(e.was)e.setAttribute('aria-describedby',e.was);else e.removeAttribute('aria-describedby');}
-function why(e,t,own){unsay(e);e.own=own;var g=e.closest('fieldset'),b=g&&g.querySelector('legend')||e.closest(e.type==='checkbox'?'label':'.nl-row')||e,s=el('span','ps-why',t);s.id='ps-why-'+(++NO);if(document.activeElement===e)s.setAttribute('role','alert');b.parentNode.insertBefore(s,b.nextSibling);
-e.why=s;e.was=e.getAttribute('aria-describedby');e.setAttribute('aria-describedby',(e.was?e.was+' ':'')+s.id);e.setAttribute('aria-invalid','true');
-if(ON)return;ON=1;e.focus({preventScroll:true});setTimeout(function(){ON=0;var r=b.getBoundingClientRect();if(r.top<90||r.bottom>innerHeight-150)b.scrollIntoView({block:'center',behavior:'instant'});},0);}
+function busy(f,on){var b=btnOf(f),k=b&&b.tagName==='INPUT'?'value':'textContent';if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b[k]);b.disabled=true;b[k]='Sending…';}}
+else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null)b[k]=l;b.disabled=false;}}}
+var NO=0,ON=0,DB='aria-describedby';
+function unsay(e){if(!e.why)return;e.why.remove();e.why=0;e.removeAttribute('aria-invalid');if(e.was)e.setAttribute(DB,e.was);else e.removeAttribute(DB);}
+function why(e,t,own){unsay(e);e.own=own;var g=e.closest('fieldset'),b=g&&g.querySelector('legend')||e.closest(e.type==='checkbox'?'label':'.nl-row')||e,s=el('span','ps-why',t);s.id='ps-why-'+(++NO);if(document.activeElement===e)s.setAttribute('role','alert');b.after(s);
+e.why=s;e.was=e.getAttribute(DB);e.setAttribute(DB,(e.was?e.was+' ':'')+s.id);e.setAttribute('aria-invalid','true');
+if(ON)return;ON=1;e.focus({preventScroll:true});var V=window.visualViewport||{},K,p=b.closest('dialog');
+setTimeout(V.onresize=function(){var D=document.documentElement,H=D.clientHeight,m=V.height-60,q=K,P=!p&&parseFloat(getComputedStyle(D).scrollPaddingTop)||0,t=P+48,r,w;ON=0;K=V.height/V.width<H/D.clientWidth*.8;if(K===q)return;
+if(p)p.style.cssText=K?'margin-top:8px;max-height:'+m+'px':'';if(q||!(s=e.why))return;
+r=b.getBoundingClientRect().top;w=s.getBoundingClientRect().bottom;H=K?m:matchMedia('(pointer:coarse)').matches&&/^[^cfrs]/.test(e.type)?H*.45:H-98;
+if((r<t-34||w>H)&&document.activeElement===e){b.style.scrollMarginTop=Math.min(48,Math.max(H-w+r,t-4-b.offsetHeight)-P)+'px';b.scrollIntoView({behavior:'instant'});}});}
 function bad(f){var es=f.elements,n=0,two=(f.getAttribute('data-one-of')||'').split(' '),none=two[0]&&!two.some(function(x){return es[x]&&es[x].value.trim();});for(var i=0;i<es.length;i++){var e=es[i];
 if(none&&e.name===two[0]){why(e,'Leave an email or a phone number, so we can reply.',n=1);continue;}if(!e.willValidate)continue;
-var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;var s=e.closest?e.closest('.ff-step'):null;if(s&&s.hidden)continue;
+var w=e.closest('[data-field]');if(w&&w.hidden)continue;var s=e.closest('.ff-step');if(s&&s.hidden)continue;
 if(!e.checkValidity())n=1;}return n;}
 function fail(f,kind,msg,field){busy(f,false);var p=note(f),e=field&&f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.offsetParent){p.textContent='';why(e,msg,1);return;}
 p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);}
 function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
-f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
+f.before(box);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
 if(bad(f))return;
 var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);

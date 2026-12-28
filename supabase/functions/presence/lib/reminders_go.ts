@@ -5,7 +5,7 @@
 // (cold_start_size_505_test). The words for what it finds are lib/next_step.ts remindWords.
 import { mustRows, readAll, svc } from './db.ts';
 import { localClock, studioZone } from './studio_clock.ts';
-import { deletedForGood, ids, rowsOf } from './trash_quiet.ts';
+import { deletedCustomers, ids, rowsOf } from './trash_quiet.ts';
 import type { InTrash, RemindersHeld } from './next_step.ts';
 
 /** Are the reminders for unpaid invoices switched on here? Null when it couldn't be read. */
@@ -13,22 +13,23 @@ export async function remindersOn(studioSiteId: string): Promise<boolean | null>
   const r = await svc(`presence_settings?site_id=eq.${studioSiteId}&select=invoice_reminders&limit=1`).catch(() => null);
   return r && r.ok && Array.isArray(r.json) ? r.json[0]?.invoice_reminders === true : null;
 }
-/** Is this customer in the Trash, by the same rule (every website of theirs is), or 'deleted' by this studio and gone from
- *  there too? For what the studio reads about their reminders, which must be what the jobs do. Null when it couldn't be
+/** Is this customer in the Trash, by the same rule (every website of theirs is), or 'deleted' by this studio, whatever
+ *  became of their website (sales item 469)? For what the studio reads about their reminders, which must be what the jobs do. Null when it couldn't be
  *  read: then nothing is promised either way. */
 export async function customerInTrash(clientId: string, studioSiteId: string): Promise<InTrash> {
   try {
     const id = ids([clientId]), sites = ids((await rowsOf('presence_sites', 'client_id', id, 'id')).map((r) => r.id));
     const gone = new Set((await rowsOf('presence_agency_clients', 'site_id', sites, 'site_id&status=eq.trashed', 'site_id')).map((r) => String(r.site_id)));
     if (sites.length && sites.every((x) => gone.has(x))) return true;
-    return id.length && (await deletedForGood(`&client_id=eq.${id[0]}&studio_site_id=eq.${studioSiteId}`)).size ? 'deleted' : false;
+    return (await deletedCustomers(id)).has(`${studioSiteId}|${id[0]}`) ? 'deleted' : false;
   } catch { return null; }
 }
 /** The same for a deal: the customer it was made into, or, not made into anyone yet, the one its person is with. */
 export async function dealInTrash(deal: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined, studioSiteId: string): Promise<InTrash> {
   try {
-    const client = deal?.converted_client_id || (await rowsOf('presence_contacts', 'id', ids([deal?.contact_id]), 'id,client_id'))[0]?.client_id;
-    return client ? await customerInTrash(String(client), studioSiteId) : false;
+    const who = deal?.converted_client_id ? null : (await rowsOf('presence_contacts', 'id', ids([deal?.contact_id]), 'id,client_id,deleted_at'))[0], client = deal?.converted_client_id || who?.client_id;
+    const it = client ? await customerInTrash(String(client), studioSiteId) : false;
+    return it === 'deleted' && who && !who.deleted_at ? false : it;   // sales item 481: brought back alone, on a deal of their own (lib/trash_quiet.ts)
   } catch { return null; }
 }
 /** What else keeps an open invoice's reminders from going by themselves, as the job has it (commerce/lifecycle.ts

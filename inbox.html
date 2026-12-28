@@ -1816,8 +1816,8 @@ function followupHtml(l){
   const fu=l.followups;if(!fu)return'';
   const day=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'';};
   const sent=(fu.sent||[]).map(x=>`<div class="lfu"><b>Follow-up ${esc(x.n)} sent</b>${x.at?' · '+esc(when(x.at)):''} — automatic, in your words</div>`).join('');
-  const next=(fu.next&&!fu.off)?`<div class="lfu">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book, have a deal with you, or you mark this enquiry.</div>`:'';
-  const off=fu.off?'<div class="lfu">Follow-ups stopped by you.</div>':fu.answered?'<div class="lfu">Follow-ups stopped: you answered them.</div>':'';   // sales item 245
+  const next=(fu.next&&!fu.off)?`<div class="lfu" id="leadFuNext">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book, have a deal with you, or you mark this enquiry.</div>`:'';
+  const off=fu.off?'<div class="lfu">Follow-ups stopped by you.</div>':fu.answered?'<div class="lfu">Follow-ups stopped: you answered them.</div>':fu.held?`<div class="lfu">${esc(fu.held)}</div>`:'';   // sales items 245 and 480
   return sent+(fu.answered?'':next)+off;
 }
 function paneLead(host,it){
@@ -1864,7 +1864,9 @@ function paneLead(host,it){
     ns.disabled=true;
     const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id),'POST',{note:body});
     ns.disabled=false;
-    if(r.ok){l.note=body?{body,at:new Date().toISOString()}:null;const at=$('leadNoteAt');if(at)at.textContent=body?'Saved just now':'';const nb=$('leadNote');if(nb)nb.defaultValue=nb.value;dropDraft(it,'leadNote');toast(body?'Note saved.':'Note cleared.');}
+    if(r.ok){l.note=body?{body,at:new Date().toISOString()}:null;const at=$('leadNoteAt');if(at)at.textContent=body?'Saved just now':'';const nb=$('leadNote');if(nb)nb.defaultValue=nb.value;dropDraft(it,'leadNote');toast(body?'Note saved.':'Note cleared.');
+      // sales item 480: a note stops the automatic follow-ups, and the line above says so at once
+      const fu=$('leadFuNext');if(fu&&body){const held='Follow-ups stopped: you wrote a note on this one.';l.followups={...l.followups,next:null,held};fu.textContent=held;const s=$('leadFuStop');if(s)s.remove();}}
     else toast('Couldn’t save the note just now — try again in a moment.','err');
   });
   // item 87: Stop follow-ups (the enquiry and its status stay as they are)

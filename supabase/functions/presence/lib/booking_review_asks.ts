@@ -26,6 +26,7 @@ import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
 import { theTrash } from './trash_quiet.ts';   // builder item 750
+import { offTheList } from './off_list.ts';   // sales item 480
 import { todayIn } from './special_dates.ts';
 import { publicBase } from '../../_shared/public_base.ts';
 
@@ -137,10 +138,13 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
     // the asks: bookings of the last three days, due today where the business is
     const since = new Date(nowMs - 3 * DAY).toISOString(), until = new Date(nowMs).toISOString();
     const appts = rowsOf<Appt>(await svc(`presence_appointments?site_id=${IN}&status=in.(${ASKED_STATUSES.join(',')})&canceled_at=is.null&slot_start=gte.${encodeURIComponent(since)}&slot_start=lt.${encodeURIComponent(until)}&select=id,site_id,slot_start,timezone,status,canceled_at,customer_name,customer_email&order=slot_start.asc&limit=500`).catch(() => null));
-    for (const a of appts) {
+    // sales item 480: nobody the business took off its contact list. When that can't be read nothing goes, and the next run asks again
+    const offList = (list: Appt[]) => { const one = (a: Appt) => ({ site_id: a.site_id, email: String(a.customer_email || '') }), read = offTheList(list.map(one)); return read.then((off) => (a: Appt) => off(one(a))); };
+    const yesterday = appts.filter((a) => bookingAskDue(a, nowMs) && daytimeIn(a.timezone, nowMs)), offNow = await offList(yesterday);
+    for (const a of yesterday) {
       if (out.asked + out.reminded >= limit) break;
       const owner = ownerOf.get(String(a.site_id));
-      if (!owner || !bookingAskDue(a, nowMs) || !daytimeIn(a.timezone, nowMs) || !(await still(a))) continue;
+      if (!owner || offNow(a) || !(await still(a))) continue;
       // the ledger row is the send-once gate, written before the email
       const fresh = await raiseNotice({ siteId: a.site_id, clientId: owner, kind: 'deal_followup', period: askPeriod(a.id), status: 'dismissed', headline: 'Review asked after a booking', body: 'We asked the customer for a review the day after their booking.' }).catch(() => false);
       if (!fresh) continue;
@@ -172,12 +176,13 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
       }
       const due = asked.filter((n) => reminderDue(n.created_at, nowMs, seen.has(openPeriod(idOf(n))), seen.has(remindPeriod(idOf(n)))));
       const byId = new Map(due.length ? rowsOf<Appt>(await svc(`presence_appointments?id=in.(${due.map(idOf).join(',')})&select=id,site_id,slot_start,timezone,status,canceled_at,customer_name,customer_email&limit=500`).catch(() => null)).map((a) => [String(a.id), a]) : []);
+      const offSince = await offList([...byId.values()]);
       for (const n of due) {
         if (out.asked + out.reminded >= limit) break;
         const a = byId.get(idOf(n));
         const owner = a ? ownerOf.get(String(a.site_id)) : null;
         // a booking marked No-show since its ask gets no reminder (item 730)
-        if (!a || !owner || a.canceled_at || !ASKED_STATUSES.includes(String(a.status || '')) || !/@/.test(String(a.customer_email || '')) || !daytimeIn(a.timezone, nowMs) || await refused(a) || !(await still(a))) continue;
+        if (!a || !owner || offSince(a) || a.canceled_at || !ASKED_STATUSES.includes(String(a.status || '')) || !/@/.test(String(a.customer_email || '')) || !daytimeIn(a.timezone, nowMs) || await refused(a) || !(await still(a))) continue;
         const fresh = await raiseNotice({ siteId: a.site_id, clientId: owner, kind: 'deal_followup', period: remindPeriod(a.id), status: 'dismissed', headline: 'Review reminder after a booking', body: 'The customer hadn’t opened the review link, so we reminded them once.' }).catch(() => false);
         if (fresh && await send(a, true)) out.reminded++;
       }

@@ -136,7 +136,7 @@ const same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 seed(); { const before = { ...row() }; await send(); await edit(800); const made = await LINK.mintPayLink(before);
   ok('sent, then changed to $800.00, while the reminder run asked for the first link: that link is off again and the new one works', made === null && works() && onlyTheirs(), [made, liveLinks(), off, row().stripe_payment_link_id]); }
 seed(); { const before = { ...row() }; await send(); const made = await LINK.mintPayLink(before);
-  ok('…one the invoice holds stays on', made === null && works() && onlyTheirs(), [made, off]); }
+  ok('…one the invoice holds stays on, and is the one the run goes on with', made === row().stripe_url && works() && onlyTheirs(), [made, off]); }
 const byItself = async (press) => { seed(); Object.assign(row(), { send_on_due: true, due_date: '2026-12-22', first_sent_at: null, link_gen: 0, processing_since: null, payment_for: null }); meanwhile = press; await LC.runPlanPartsByThemselves(Date.now()); };
 await byItself(() => edit(800));
 ok('a plan’s part changed to $800.00 as it was going by itself: the $1,000.00 link is off, and nothing went', Object.keys(byKey).length > 0 && mails === 0 && onlyTheirs(), [mails, liveLinks(), off, row()]);

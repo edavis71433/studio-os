@@ -125,9 +125,10 @@ const SUPPORT_AGING_BUCKET_MS = 7 * 86400_000;
 export function supportAgingPeriodPrefix(requestId: string): string {
   return `support:${requestId}:`;
 }
-export function supportAgingPeriod(requestId: string, nowMs: number): string {
+/** `again`: when it last moved, for one that was closed and opened again within the week it was told in. */
+export function supportAgingPeriod(requestId: string, nowMs: number, again = ''): string {
   const w = Number.isFinite(nowMs) ? Math.floor(nowMs / SUPPORT_AGING_BUCKET_MS) : 0;
-  return `${supportAgingPeriodPrefix(requestId)}w${w}`;
+  return `${supportAgingPeriodPrefix(requestId)}w${w}${again ? `:${Date.parse(again)}` : ''}`;
 }
 /** The period shape used BEFORE the weekly bucket: the exact string
  *  `support:<id>`, with no trailing colon.

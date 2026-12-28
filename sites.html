@@ -2125,7 +2125,7 @@ $('leaveForm').onsubmit=async(e)=>{
   if(!r||!r.ok){leaveSay((r&&r.body&&r.body.message)||'We lost the connection, so we can’t tell whether it saved. Refresh to see.');b.disabled=false;b.textContent='Save';return;}
   $('leaveDlg').close();
   const d=r.body.data||{};
-  toast((s.name||'Their website')+' stays up until '+longDay(new Date(until+'T12:00:00'))+'.'+(d.pack_sent?' Their hand-over pack is on its way to '+d.pack_to+'.':d.no_email&&$('leavePack').checked?' They have no email on file, so send the pack from their record.':''));
+  toast((s.name||'Their website')+' stays up until '+longDay(new Date(until+'T12:00:00'))+'.'+(d.pack_sent?' Their hand-over pack is on its way to '+d.pack_to+'.':d.no_email&&$('leavePack').checked?' They have no email on file, so send the pack from their record.':$('leavePack').checked?' The pack didn’t go out just now, so send it from their record.':''));
   load(true);
 };
 $('leave-stay').onclick=async()=>{

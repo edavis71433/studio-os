@@ -6,7 +6,7 @@
 // level up (presence_signups) — this module just builds the chain, once.
 
 import { noteEmailQuota } from '../lib/usage_meters.ts';   // builder item 551
-import { svc } from '../lib/db.ts';
+import { ReadFailed, svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
 import { brandEmailShell, emailFooterText, EMAIL_BRAND_DEFAULT, type EmailBrand, type EmailShellOpts } from '../lib/email_brand.ts';
 import { scopeOf } from '../../_shared/email_scope.ts';
@@ -50,7 +50,7 @@ export async function findClientByEmail(email: string): Promise<{ id: string; na
   if (!validEmail(want)) return null;
   const e = pgrstQuoted(want);
   const r = await svc(`clients?or=(email.eq.${e},contact_email.eq.${e})&deleted_at=is.null&select=id,name,email,contact_email&limit=5`);
-  if (!r.ok || !Array.isArray(r.json)) return null;
+  if (!r.ok || !Array.isArray(r.json)) throw new ReadFailed('whether they have an account', r.status);   // sales item 471: never "nobody", which made them a second record
   // exact recheck in memory — a filter that ever over-matches can never hand back someone else
   const hit = (r.json as any[]).find((c) => String(c.email || '').toLowerCase() === want || String(c.contact_email || '').toLowerCase() === want);
   return hit ? { id: String(hit.id), name: String(hit.name || '') } : null;
@@ -151,7 +151,9 @@ export type AttachOwnerError = 'account_exists' | 'has_owner' | 'auth_failed' | 
 export async function attachOwnerLogin(clientId: string, email: string, name: string): Promise<{ ok: true; contactId: string } | { ok: false; error: AttachOwnerError }> {
   const want = String(email || '').trim().toLowerCase();
   if (!validEmail(want)) return { ok: false, error: 'auth_failed' };
-  if (await findClientByEmail(want)) return { ok: false, error: 'account_exists' };
+  const theirs = await findClientByEmail(want).catch(() => undefined);
+  if (theirs === undefined) return { ok: false, error: 'auth_failed' };   // not read isn't "nobody" (sales item 471)
+  if (theirs) return { ok: false, error: 'account_exists' };
   const auth = await createAuthUser(want, crypto.randomUUID() + 'Aa1!');
   if (!('id' in auth)) return { ok: false, error: auth.error === 'account_exists' ? 'account_exists' : 'auth_failed' };
   const contactIns = await svc('contacts', {
@@ -337,6 +339,9 @@ export function stableJson(v: unknown): string {
   }
   return JSON.stringify(v ?? null);
 }
+/** Sales item 480: no connection to the sending service was ever made (it is down, or its name can't be found), so the message
+ *  can't have gone. A connection that broke later may have carried it. The words are fetch's own. Pure. */
+export const neverReached = (said: string): boolean => /client error \(Connect\)|error trying to connect/.test(said);
 /** The one call to the sending service. `idempotencyKey` (an outbox row's) makes a repeat of
  *  the same message a no-op there, so a lost answer can never make a second copy. */
 export async function postToResend(payload: Record<string, unknown>, idempotencyKey?: string): Promise<ResendAnswer> {
@@ -448,7 +453,7 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
     else await countEmailSent(kind, countSite);   // item 533: the month's count against the email plan; item 373: and the website's
-    if (!r.ok && opts?.result) Object.assign(opts.result, { why: r.status && ![502, 504, 520, 522, 524].includes(r.status) ? 'service' : 'no_answer', status: r.status, said: r.said });   // PR 712 review M3: no answer may still have gone. Sales item 210: these five are a gateway's words, for a service that didn't answer it
+    if (!r.ok && opts?.result) Object.assign(opts.result, { why: (r.status ? ![502, 504, 520, 522, 524].includes(r.status) : neverReached(r.said)) ? 'service' : 'no_answer', status: r.status, said: r.said });   // PR 712 review M3: no answer may still have gone. Sales item 210: these five are a gateway's words, for a service that didn't answer it
     return said(r.ok);
   } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); if (opts?.result) opts.result.why ||= 'no_answer'; return said(false); }
 }

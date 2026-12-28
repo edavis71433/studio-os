@@ -15,14 +15,14 @@ ok('routes: GET/POST /sales/templates + DELETE /sales/templates/:id', /route ===
 ok('templates: list is site-scoped', /presence_sales_templates\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null/.test(sales));
 ok('save-from: an existing proposal or contract can become the template (site-scoped load)', /from_proposal_id[\s\S]*?presence_proposals\?id=eq\.\$\{b\.from_proposal_id\}&site_id=eq\.\$\{site\.id\}/.test(sales) && /from_contract_id[\s\S]*?presence_contracts\?id=eq\.\$\{b\.from_contract_id\}&site_id=eq\.\$\{site\.id\}/.test(sales));
 ok('use: proposal create accepts template_id (site+kind-scoped lookup)', /loadTemplate\(site\.id, String\(b\.template_id\), 'proposal'\)/.test(sales));
-ok('use: contract create accepts template_id + fills placeholders from the deal', /loadTemplate\(site\.id, String\(b\.template_id\), 'contract'\)/.test(sales) && /fillPlaceholders\(site\.id, deal, String\(t\.body \|\| ''\), covers\)/.test(sales));
+ok('use: contract create accepts template_id + fills placeholders from the deal', /loadTemplate\(site\.id, String\(b\.template_id\), 'contract'\)/.test(sales) && /fillFacts\(site\.id, deal, covers\)/.test(sales) && /fillPlaceholders\(f, String\(t\.body \|\| ''\)\)/.test(sales));
 // Substitution moved into the PURE lib/doc_placeholders.ts (unit-tested there,
 // incl. what every token degrades to when the deal lacks the data). sales.ts now
 // does the two site-scoped reads and delegates — so assert the seam, not a copy
 // of the regex literals.
 {
   const ph = read('supabase/functions/presence/lib/doc_placeholders.ts');
-  ok('placeholders: substitution delegates to the pure lib (one implementation)', /import \{ applyPlaceholders, buildPlaceholderValues, depositSplit \} from '\.\.\/lib\/doc_placeholders\.ts'/.test(sales) && /applyPlaceholders\(text, buildPlaceholderValues\(/.test(sales));
+  ok('placeholders: substitution delegates to the pure lib (one implementation)', /import \{ applyPlaceholders, buildPlaceholderValues, depositSplit, formatLongDate \} from '\.\.\/lib\/doc_placeholders\.ts'/.test(sales) && /applyPlaceholders\(text, f\.values\)/.test(sales) && /values: buildPlaceholderValues\(/.test(sales));
   ok('placeholders: the studio’s real agreement tokens are all filled', ['client_name', 'client_company', 'deal_title', 'deal_value', 'deposit_amount', 'balance_amount', 'today', 'studio_name'].every((t) => new RegExp(`^\\s*${t}:`, 'm').test(ph)));
   ok('placeholders: the contact read carries company as well as name (site-scoped)', /presence_contacts\?id=eq\.\$\{deal\.contact_id\}&site_id=eq\.\$\{siteId\}&select=name,company/.test(sales));
   ok('placeholders: {{studio_name}} comes from the site’s own presence_identity', /presence_identity\?site_id=eq\.\$\{siteId\}&select=business_name/.test(sales));

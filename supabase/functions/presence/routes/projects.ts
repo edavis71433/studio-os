@@ -10,7 +10,8 @@ import { approvalOverduePeriod } from '../lib/approvals.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { svc, svcAll, mustRows } from '../lib/db.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
-import { ensureProjectForDeal, ensureBridge, reconcileChecklistFacts } from '../lib/service_bridge.ts';
+import { ensureProjectForDeal } from '../lib/deal_handoff.ts';
+import { ensureBridge, reconcileChecklistFacts } from '../lib/service_bridge.ts';
 import { csatRatingsForProject } from '../lib/csat.ts';
 import { templateByKey, templateChoices, templateFromProject, savedTemplates, templateStepCount, dueFromStart, MAX_SAVED_PROJECT_TEMPLATES, type ProjectTemplate, type SavedProjectTemplate } from '../lib/project_templates.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';   // sales item 106
@@ -232,8 +233,9 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
     // W6: build the bridge so the customer sees this project in their workspace.
     if (customerClientId) {
       const bridged = await ensureBridge(site.id, project.id, customerClientId, customerSiteId, null);
-      if (!bridged) { // another studio claimed them in between: the project just made goes, rather than staying empty
+      if (bridged !== 'linked') { // another studio claimed them in between: the project just made goes, rather than staying empty
         await svc(`presence_projects?id=eq.${project.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ client_id: null, client_visible: false, deleted_at: new Date().toISOString(), name: '' }) }).catch(() => {});   // nameless: Recently deleted never offers it (954)
+        if (bridged === 'failed') return json({ error: 'write_failed', message: 'That project didn’t save. Please try again.' }, 502, cors);   // sales item 471: nobody else has them
         return json({ error: 'bridge_denied', message: 'That customer is managed by another studio.' }, 409, cors);
       }
     }

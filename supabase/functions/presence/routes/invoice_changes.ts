@@ -43,6 +43,7 @@ import { dealInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts'
 import { remindWords } from '../lib/next_step.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
+import { askTwice } from '../lib/their_answer.ts';   // sales item 458
 import { dayLabel } from '../lib/documents.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -59,11 +60,13 @@ const INV_COLS_OLD = 'id,site_id,deal_id,customer_client_id,title,description,am
 const unavailable = (cors: Record<string, string>, what: string) => json({ error: 'unavailable', message: `${what} needs a quick database update first. Nothing changed.` }, 503, cors);
 
 async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null; old: boolean; fresh: boolean }> {
-  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0452}&limit=1`);
-  if (!r.ok) r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0297}&limit=1`);   // before APPLY-0452
-  let old = false, fresh = true;   // fresh: the APPLY-0297 columns are there
-  if (!r.ok) { fresh = false; r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS}&limit=1`); }
-  if (!r.ok) { r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_OLD}&limit=1`); old = true; }
+  // sales item 458: only a column that isn't there yet asks for fewer. A question that got no answer is asked again, and then it is unread
+  const ask = async (cols: string) => (await askTwice(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${cols}&limit=1`)) || { ok: false, status: 0, json: null };
+  const none = (x: { ok: boolean; status: number }) => !x.ok && (x.status === 400 || x.status === 404);
+  let r = await ask(INV_COLS_0452), old = false, fresh = true;   // fresh: the APPLY-0297 columns are there
+  if (none(r)) r = await ask(INV_COLS_0297);   // before APPLY-0452
+  if (none(r)) { fresh = false; r = await ask(INV_COLS); }
+  if (none(r)) { r = await ask(INV_COLS_OLD); old = true; }
   return { ok: r.ok, row: r.ok ? (rows(r)[0] || null) : null, old, fresh };
 }
 /** What was paid toward an invoice in parts (each part is its own paid row). */
@@ -72,11 +75,12 @@ async function partsPaid(siteId: string, id: string): Promise<number | null> {
   if (!r.ok) return null;
   return rows(r).reduce((n: number, p: any) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
 }
-/** The deal's person: name and email. */
-async function dealContact(siteId: string, dealId: unknown): Promise<{ name: string; email: string }> {
+/** The deal's person: name and email. Null when they couldn't be read (sales item 458: that isn't "no email"). */
+async function dealContact(siteId: string, dealId: unknown): Promise<{ name: string; email: string } | null> {
   if (!UUID_RE.test(String(dealId || ''))) return { name: '', email: '' };
-  const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`).catch(() => ({ json: [] })))[0];
-  const c = deal?.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,email&limit=1`).catch(() => ({ json: [] })))[0] : null;
+  const dealR = await askTwice(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`), deal = rows(dealR || {})[0];
+  const cR = deal?.contact_id ? await askTwice(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,email&limit=1`) : null, c = rows(cR || {})[0];
+  if (!dealR?.ok || (deal?.contact_id && !cR?.ok)) return null;
   return { name: String(c?.name || ''), email: String(c?.email || '').trim() };
 }
 const wasSent = (inv: any) => !!(inv.stripe_url || inv.first_sent_at || Number(inv.link_gen) > 0);
@@ -132,25 +136,47 @@ export async function handleSaidPaid(req: Request, token: string, cors: Record<s
   const refused = Math.max(0, Math.trunc(Number(inv.said_paid_refused) || 0));
   const pauses = refused < SAID_PAID_REFUSALS;
   const claim: Record<string, unknown> = { method: v.value.method, on: v.value.on, at, ...(pauses ? {} : { pauses: false }) };
-  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${tok.site_id}&status=eq.open&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_says_paid: claim, updated_at: at }) });
-  if (!up.ok) return json({ error: 'unavailable', message: 'This isn’t switched on yet. Reply to the email instead and we will mark it paid.' }, 503, cors);   // before APPLY-0250
-  if (!rows(up)[0]) return json({ error: 'conflict', message: 'This invoice just changed. Reload and take another look.' }, 409, cors);
   // the studio's Needs-you line, one per claim (keyed by its moment); one waiting from an earlier claim
   // gives way to this one. Recording the payment, paying online, voiding or Not received take it down.
-  const site = rows(await svc(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`).catch(() => ({ json: [] })))[0];
+  // Sales item 458: the line first, then the claim. Their word pauses the reminders, so it never stands without the studio
+  // knowing: a claim whose line couldn't be written paused them for good, and nobody was told
+  const siteR = await askTwice(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`), clientId = String(rows(siteR || {})[0]?.client_id || '');
+  const later = () => json({ error: 'write_failed', message: 'We couldn’t tell your studio just now. Try again in a moment.' }, 502, cors);
+  if (!siteR?.ok) return later();
   const who = await dealContact(tok.site_id, inv.deal_id);
   const no = invoiceNo(inv.number);
-  const first = String(who.name || '').trim().split(/\s+/)[0] || 'The client';
+  const first = String(who?.name || '').trim().split(/\s+/)[0] || 'The client';
   const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
-  if (site?.client_id) {
-    await clearNoticePrefix(String(site.client_id), 'client_said_paid', SAID_PREFIX(inv.id)).catch(() => {});
-    await raiseNotice({ siteId: tok.site_id, clientId: String(site.client_id), kind: 'client_said_paid', period: saidPaidPeriod(inv.id, at),
+  const period = saidPaidPeriod(inv.id, at);
+  if (clientId) {
+    const goes = await remindsNow(tok.site_id, inv);
+    const line = await raiseNoticeDetailed({ siteId: tok.site_id, clientId, kind: 'client_said_paid', period: saidPaidPeriod(inv.id, at),
       headline: `${first} says they paid ${no || 'the invoice'} (${amount}) by ${v.value.method === 'zelle' ? PAY_METHOD_LABEL.zelle : PAY_METHOD_LABEL[v.value.method].toLowerCase()} on ${dayLabel(v.value.on)}`,
-      body: pauses ? 'Check your bank. On the invoice, press Confirm to record the payment, or Not received to carry on reminding them. Reminders are paused meanwhile.'
-        : `You said Not received ${refused === 1 ? 'once' : refused + ' times'} before, so this time the reminders and any late fee carry on. Check your bank. Press Confirm on the invoice if the money is there.` }).catch(() => false);
+      body: pauses ? (goes ? 'Check your bank. On the invoice, press Confirm to record the payment, or Not received to carry on reminding them. Reminders are paused meanwhile.' : 'Check your bank. On the invoice, press Confirm to record the payment, or Not received if it isn’t there.')
+        : `You said Not received ${refused === 1 ? 'once' : refused + ' times'} before, so this time ${goes ? 'the reminders and any late fee carry on' : 'nothing is paused'}. Check your bank. Press Confirm on the invoice if the money is there.` });
+    if (line === 'failed') return later();
   }
+  const one = `presence_invoices?id=eq.${inv.id}&site_id=eq.${tok.site_id}`;
+  let up = await svc(`${one}&status=eq.open&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_says_paid: claim, updated_at: at }) }).catch(() => null);
+  if (!up || up.status >= 500) {   // saved and not heard: it carries this very moment
+    const saved = await askTwice(`${one}&updated_at=eq.${encodeURIComponent(at)}&select=id&limit=1`);
+    up = rows(saved || {})[0] ? saved : null;
+  }
+  if (!up?.ok || !rows(up)[0]) {
+    if (clientId) await clearNoticePrefix(clientId, 'client_said_paid', period);
+    return !up ? later() : !up.ok ? json({ error: 'unavailable', message: 'This isn’t switched on yet. Reply to the email instead and we will mark it paid.' }, 503, cors)   // before APPLY-0250
+      : json({ error: 'conflict', message: 'This invoice just changed. Reload and take another look.' }, 409, cors);
+  }
+  if (clientId) await clearNoticePrefix(clientId, 'client_said_paid', SAID_PREFIX(inv.id), period);
   return json({ data: { words: saidPaidWords(claim, null), pauses } }, 200, cors);
 }
+/** Would a reminder about this invoice still go by itself, once their word that they paid is off it? False when that can't be said. */
+async function remindsNow(siteId: string, inv: any): Promise<boolean> {
+  const [on, away, held] = await Promise.all([remindersOn(siteId), itsInTrash(siteId, inv), heldReminders(siteId, [{ ...inv, client_says_paid: null }]).then((x) => x[String(inv.id)]).catch(() => null)]);
+  return on === true && away === false && held === '';
+}
+/** Is the customer it is for in the Trash? Null when it couldn't be read. */
+const itsInTrash = (siteId: string, inv: any) => UUID_RE.test(String(inv.deal_id || '')) ? svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${siteId}&select=converted_client_id,contact_id&limit=1`).then((r) => (r.ok ? dealInTrash(rows(r)[0], siteId) : null)).catch(() => null) : Promise.resolve(false as const);
 /** The line for one claim, keyed by the moment the client told us (sales item 226). */
 export const saidPaidPeriod = (invoiceId: string, atIso: string): string => `${SAID_PREFIX(invoiceId)}${atIso}`;
 /** The claim and its line go: the payment was recorded or landed online, the invoice was voided, or
@@ -174,8 +200,7 @@ export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _princi
     const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&client_says_paid=not.is.null&said_paid_refused=eq.${was}&select=id,said_paid_refused`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ said_paid_refused: Math.min(1000, was + 1), client_says_paid: null }) }).catch(() => null);
     if (up && up.ok && rows(up)[0]) refused = Number(rows(up)[0].said_paid_refused) || was + 1;
   }
-  const its = UUID_RE.test(String(got.row.deal_id || '')) ? svc(`presence_deals?id=eq.${got.row.deal_id}&site_id=eq.${site.id}&select=converted_client_id,contact_id&limit=1`).then((r) => (r.ok ? dealInTrash(rows(r)[0], site.id) : null)).catch(() => null) : Promise.resolve(false);
-  const [on, away, held] = await Promise.all([remindersOn(site.id), its, heldReminders(site.id, [{ ...got.row, client_says_paid: null }]).then((x) => x[id]), clearSaidPaid(site, id)]);
+  const [on, away, held] = await Promise.all([remindersOn(site.id), itsInTrash(site.id, got.row), heldReminders(site.id, [{ ...got.row, client_says_paid: null }]).then((x) => x[id]), clearSaidPaid(site, id)]);
   const pauses_next = refused === null ? null : refused < SAID_PAID_REFUSALS;
   const words = ['Noted: not received.', remindWords(on, away, held), on && away === false && held === '' && pauses_next === false ? 'If they say they paid again, the reminders keep going until you find it.' : ''].filter(Boolean).join(' ');
   return json({ data: { ok: true, cleared: true, refused, pauses_next, words } }, 200, cors);
@@ -204,6 +229,9 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   const now = !v.ok && v.error === 'invoice_moved' ? { now: { title: inv.title, amount_cents: Math.round(Number(inv.amount_cents) || 0), lines: inv.lines ?? null, late_fee_cents: Math.max(0, Math.round(Number(inv.late_fee_cents) || 0)) } } : {};
   if (!v.ok) return json({ error: v.error, message: v.message, ...now }, v.error === 'not_found' ? 404 : v.error === 'validation' ? 422 : 409, cors);
   if (!v.changes.length) return json({ data: inv, changed: false, changes: [] }, 200, cors);
+  // sales item 458: which costs ride on it is read before anything is saved. Unread, a cost whose line comes off was never billed again
+  const newLines = 'lines' in v.patch && (inv.lines?.length || v.changes.some((c) => c.field === 'lines')), costs = newLines ? await import('./costs.ts') : null, riding = costs ? await costs.costsOnInvoice(site.id, id) : [];
+  if (!riding) return json({ error: 'read_failed', message: 'We couldn’t check which costs are on it, so nothing changed. Try again.' }, 502, cors);
   const amountChanges = 'amount_cents' in v.patch;
   const hadLink = !!inv.stripe_url;
   // the old link was for the old amount: it comes off the row (and is switched off below), and
@@ -233,17 +261,16 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   }
   // sales item 220 (Nov 29 2026 review): a cost whose line was taken off is let go, so it waits
   // for the next invoice (it used to stay tied to this one for good, never billed)
-  let costsFreed: Array<{ id: string; label: string; amount_cents: number }> = [];
+  let costsFreed: Array<{ id: string; label: string; amount_cents: number }> = [], stuck: typeof costsFreed = [];
   // (not when all that changed is that a plain amount got its line, for the note under it: sales item 438)
-  if ('lines' in v.patch && (inv.lines?.length || v.changes.some((c) => c.field === 'lines'))) {
-    const { costsOnInvoice, droppedCosts, freeCostsOf } = await import('./costs.ts');
+  if (costs) {
     // lines taken down to none: the invoice is one line now, its title for the whole amount
     const after = v.patch.lines === null ? [{ label: String(v.patch.title ?? inv.title ?? ''), amount_cents: Math.round(Number(v.patch.amount_cents ?? inv.amount_cents) || 0) }] : v.patch.lines;
-    const drop = droppedCosts(await costsOnInvoice(site.id, id), after);
-    if (drop.length) costsFreed = await freeCostsOf(site.id, id, drop).catch(() => []);
+    const drop = costs.droppedCosts(riding, after), freed = drop.length ? await costs.freeCostsOf(site.id, id, drop).catch(() => null) : [];
+    if (freed) costsFreed = freed; else stuck = riding.filter((c) => drop.includes(c.id));
   }
   const words = changeWords(v.changes, String(inv.currency || 'usd'));
-  const told = [...words, ...costsFreed.map((c) => `cost “${c.label}” taken off, so it waits for the next invoice`)];   // the deal's history and the page; the client's email keeps `words`
+  const told = [...words, ...costsFreed.map((c) => `cost “${c.label}” taken off, so it waits for the next invoice`), ...stuck.map((c) => `cost “${c.label}” taken off, but we couldn’t set it to wait for the next invoice. Add it to the deal again to bill it`)];   // the deal's history and the page; the client's email keeps `words`
   const no = invoiceNo(inv.number);
   // the deal's history keeps each change, old and new
   const { dealEvent } = await import('./sales.ts');
@@ -273,6 +300,7 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   if (!inv.stripe_url) return json({ error: 'not_sent', message: 'This invoice hasn’t been sent yet. Press Send first; a reminder comes after.' }, 409, cors);
   if (!site.client_id) return json({ error: 'bad_state', message: 'This workspace can’t send reminders.' }, 409, cors);
   const who = await dealContact(site.id, inv.deal_id);
+  if (!who) return json({ error: 'read_failed', message: 'We couldn’t read who this goes to, so nothing was sent. Try again in a moment.' }, 502, cors);
   if (!who.email) return json({ error: 'no_email', message: 'There’s no email on this deal’s contact, so nothing can be sent. Add their email on the contact first.' }, 409, cors);
   // Sales item 425: the automatic reminder of the same day is this one. The press takes its line in the ledger, on the
   // studio's own day (the page sent London's), so only one of the two goes (commerce/lifecycle.ts reminderByHand)
@@ -301,7 +329,13 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   let sent = false;
   const result: SendResult = {};
   try {
-    const brand = await loadEmailBrand(site.id);
+    const brand = await loadEmailBrand(site.id), now = await loadInvoice(site.id, id), v = now.row;
+    // sales item 479: read once more, right before it goes. A late fee that went on in this minute has its own amount and link, and the
+    // old link is off. Never in the name Studio OS either, because a question got lost
+    const held = brand.unread || !now.ok ? 'unread' : !v || v.status !== 'open' || v.processing_since || v.stripe_url !== inv.stripe_url || Number(v.amount_cents) !== Number(inv.amount_cents) ? 'changed' : '';
+    if (held && !plan.open) await off();
+    if (held === 'unread') return json({ error: 'read_failed', message: 'We couldn’t check it just now, so nothing was sent. Try again in a moment.' }, 502, cors);
+    if (held) return json({ error: 'conflict', message: 'This invoice just changed, so nothing was sent. Look at it again, then press Remind now.' }, 409, cors);
     // sales item 239: the studio's own words for this reminder, and a late fee said as the automatic ones say it
     const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date, Number(inv.late_fee_cents) || 0, plan.auto.invoice_reminder_words);
     const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
@@ -345,15 +379,18 @@ export async function handleInvoiceMoneyBack(req: Request, site: SiteRow, princi
   if (!v.ok) return json({ error: v.error, message: v.message }, v.error === 'not_found' ? 404 : v.error === 'validation' ? 422 : 409, cors);
   const p = v.value;
   const at = paidAtOf(p.on);
+  const hand = `hand:${crypto.randomUUID()}`, stamp = nowIso();
   const ret = await svc('presence_money_returns', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
-    site_id: site.id, invoice_id: id, deal_id: inv.deal_id || null, kind: 'refund', applies_to: 'invoice', stripe_id: `hand:${crypto.randomUUID()}`,
+    site_id: site.id, invoice_id: id, deal_id: inv.deal_id || null, kind: 'refund', applies_to: 'invoice', stripe_id: hand,
     amount_cents: p.amount_cents, counted_cents: p.amount_cents, counted_at: at, fee_cents: 0, status: 'succeeded', stripe_status: 'by_hand', reason: p.note, method: p.method, happened_at: at, client_emailed: false, livemode: null,
-  }) });
-  const row = rows(ret)[0] || null;
-  if (!ret.ok || !row) return json({ error: 'write_failed', message: 'That didn’t save. Nothing changed. Try again.' }, 502, cors);
+  }) }).catch(() => null);
+  // sales item 458's rule: written and not heard, it is there under its own number. Taken for "didn't save", the money came off that
+  // month's figures and stayed on the invoice, and the second press took it off again
+  const row = rows(ret?.ok ? ret : await askTwice(`presence_money_returns?stripe_id=eq.${encodeURIComponent(hand)}&site_id=eq.${site.id}&select=*&limit=1`) || {})[0] || null;
+  if (!row) return json({ error: 'write_failed', message: 'That didn’t save. Nothing changed. Try again.' }, 502, cors);
   const was = Math.max(0, Math.round(Number(inv.refunded_cents) || 0));
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&refunded_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refunded_cents: was + p.amount_cents, updated_at: nowIso() }) });
-  const updated = up.ok ? (rows(up)[0] || null) : null;
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&refunded_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refunded_cents: was + p.amount_cents, updated_at: stamp }) }).catch(() => null);
+  const updated = rows(up?.ok ? up : await askTwice(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(stamp)}&refunded_cents=eq.${was + p.amount_cents}&select=${INV_COLS}&limit=1`) || {})[0] || null;
   if (!updated) {
     await svc(`presence_money_returns?id=eq.${row.id}&site_id=eq.${site.id}`, { method: 'DELETE' }).catch(() => {});
     return json({ error: 'conflict', message: 'This invoice changed while you were recording. Nothing was saved. Reload and take another look.' }, 409, cors);
@@ -387,13 +424,16 @@ export async function handleInvoiceMoneyBackUndo(req: Request, site: SiteRow, pr
   const amount = Math.max(0, Math.round(Number(back.amount_cents) || 0));
   const was = Math.max(0, Math.round(Number(inv.refunded_cents) || 0));
   if (amount > was) return json({ error: 'conflict', message: 'This invoice doesn’t add up with that line. Reload and take another look.' }, 409, cors);
+  const stamp = nowIso();
   // the row first (its own record comes back on a clash), then the invoice, guarded on what it had
-  const del = await svc(`presence_money_returns?id=eq.${rid}&site_id=eq.${site.id}&stripe_id=like.hand:*`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
-  if (!del.ok || !rows(del)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&refunded_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refunded_cents: was - amount, updated_at: nowIso() }) });
-  const updated = up.ok ? (rows(up)[0] || null) : null;
+  const del = await svc(`presence_money_returns?id=eq.${rid}&site_id=eq.${site.id}&stripe_id=like.hand:*`, { method: 'DELETE', headers: { Prefer: 'return=representation' } }).catch(() => null);
+  let gone = !!del?.ok && !!rows(del)[0];
+  if (!del?.ok) { const still = await askTwice(`presence_money_returns?id=eq.${rid}&site_id=eq.${site.id}&select=id&limit=1`); gone = !!still?.ok && !rows(still)[0]; }   // taken off, and not heard
+  if (!gone) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&refunded_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refunded_cents: was - amount, updated_at: stamp }) }).catch(() => null);
+  const updated = rows(up?.ok ? up : await askTwice(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(stamp)}&refunded_cents=eq.${was - amount}&select=${INV_COLS}&limit=1`) || {})[0] || null;
   if (!updated) {
-    const { id: _id, ...keep } = rows(del)[0];
+    const { id: _id, ...keep } = back;
     await svc('presence_money_returns', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id: rid, site_id: site.id, invoice_id: id, ...keep }) }).catch(() => {});
     return json({ error: 'conflict', message: 'This invoice changed just now. Nothing was undone. Reload and take another look.' }, 409, cors);
   }

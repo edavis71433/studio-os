@@ -416,6 +416,8 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
   // enquiries, their deals and their customers; a failure is raised where it was, never left unheard
   const fcfgP = import('../commerce/lifecycle.ts').then(({ automationSettingsFor, followupSettingsOf }) => automationSettingsFor(site.id).then(followupSettingsOf))
     .then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
+  // sales item 480: with the follow-ups on, whose own test of the form is none of theirs to follow up; unread, it is left as it is
+  const ownP = fcfgP.then((f) => (f.ok && f.v.on ? import('../lib/own_addresses.ts').then((m) => m.ownAddresses(site.id)) : null)).catch(() => null);
   // one past the page, so the queue can say when it stops short of every enquiry
   const r = await svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&select=id,form_kind,name,email,phone,message,source_page,status,created_at,fields&order=created_at.desc&limit=${FORM_INBOX_PAGE + 1}`);
   if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'Your enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);   // builder item 677 (F389)
@@ -448,11 +450,11 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
   // item 87: the follow-ups each enquiry got, and when the next one goes (the site's switch, read above)
   const fcfgR = await fcfgP;
   if (!fcfgR.ok) throw fcfgR.e;
-  const fcfg = fcfgR.v;
+  const fcfg = fcfgR.v, own = await ownP;
   const submissions = rows.map(({ fields, ...s }: any) => {
     const dealId = dealMap.get(String(s.id)) || null;
     // item 147: its files (names, never where they're kept) and the form it came from
-    return { ...s, replies: leadReplies(fields), note: leadNote(fields), files: filesOf(fields), form_id: typeof fields?.__form === 'string' ? fields.__form : null, followups: followupPlan(s, fields, fcfg, Date.now()), deal_id: dealId, ...enquiryState(s.status, dealId, customers.has(String(s.email || '').trim().toLowerCase())) };
+    return { ...s, replies: leadReplies(fields), note: leadNote(fields), files: filesOf(fields), form_id: typeof fields?.__form === 'string' ? fields.__form : null, followups: followupPlan(s, fields, fcfg, Date.now(), !!own?.has(normEmail(s.email))), deal_id: dealId, ...enquiryState(s.status, dealId, customers.has(String(s.email || '').trim().toLowerCase())) };
   });
   for (const s of submissions as any[]) s.visit = visits.get(String(s.id)) || null;
   return json({ data: { submissions, unread: submissions.filter((s: any) => s.status === 'new').length, more, followups_on: fcfg.on } }, 200, cors);

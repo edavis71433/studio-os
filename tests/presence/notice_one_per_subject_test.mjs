@@ -29,6 +29,7 @@ eq('a stall nudge on a deal', F.noticeBucket('deal_followup', `deal:${DEAL}:w295
 eq('deal: on another kind is not a stall nudge', F.noticeBucket('deal_signed', `deal:${DEAL}:w2950`), null);
 eq('an invoice reminder is not bucketed', F.noticeBucket('deal_followup', `invremind:${REQ_A}:due`), null);
 eq('a document reminder is not bucketed', F.noticeBucket('deal_followup', 'remind:doc-1'), null);
+eq('a support request closed and opened again within the week', F.noticeBucket('support_aging', `support:${REQ_A}:w2950:1800000000000`), { subject: `support_aging|support:${REQ_A}`, rank: 2950 });
 eq('an unknown third part is not a bucket', F.noticeBucket('support_aging', `support:${REQ_A}:x9`), null);
 eq('a blank period', F.noticeBucket('support_aging', ''), null);
 

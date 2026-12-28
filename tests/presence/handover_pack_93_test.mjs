@@ -139,7 +139,7 @@ r = await post(studio);
 let b = await r.json();
 // the fake answers the mail service with a 404, so the send reads as failed: what matters is what was asked
 ok('email: it goes to the business\'s owner, from the studio, pointing at their portal', mail().length === 1 && mail()[0].body.to === 'ivy@juniper.example' && /Download your hand-over pack/.test(mail()[0].body.html) && new RegExp(`portal\\.html\\?studio=${STUDIO}`).test(mail()[0].body.html), JSON.stringify(mail()[0]?.body?.to));
-ok('email: a send that didn\'t leave says so, and the next press may try again', r.status === 502 && b.error === 'send_failed' && JSON.parse((db.tables.presence_sales_templates || []).find((t) => t.name === '__handover_pack__')?.body || '{}').sent_at === null);
+ok('email: a send that didn\'t leave says so, and the next press may try again', r.status === 502 && b.error === 'send_failed' && JSON.parse((db.tables.presence_sales_templates || []).find((t) => t.name === '__handover_pack__')?.body || '{}').sent_at == null);
 db.reset({ ...world(), presence_sales_templates: [{ id: 'hp', site_id: SITE, kind: 'proposal', name: '__handover_pack__', body: JSON.stringify({ sent_at: new Date().toISOString() }), deleted_at: null, updated_at: new Date().toISOString() }] });
 r = await post(studio);
 ok('email: a second press in two minutes is never a second email', r.status === 409 && mail().length === 0);

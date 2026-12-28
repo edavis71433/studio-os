@@ -12,6 +12,9 @@ test.afterEach(async ({ page }) => { await settled(page).catch(() => { /* the te
 const PID = '10720000-0000-4000-8000-000000000001';
 type Step = { id: string; kind: string; title: string; due_date: string | null; phase: { id: string; title: string } | null; [k: string]: unknown };
 const step = (o: Partial<Step> & { id: string; title: string }): Step => ({ kind: 'task', owner: 'studio', state: 'todo', status: 'todo', due_date: null, overdue: false, client_visible: false, phase: null, standard: null, ticks_itself: false, client_may_tick: false, ...o });
+/** As the server says it (lib/project_steps.ts): a step's state follows its status, and the page draws the tick from it. Left behind,
+ *  the list drawn again after a tick showed an empty box, and check(), finding the box it had pressed gone, pressed the new one too. */
+const stateOf = (s: Step) => s.status === 'done' || s.status === 'complete' ? 'done' : s.status === 'blocked' ? 'blocked' : s.status === 'in_progress' ? 'doing' : s.owner === 'client' ? 'waiting' : 'todo';
 const DESIGN = { id: 'm-design', title: 'Design' };
 const STEPS = () => [
   step({ id: 's-photos', title: 'Send your shop fotos', owner: 'client', state: 'waiting', client_visible: true, due_date: '2027-01-08' }),
@@ -30,7 +33,7 @@ async function open(page: Page, o: { refuse?: Record<string, { status: number; b
     sent.push([at, b]);
     if (b.delete) { const s = steps.find((x) => x.id === id)!; steps = steps.filter((x) => x.id !== id); return { data: { deleted: true, id, title: s.title, ...(id === 's-home' ? { phase: 'Design' } : {}) } }; }
     if (b.restore) { steps = all.filter((x) => x.id === id || steps.some((y) => y.id === x.id)).map((x) => steps.find((y) => y.id === x.id) || x); return { data: { restored: true, id } }; }
-    steps = steps.map((s) => (s.id === id ? { ...s, ...b } as Step : s));
+    steps = steps.map((s) => { if (s.id !== id) return s; const now = { ...s, ...b } as Step; return { ...now, state: stateOf(now) }; });
     return { data: steps.find((s) => s.id === id) };
   };
   const project = { id: PID, name: 'Juniper Floral website', status: o.status || 'active', client_visible: true, client_id: 'c-juniper', deal_id: null, start_date: null, target_date: null, updated_at: '2026-12-20T00:00:00Z' };

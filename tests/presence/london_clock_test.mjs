@@ -78,7 +78,7 @@ const KEEP = Object.fromEntries(Object.entries({
   [S + 'agency/portal_ask.ts']: [1, 'month'], [S + 'agency/site_numbers.ts']: [3, 'visits'], [S + 'agency/usage.ts']: [2, 'itself'],
   [S + 'coach/calendar.ts']: [1, 'plain'], [S + 'coach/rules.ts']: [6, 'plain'],   // engine.ts hands the rules the studio's own day
   [S + 'commerce/entitlement_sync.ts']: [1, 'once'], [S + 'commerce/example_data.ts']: [1, 'plain'],
-  [S + 'commerce/lifecycle.ts']: [10, 'wide'], [S + 'commerce/retainer_change.ts']: [1, 'plain'], [S + 'commerce/retainers.ts']: [1, 'plain'],
+  [S + 'commerce/lifecycle.ts']: [8, 'wide'], [S + 'commerce/studio_notes.ts']: [2, 'wide'], [S + 'commerce/retainer_change.ts']: [1, 'plain'], [S + 'commerce/retainers.ts']: [1, 'plain'],
   [S + 'evidence/engine.ts']: [1, 'visits'], [S + 'evidence/providers.ts']: [4, 'near'], [S + 'lib/ai_watch.ts']: [1, 'month'], [S + 'lib/care_month.ts']: [1, 'plain'], [S + 'lib/client_leaving.ts']: [2, 'plain'],
   [S + 'lib/email_month.ts']: [1, 'month'], [S + 'lib/estimates.ts']: [1, 'itself'], [S + 'lib/export_cover.ts']: [1, 'plain'],
   [S + 'lib/ga4.ts']: [1, 'theirs'], [S + 'lib/google_reviews.ts']: [1, 'listed'], [S + 'lib/gsc.ts']: [1, 'theirs'], [S + 'lib/handover_pack.ts']: [1, 'theirs'],

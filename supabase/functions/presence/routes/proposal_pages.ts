@@ -94,6 +94,7 @@ export async function handleProposalPageGet(site: SiteRow, id: string, cors: Rec
     page, from_lines: !stored, photo_url, ready,
     pricing: { discount: meta.discount ?? null, tax_pct: meta.tax_pct ?? null, schedule: meta.schedule ?? null },
     deal: deal ? { id: deal.id, title: deal.title, stage: deal.stage, converted_client_id: deal.converted_client_id || null } : null,   // sales item 295: whose photos the cover may use
+    deal_gone: !deal && (await (await import('./sales.ts')).dealGoneState(site.id, p.deal_id)) === 'gone',   // sales item 540: only when it is known
     contact: facts.contact, studio: { name: facts.studio?.name || brand?.name || '' }, brand,
     services, designs: DESIGN_INFO, sections: SECTION_NAMES,
   } }, 200, cors);

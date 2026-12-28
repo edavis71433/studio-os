@@ -82,6 +82,7 @@ const RANK = { nobody: 0, not_now: 1, unsure: 2, sent: 3 };
 export function whatCame(r: SendResult): NonNullable<Once['came']> {
   if (r.why === 'no_answer') return 'unsure';
   if (r.why !== 'service') return 'nobody';   // unsubscribed or bounced, or email isn't set up here
+  if (r.status === 0) return 'not_now';   // sales item 480: it was never reached (commerce/account.ts neverReached), so nothing went
   const s = Number(r.status) || 0;
   // this key went before, with words a little different (a to-do renamed since): that one was the reminder
   if (s === 409) return /invalid_idempotent_request/.test(r.said || '') ? 'sent' : 'unsure';

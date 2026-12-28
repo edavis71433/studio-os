@@ -29,18 +29,60 @@ export async function payWords(inv: { site_id?: unknown; deal_id?: unknown; titl
   return { description: withWork(title, await clientWorkName(String(inv.site_id || ''), inv.deal_id)), was: kept || title };
 }
 
-export async function mintPayLink(inv: PayLinkRow): Promise<string | null> {
+/** `first`: what has to be written down once Stripe has made the link, before the invoice holds it. */
+export async function mintPayLink(inv: PayLinkRow, first?: () => Promise<void>): Promise<string | null> {
   if (!stripeConfigured() || !inv?.id || !inv?.site_id) return null;
   try {
     const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: String(inv.currency || 'usd'), ...(await payWords(inv)), invoiceId: String(inv.id), gen: inv.link_gen });
     if (!/^https:\/\//.test(String(link.url))) return null;   // Stripe's links are https; anything else is no link
+    if (first) await first();
     // only onto the row it was made for: still open, still without a link, still this amount
-    const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&stripe_url=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents))}&deleted_at=is.null&select=id`,
-      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
-    if (up.ok && Array.isArray(up.json) && up.json[0]) return link.url;
-    if (up.ok) await dropUnheldLink(inv, link.id);
+    const it = `presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&amount_cents=eq.${Math.round(Number(inv.amount_cents))}&deleted_at=is.null&select=id`;
+    const save = () => svc(`${it}&stripe_url=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) }).catch(() => null);
+    let up = await save();
+    if (!up || up.status >= 500) up = await save();   // sales item 479: no answer, so once more. It is saved only where no link is
+    if (up?.ok && Array.isArray(up.json) && up.json[0]) return link.url;
+    // sales item 479: saved, and only the answer lost, or saved by another run a moment ago? Then the invoice holds this very link
+    const held = await svc(`${it}&stripe_payment_link_id=eq.${encodeURIComponent(link.id)}&limit=1`, { headers: { Prefer: 'return=representation' } }).catch(() => null);
+    if (held?.ok && Array.isArray(held.json) && held.json[0]) return link.url;
+    if (up?.ok) await dropUnheldLink(inv, link.id);
     return null;
   } catch { return null; }
+}
+
+/** Sales item 481: the first pay link of an invoice that went out without one, made by the reminder round. When it went out a day
+ *  ago or more, the deal's history says so before the invoice holds it, and the days before a reminder and a late fee count from
+ *  then (lib/due_moved.ts): they couldn't pay with a card before, and it may be long overdue. Null when Stripe makes none, and then
+ *  nothing is written either; throws when the history couldn't be written, and then the invoice doesn't get it yet. */
+export async function firstPayLink(inv: PayLinkRow & { first_sent_at?: unknown; purpose?: unknown }, nowMs: number): Promise<string | null> {
+  if (!stripeConfigured()) return null;
+  if (!inv.deal_id || nowMs - Date.parse(String(inv.first_sent_at)) < 86_400_000) return mintPayLink(inv);
+  const id = await idFrom(`firstlink:${inv.id}`);
+  const line = JSON.stringify({ id, deal_id: inv.deal_id, site_id: inv.site_id, kind: 'invoice_changed', actor: 'system', actor_kind: 'system', created_at: new Date(nowMs).toISOString(), detail: { invoice_id: inv.id, purpose: String(inv.purpose || ''), changes: [{ field: 'pay_link' }], words: ['it went out without a pay link, and has one now'] } });
+  const write = () => svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: line }).catch(() => null);
+  let said: boolean | null = null;
+  const url = await mintPayLink(inv, async () => {
+    let r = await write();
+    if (!r || r.status >= 500) r = await write();
+    said = !!r?.ok || r?.status === 409;   // 409: it is there already, under this very number
+    if (!said) throw new Error('history_not_saved');
+  });
+  if (said === false) throw new Error('history_not_saved');
+  if (!url && said) await svc(`presence_deal_events?id=eq.${id}`, { method: 'DELETE' }).catch(() => null);   // paid or changed meanwhile
+  return url;
+}
+
+/** Did an email of ours with a Pay button go for this invoice before? One sent with its agreement has none (the button there signs),
+ *  and one that went out before it had a link has none either (sales item 481). Null when that couldn't be read. */
+export async function emailedLink(inv: { id: string; deal_id?: unknown; link_gen?: unknown }): Promise<boolean | null> {
+  if (!inv.deal_id || Number(inv.link_gen) > 0) return true;   // a link that was replaced before has been with them
+  const { reminderLine } = await import('./reminder_once.ts');
+  const [sent, lines] = await Promise.all([
+    svc(`presence_deal_events?deal_id=eq.${inv.deal_id}&kind=eq.invoice_sent&select=detail&limit=1000`).catch(() => null),
+    svc(`presence_plan_notices?kind=eq.deal_followup&period=like.${encodeURIComponent(`invremind:${inv.id}`)}*&select=period,body&limit=100`).catch(() => null),
+  ]);
+  if (!sent?.ok || !Array.isArray(sent.json) || !lines?.ok || !Array.isArray(lines.json)) return null;
+  return sent.json.some((e) => String(e.detail?.invoice_id) === inv.id && e.detail.auto !== 'contract_send') || lines.json.some((l) => !!reminderLine(l.period, l.body));
 }
 
 /** A link Stripe made (or handed back and we switched on again) that the save then found no place for: switched off, unless
@@ -79,6 +121,19 @@ export async function stampFirstSent(invoiceId: string, siteId: string, nowIso: 
     if (r?.ok && Array.isArray(r.json) && !r.json.length) r = await svc(`${it}&first_sent_at=eq.${encodeURIComponent(nowIso)}&select=id&limit=1`).catch(() => null);
   }
   return !!r?.ok && Array.isArray(r.json) && r.json.length > 0;   // did this call write it? (sales item 423: of two that find one that went, one writes the history)
+}
+/** The day each of these went out, by the deal's history, for the ones whose own day is missing (sales item 475: its save got no
+ *  answer): saved on the invoice, and given back by its id. One that isn't in the history went another way, and isn't here. A
+ *  read that fails throws. */
+export async function daysTheyWent(list: Array<{ id: string; site_id: string; deal_id: string | null }>): Promise<Map<string, string>> {
+  const { byIds, ids } = await import('./read_many.ts');
+  const said = await byIds('presence_deal_events?kind=eq.invoice_sent&select=id,deal_id,detail,created_at', 'deal_id', ids(list.map((v) => v.deal_id)));
+  const out = new Map<string, string>();
+  for (const v of list) {
+    const day = said.filter((e) => String(e.detail?.invoice_id) === v.id).map((e) => String(e.created_at || '')).filter(Boolean).sort()[0];
+    if (day) { out.set(v.id, day); await stampFirstSent(v.id, v.site_id, day); }
+  }
+  return out;
 }
 /** The number of the one line "Invoice sent" that an invoice's first email leaves in its deal's history (sales item 536). Whoever
  *  sends it, or finds that it went, writes the line under this number, so it is there once, whoever comes first. */
