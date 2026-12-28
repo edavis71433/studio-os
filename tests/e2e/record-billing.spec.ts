@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, onAsk } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales items 107 and 108 (the Nov 10 bug hunt's J findings): the record's Billing tab
 // tells the truth and shows all the money.
@@ -47,6 +48,9 @@ const toastWith = (page: Page, text: string) => page.locator('.dds-toast').filte
 const tile = (page: Page, k: string) => page.locator('#hlpanel .hl').filter({ has: page.locator('.hl-k', { hasText: new RegExp('^' + k + '$') }) });
 const billing = (page: Page) => page.locator('#tabbody');
 const noSideScroll = (page: Page) => page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth + 1);
+
+// the dates below are this autumn's, and a date in another year says its year: from 2027 on "Nov 6" reads "Nov 6, 2026"
+test.beforeEach(async ({ page }) => { await pinClock(page, '2026-11-10T18:00:00Z'); });
 
 test.describe('item 107 — Billing tells the truth', () => {
   test('J1: a void whose payment link may still be live says so, in the warning style', async ({ page }) => {
