@@ -31,7 +31,8 @@ import {
 } from '../lib/commercial.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
 import { cleanNotify } from '../lib/forms.ts';   // builder item 543
-import { ownWords, wholeMessages } from '../lib/form_answers.ts';   // builder item 1277
+import { ownWords } from '../lib/form_answers.ts';   // builder item 1277
+import { wholeMessages } from '../lib/whole_messages.ts';
 import type { FormSent } from '../lib/live_forms.ts';
 import { notSentReason } from '../lib/not_sent.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';

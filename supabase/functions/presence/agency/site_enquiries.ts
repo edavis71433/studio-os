@@ -11,7 +11,7 @@ import { svc } from '../lib/db.ts';
 import { filesOf } from '../lib/form_files.ts';
 import { enquiryState } from '../lib/enquiry_state.ts';
 import { leadReplies, leadNote } from '../routes/commercial.ts';
-import { wholeMessages } from '../lib/form_answers.ts';   // builder item 1277: an older message with every answer too
+import { wholeMessages } from '../lib/whole_messages.ts';   // builder item 1277: an older message with every answer too
 import type { ReadRows } from '../lib/own_person.ts';
 
 /** The studio Inbox lists the newest this many; `more` says it was cut. */
