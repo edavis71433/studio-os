@@ -9,8 +9,8 @@
 --   row each hour (0091), the billing check stamps last_synced_at every 15 minutes, and the touch
 --   trigger (0015) moves updated_at with every update. So the count was always about zero: the
 --   client got "Your subscription has ended" every month for good, never the win-back or the "two
---   weeks left", and the hosting never came down (the studio kept paying for it). On Dec 13 no
---   plan on production was lapsed, so nobody has been sent those emails yet.
+--   weeks left", and the hosting never came down (the studio kept paying for it). Nobody has
+--   been sent those emails yet.
 --
 -- WHAT
 --   presence_entitlements.lapsed_at: when the plan lapsed. Written once by the sweep or the billing

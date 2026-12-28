@@ -9,7 +9,7 @@
 --  an archived site as live, and its crash alarm needed more than 5 crashes in an hour.
 --  presence_health_counts() now also answers: kept emails waiting over an hour, given up on in the
 --  last day, the day's crashes by route, and the routes that crashed twice; live sites as Sites
---  counts them. Expect on Nov 29: live_sites 2 (it was 3 with the archived site).
+--  counts them. Expect: live_sites without the archived ones.
 --
 --  Covers: supabase/migrations/0306_health_truth.sql
 -- ===========================================================================

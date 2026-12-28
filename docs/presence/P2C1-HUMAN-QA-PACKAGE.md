@@ -18,14 +18,12 @@ Leave it running. It prints:
 **To revert:** press **Ctrl+C**. Nothing was modified — the committed pages still point at prod. (If port 8788 is busy: `QA_PORT=8799 deno run --allow-read --allow-net scripts/qa-staging-serve.mjs`.)
 
 ## 2. Test accounts (staging, Business OS — relationship enabled)
-| | Studio A | Studio B (for isolation spot-check) |
-|---|---|---|
-| Email | `e2e-a-1783662060@example.com` | `e2e-b-1783662060@example.com` |
-| Password | `Valid1234pass` | `Valid1234pass` |
+Two made-up accounts on staging, Studio A and Studio B (B is for the isolation spot-check). Make a new pair
+for each round, and end them when it is done.
 
 ## 3. Log in
 1. Open `http://localhost:8788/` → the sign-in page.
-2. Enter Studio A's email + password → sign in.
+2. Sign in as Studio A.
 3. You land in the workspace. Open **Customers → Pipeline** from the top nav (or go to `http://localhost:8788/pipeline.html`).
 
 ---

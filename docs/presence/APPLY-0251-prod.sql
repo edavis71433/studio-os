@@ -8,7 +8,7 @@
 --  invoice, or exactly one payment of the same amount landed within two days).
 --  Safe to re-run: it only touches rows whose paid_ref is still empty.
 --
---  Sales item 177: without paid_ref, a second online payment on one of those six
+--  Sales item 177: without paid_ref, a second online payment on one of those
 --  old rows raised no "Paid twice, refund one" line. Rows this can't place are
 --  filled by the daily Stripe check from Stripe's own record.
 --

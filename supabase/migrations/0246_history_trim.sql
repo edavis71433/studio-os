@@ -6,18 +6,18 @@
 -- sweep records skipped_history:true and clears nothing new.
 --
 -- WHY (Nov 22 2026 review, file 14, finding 10; statistics views only)
---   The database was 225 MB, and three tables held 177 MB of it:
---     presence_moments          93 MB, 137,090 rows for 9 sites (about 15,000 a site).
+--   Three tables held most of the database:
+--     presence_moments
 --       Nothing ever deleted from it (0 deletes on record; 0193 left it out on purpose).
 --       Every reader takes a site's newest few hundred at most: the moments engine
 --       the newest 300, the timeline 60, the coach 100, the record 15, the portal 10.
---     audit_log                 51 MB, 166,629 rows. Written only by the old server
---       (clever-api, through audit_write). Read by index once since May. Its
---       request_id index (12 MB) has never been used: nothing looks an audit row up by
+--     audit_log                 Written only by the old server
+--       (clever-api, through audit_write). Its
+--       request_id index has never been used: nothing looks an audit row up by
 --       request id, and the created_at and tenant indexes stay.
---     presence_scheduled_runs   33 MB. Trimmed at 90 days already (ops/retention.ts);
+--     presence_scheduled_runs   Trimmed at 90 days already (ops/retention.ts);
 --       its size came from the 15-minute job rewriting its progress note after every
---       chore (41 updates a run, 413,000 in all). Builder item 402 cut that to a few
+--       chore. Builder item 402 cut that to a few
 --       writes a run, so the table stops growing the way it did; the space it holds is
 --       given back by a one-time vacuum (see the apply pack), not by this migration.
 --

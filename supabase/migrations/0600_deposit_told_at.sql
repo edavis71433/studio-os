@@ -6,8 +6,7 @@
 -- WHY
 --   When a customer paid a booking's deposit, the booking was made and its confirmation email and
 --   the owner's alert were started once. If that step threw, it was logged and never tried again:
---   the booking stood with nobody told. Stripe Connect is not switched on yet, so no deposit has
---   been paid on production.
+--   the booking stood with nobody told.
 --
 -- WHAT
 --   presence_appointments.deposit_told_at: when the confirmation and the owner's alert for a paid

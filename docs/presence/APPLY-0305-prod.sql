@@ -10,10 +10,10 @@
 --
 --  Why: client reminders counted a to-do's age from the day it was made, not the day it was
 --  put to the client, so an old studio to-do flagged for the client today got the "last
---  reminder" the next morning (12 such emails went on Nov 23). This adds asked_at to to-dos and
+--  reminder" the next morning. This adds asked_at to to-dos and
 --  questionnaires, stamps it in the database whenever one is put to the client, stamps what is
---  out now once, and lets a project's history say "Reminder sent". Expect on Nov 29: 6 to-dos
---  and 6 questionnaires stamped; none of them is reminded again.
+--  out now once, and lets a project's history say "Reminder sent". None of the
+--  ones stamped here is reminded again.
 --
 --  Covers: supabase/migrations/0305_client_asked_at.sql
 -- ===========================================================================
@@ -107,7 +107,7 @@ begin
     (select string_agg(quote_literal(k), ', ' order by k) from unnest(want) as k));
 end $$;
 
--- Verify (expect tasks 6 and surveys 6 on Nov 29, and 0 open asks without a stamp):
+-- Verify (expect 0 open asks without a stamp):
 select 'tasks' as what, count(*) filter (where asked_at is not null) as stamped,
        count(*) filter (where asked_at is null) as open_without_stamp
   from public.presence_tasks

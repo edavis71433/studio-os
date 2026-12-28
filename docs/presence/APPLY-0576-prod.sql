@@ -11,10 +11,10 @@
 --  exists), safe to re-run.
 --
 --  What it removes: 29 old tables nothing reads (review 23 finding 7, builder item 693), with their
---  rules and indexes. On Dec 13 they held 233 rows in all, the newest from July: activity_log 114,
---  sync_log 73, email_templates 12, raw_ingestions 9, opportunity_events 7, client_integrations 4,
---  client_onboarding 4, ai_calls 3, and one each in client_reports, intake_forms, monitored_sites,
---  scheduler_runs, site_checks, studio_documents and studio_tasks; the other 13 were empty. It locks
+--  rules and indexes. Those that held rows: activity_log,
+--  sync_log, email_templates, raw_ingestions, opportunity_events, client_integrations,
+--  client_onboarding, ai_calls, client_reports, intake_forms, monitored_sites,
+--  scheduler_runs, site_checks, studio_documents and studio_tasks; the others were empty. It locks
 --  nothing (0575 did that) and changes no other table.
 --
 --  It also drops ai_log() (0013), the one function that wrote to one of them (ai_calls): it would

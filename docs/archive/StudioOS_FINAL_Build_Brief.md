@@ -193,8 +193,8 @@ Kubernetes or containers. Microservices. Event buses or queues. GraphQL. A React
 
 1. **Founder cap**: 8 founder seats.
 2. **Failed AI generations**: logged with status failed, do not count toward allowance. User-triggered retries count.
-3. **Support response wording**: "typically" on all published response times. Business support is "typically next business day" while Eric's day job continues.
-4. **Hettie Orange Designs**: custom hybrid arrangement unless Eric explicitly converts her later. Does not count against the 8 founder seats yet.
+3. **Support response wording**: "typically" on all published response times. Business support is "typically next business day".
+4. **Clients from before**: do not count against the 8 founder seats.
 5. **Attorney review**: owner and date pending. HARD GATE: legal publication and signed founder agreements are blocked until attorney review is complete. Build proceeds; founder access does not.
 6. **First cohort targets**: pending. Build does not require names. HARD GATE: founder access cannot begin until at least one approved target is named.
 7. **Soft delete**: approved. deleted_at on tenant business records; hard delete only through the retention scheduler with manual confirmation.

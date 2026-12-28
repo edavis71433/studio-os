@@ -6,11 +6,11 @@
 --    production finds them in 0.2 ms now. Production's own statistics (Nov 12) name the
 --    two reads that still have none:
 --      presence_moments, a site's newest first: the moments engine's memory of what it
---      said before, the record page's notes and the timeline. 45,635 calls at 27 ms, each
---      reading and sorting every row of the site (35,205 rows for the busiest one).
+--      said before, the record page's notes and the timeline. Each call read and
+--      sorted every row of the site.
 --      presence_moments_site_time_idx serves all of them.
 --      presence_evidence by kind and time, across every site: the email-protection nudge.
---      11,661 calls at 264 ms before item 206 cleared the table, each reading every recent
+--      Each call read every recent
 --      row. presence_evidence_type_time_idx serves it.
 -- 2. presence_sites.last_change_at, the time of the site's own latest change. Home worked
 --    it out from the newest 1,000 changes across every client, so while one site was busy

@@ -9,8 +9,7 @@
 --  Why: an update to "All contacts" went to everyone with an email, however they came in.
 --  A contact now says whether it came in by an import or from Prospects, and those stay out
 --  of "All contacts" until they reply, book or buy. The one check here is new, on a new
---  column. Production on Nov 29 2026: 9 contacts, none imported or from Prospects, so the
---  two updates change 0 rows.
+--  column.
 --
 --  Covers: supabase/migrations/0303_contacts_came_in.sql
 -- ===========================================================================

@@ -5,15 +5,15 @@
 --  WITH the deploy.yml run that ships item 209. IDEMPOTENT ("if not exists",
 --  "create or replace", "drop trigger if exists"), so it is safe to re-run.
 --
---  What it does, and how long it takes at production's sizes (Nov 12):
+--  What it does, and how long it takes:
 --   1. Two indexes. presence_moments has 136,901 rows (90 MB): its index took
 --      about 7 seconds in a slow test copy of Postgres on Eric's Mac, and should
 --      take a second or two here. While it builds, new moments wait (the health
 --      check writes them, once a day per site); reads go on. presence_evidence
---      has about 9,000 rows (5 MB): under a second.
---   2. Two new, empty columns on presence_sites (8 rows): no time.
+--      is small: under a second.
+--   2. Two new, empty columns on presence_sites: no time.
 --   3. A trigger on presence_change_events keeps the site's latest change and
---      empties the unfinished count; the fill-in from the history (72 rows) is
+--      empties the unfinished count; the fill-in from the history is
 --      instant.
 --   4. A function for the visit counter's two limits.
 --

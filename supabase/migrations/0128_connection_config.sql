@@ -4,7 +4,7 @@
 -- https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport).
 -- The chosen property is a fact about the CONNECTION, not a secret and not read
 -- data, so it lives on presence_connections itself — a small config jsonb, e.g.
---   { "property_id": "313646501", "property_name": "Bacchus Kitchen", "auto_selected": true }
+--   { "property_id": "123456789", "property_name": "Marlow's Kitchen", "auto_selected": true }
 -- Never tokens (those stay sealed in presence_connection_secrets), never raw API
 -- payloads (those stay in presence_connected_data). Same deny-all RLS as the rest
 -- of the row: read through the presence function only.

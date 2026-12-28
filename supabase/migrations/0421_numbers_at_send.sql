@@ -11,7 +11,7 @@
 -- number when it is saved, as before, and an estimate has none: its printable leaves it off.
 --
 -- WHY (Nov 30 test, sales item 296)
---   A draft invoice took the next real number (#0011), so a draft deleted before it went out
+--   A draft invoice took the next real number, so a draft deleted before it went out
 --   left a gap in the studio's numbers. An estimate had no number at all.
 --
 -- WHAT CHANGES

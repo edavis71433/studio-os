@@ -8,7 +8,7 @@
 --  SAFE TO RE-RUN: the functions are replaced, the triggers dropped and made again, the column
 --  and index added only if missing, and the numbering of sent estimates only fills empty numbers.
 --
---  Why: a draft invoice took the next real number (#0011 in the Nov 30 test), so a draft deleted
+--  Why: a draft invoice took the next real number, so a draft deleted
 --  before it went out left a gap. Estimates had no number.
 --  What changes: an invoice is numbered the first time it goes out (a pay link, a send, a payment
 --  on its way) or once it is paid; a draft never takes one. Numbers already given stay. Estimates

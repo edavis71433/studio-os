@@ -7,7 +7,6 @@
 --                  at once send one reminder. reminded_at (0291) stays the day of the latest one.
 -- A document reminded before this ran has reminded_at and no count: it counts as one (the
 -- update below, and remindCount in routes/documents_list.ts for any row it misses).
--- Production on Nov 29 2026: no document had been reminded yet, so the update changes nothing.
 -- No status list, deal-event kind or notice kind changes: history lines ride kind='note' rows.
 
 alter table public.presence_proposals add column if not exists remind_count smallint not null default 0;

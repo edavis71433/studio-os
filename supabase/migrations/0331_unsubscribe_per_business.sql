@@ -26,7 +26,7 @@
 --     'platform'  the platform's own mail;
 --     <site id>   that business's mail only.
 --   The key becomes (email, scope), so one address can be on several businesses' lists.
---   Every row there now becomes 'all', exactly what it meant. Production holds no rows today.
+--   Every row there now becomes 'all', exactly what it meant.
 --   A bounce or a spam report may only sit on 'all'. Row security stays on with no rules:
 --   only the server's own key reads or writes it, as before.
 

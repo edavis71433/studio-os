@@ -4,8 +4,8 @@
 --  Run this ONCE (Supabase -> SQL Editor, or the Supabase connector), BEFORE the
 --  deploy.yml run that ships builder item 532 (the release refuses to go out until
 --  the change ledger has 331). IDEMPOTENT (column "if not exists", constraints
---  dropped and added again), safe to re-run. Production's do-not-email list holds
---  no rows today; on a database that has some, each one becomes 'all', exactly
+--  dropped and added again), safe to re-run. Each row already on the
+--  do-not-email list becomes 'all', exactly
 --  what it meant before.
 --
 --  Why: builder list item 532. The do-not-email list was one table keyed by the

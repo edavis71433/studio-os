@@ -5,7 +5,7 @@
 -- This migration fixes all four. It changes no rows and no one's access.
 --
 -- 1. An index for each of the 55 links (foreign keys). The one that matters most today is
---    presence_judgments.evidence_run_id: 600,000 rows, and its link deletes in a cascade,
+--    presence_judgments.evidence_run_id: a large table, and its link deletes in a cascade,
 --    so each evidence run the 15-minute job prunes (from January 2027) would read the whole
 --    545 MB table to find its judgments. Finding one run's judgments took 2.1 seconds.
 -- 2. The three duplicate indexes go (the copy each list keeps is named beside it).

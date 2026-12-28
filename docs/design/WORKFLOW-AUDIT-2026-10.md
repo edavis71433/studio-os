@@ -210,7 +210,7 @@ From the Inbox it is also 2 clicks (**Inbox** → the enquiry row → **Reply**)
 
 This works well, with one filled button per step. One thing to watch: clients use `portal.html` and owners use `studio.html`, two doors with two different looks. A client who bookmarks the wrong one is sent on by `landingFor`, so it is not broken.
 
-![Client door](audit/c1-sign-in-1-door.png) ![Code step](audit/c1-sign-in-2-code.png)
+![Client door](audit/c1-sign-in-1-door.png)
 
 ### 7 · Client reads an update: 0 clicks in theory, a scroll in practice
 
@@ -224,7 +224,7 @@ The Home page stacks these sections, top to bottom:
 
 From the bell it is 2 clicks: **bell** → the notification → the project record. Home has no filled button.
 
-![Client Home](audit/c2-read-update-1-home.png) ![Landed from the bell](audit/c2-read-update-3-landed.png)
+![Landed from the bell](audit/c2-read-update-3-landed.png)
 
 ### 8 · Client approves a change: 2 clicks
 
