@@ -4234,7 +4234,7 @@ async function saveForms() {
     // Built from the saved list below, so section edits reach it first.
     if (!(await dcSavePendingEdits(true))) { whisper("topWhisper", "failed"); return; }
     await stepOut({ no: ++STEP_NO, form: 1 }, settingsTurn(putForms));   // builder item 1267: Undo waits for it
-    whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();
+    FORMS_SAVING = false; whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();   // it is in: the bar asks what still waits
   } catch (err) { if (unsure(err)) FORMS_BASE = null; whisper("topWhisper", "failed"); toast(nice(err), true); }   // builder item 1171: no answer, so taken back it goes once more
   finally { FORMS_SAVING = false; }
 }

@@ -874,7 +874,7 @@ function retryFailedSaves(o) {
     const saying = ["topWhisper", "dcWhisper"].some((id) => { const w = $(id); return !!w && w.dataset.state === "saving"; });
     if (!saying) return;   // an answer said
     if (DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) { setTimeout(end, 900); return; }   // a save is still out
-    const says = barSays(); if (says) whisper("topWhisper", says); else nothing();
+    if (!barTell()) nothing();
   };
   RETRY_RUN.then(() => {
     if (!--TRYING && TRY_MORE) { TRY_MORE = false; if (barLeft(true)) { retryFailedSaves({ quiet: true }); return; } }
@@ -891,7 +891,7 @@ function barLeft(no) {
   return unsavedLeft(no) || [...LOST.values()].some((t) => !no || t.lost) || bkLeft() || Object.keys(debounceFns).some((k) => k !== "changes" && (!no || FAILED.has(k)) && fnWaits(k))
     || (!no && (SAVES_OUT + DRAFT_WRITES_OUT + SETTINGS_TURNS > 0 || pageLeft()));
 }
-const barSays = (no = true) => (!barLeft() ? "" : no && barLeft(true) ? "failed" : TRYING ? "saving" : "unsaved");
+const barSays = (no = true) => (!barLeft() ? "" : no && barLeft(true) ? "failed" : TRYING ? "saving" : "unsaved"), barTell = (no) => { const says = barSays(no); if (says) whisper("topWhisper", says); return says; };
 // The connection or the sign-in is back. With nothing waiting there is nothing to say of it: the bar said "Not saved"
 const backAgain = () => retryFailedSaves({ quiet: !barLeft() && $("topWhisper").dataset.state !== "failed" });
 window.addEventListener("online", () => setTimeout(backAgain, 400));
@@ -1330,7 +1330,8 @@ async function closeEditorSaved(n) {
 // Item 81: "failed" stays until the next save ("Everything saved" after a failure was untrue),
 // and "unsaved" says a field holds words its save is still waiting on.
 function whisper(id, state) {
-  if (id === "topWhisper") whisper("dcWhisper", state);   // Edit mode shows the same one status
+  // Edit mode shows the same one status. Builder item 1310: what failed still waits: never a blink of "Saved just now", in which Try again did nothing
+  if (id === "topWhisper") { if (state === "saved" && whisper.no && barLeft(true)) state = "failed"; whisper("dcWhisper", state); }
   const w = $(id); if (!w) return;
   w.classList.toggle("ok", state === "saved");
   w.classList.toggle("bad", state === "failed" || state === "notsent");
@@ -1354,19 +1355,19 @@ function whisper(id, state) {
   }
   // Builder item 1171: back to rest (a colour box left as it was, an Undo not taken), a change that failed still waits
   // …and one still on its way isn't saved yet
-  if (idle && !state) setTimeout(() => { if (w.dataset.state) return; const says = barSays(!!whisper.no); if (says) whisper("topWhisper", says); else whisper.no = false; });
+  if (idle && !state) setTimeout(() => w.dataset.state || barTell(!!whisper.no) || (whisper.no = false));
   // What waits can be put back by hand, be refused or go with its card, and no save says so: the line looks again, and rests once nothing waits.
   // `had`: something did, so it isn't a failure with nothing to send again (a colour that was refused), which stays said
   if (id === "topWhisper" && (!state || state === "saved")) whisper.had = false;
   if (id === "topWhisper" && (state === "failed" || state === "unsaved")) {
     const stays = () => barLeft(state === "failed");
-    if (stays()) whisper.had = true;   // now, not at the first look: it can be put back before that
-    const look = (ms) => { clearTimeout(whisper.t); whisper.t = setTimeout(() => { if (w.dataset.state !== state) return; if (stays()) { whisper.had = true; look(2600); } else if (whisper.had) whisper("topWhisper", ""); }, ms); };
+    // `had` now, not at the first look: it can be put back before that
+    const look = (ms) => { if (stays()) whisper.had = true; clearTimeout(whisper.t); whisper.t = setTimeout(() => { if (w.dataset.state !== state) return; if (stays()) look(2600); else if (whisper.had) whisper("topWhisper", ""); }, ms); };
     look(0);
   }
   if (state !== "saved") return;
-  // one that failed before it, or is still being typed, isn't saved, and then the bar doesn't say so
-  const left = () => idle && w.textContent === "Saved just now" && barLeft() && (whisper("topWhisper", barSays(!!whisper.no)), true);
+  // one still being typed isn't saved, and then the bar doesn't say so
+  const left = () => idle && w.textContent === "Saved just now" && barTell(!!whisper.no);
   setTimeout(left); setTimeout(() => {
     if (left() || w.textContent !== "Saved just now") return;
     if (idle) whisper.no = false;

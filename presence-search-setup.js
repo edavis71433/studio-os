@@ -101,7 +101,7 @@
       if (body.business_name && $("siteTitle")) $("siteTitle").textContent = S.identity.business_name;
       body = {}; WAS = null;   // those are in; the words people type go after them
       if (phrases) svPhrasesTake((await api("PUT", "/visibility/phrases", { phrases })).data);
-      whisper("save-identity", "saved"); whisper("topWhisper", "saved");
+      saveLanded("search-setup"); whisper("save-identity", "saved"); whisper("topWhisper", "saved");
       toast("Saved — publish to apply"); scheduleChangesRefresh();
       close(); renderSearchPreview();
     } catch (err) {
