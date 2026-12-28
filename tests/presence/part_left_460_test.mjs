@@ -10,7 +10,7 @@
 //   C  the email was refused: the studio is told, once, and it isn't tried again
 //   D  it is held as any other part: nobody to send it to, taken off the list, the Trash, a lost deal
 //   E  it isn't late before it went: no reminder and no late fee
-//   F  two rounds at once, and Send pressed while the round is at it
+//   F  two rounds at once, and Send pressed while the round is at it, in every order of the two
 // Made-up names; the clock is pinned; the database, Stripe and the email service are stand-ins.
 import { at, calm as studioCalm, clock, cutOff, db, deal, events, everyWay, fault, inv, invoice, iso, lines, links, mail, mailAnswers, me, person, press, quiet, req, rows, sentOn, settings, siteOf, studio, tally } from './lost_answers_world.mjs';
 const { ok, done } = tally();
@@ -198,9 +198,57 @@ const stopAtLink = { method: 'PATCH', has: 'presence_invoices', body: 'stripe_ur
   let x = studio(plan(), T); await cutOff(stopAtLink, run);
   at(T + H); await Promise.all([run(), run()]); at(T + 2 * H); await run();
   ok('F1 two rounds find it at the same moment: one email, one date, one line', !whole(x) && events('invoice_sent').length === 1, whole(x));
-  x = studio(plan(), T); await cutOff(stopAtLink, run);
-  at(T + H); const [, r] = await Promise.all([run(), send(x)]); at(T + 2 * H); await run();
-  ok('F2 Send is pressed in the second the round finishes it: one email, and the press is answered', mail.length === 1 && !!inv(x).first_sent_at && events('invoice_sent').length === 1 && r.status === 200, { mail: mail.length, ev: events('invoice_sent').length, r });
+  // Send pressed while the round is at the same part, in every order of the two and not in whichever this machine happens to run them
+  // (sales item 536: the email and its date were there, and each had left the history's line to the other). `one` is held before its
+  // question number i about the invoice, its email or the history, `two` before its number j; then `one` goes to its end (or never
+  // goes on: `stops`), and then `two`. What each was answered comes back, and how many such questions it asked
+  const world = globalThis.fetch, about = /presence_invoices|presence_deal_events|email_outbox|resend\.test/, OB = await import(`${P}/lib/email_outbox.ts`);
+  let refuse = 0;
+  const net = (u, init) => (refuse && String(u).includes('resend.test') && refuse-- ? Promise.resolve(new Response('{"message":"no"}', { status: 422, headers: { 'content-type': 'application/json' } })) : world(u, init));
+  const inOrder = async (one, two, i, j, stops) => {
+    const asked = [0, 0], held = [null, null], over = [false, false], turn = () => new Promise((r) => setTimeout(r, 0)); let who = 0;
+    globalThis.fetch = (u, init) => {
+      const me = who; if (!about.test(String(u)) || ++asked[me] !== [i, j][me]) return net(u, init);
+      return new Promise((go) => { held[me] = () => go(net(u, init)); });
+    };
+    const start = async (k, side) => { who = k; const p = side(); p.then(() => { over[k] = true; }); while (!over[k] && !held[k]) await turn(); await turn(); await turn(); return { p }; };
+    const first = await start(0, one), second = await start(1, two);
+    who = 0; if (!stops) { held[0]?.(); await first.p; }
+    who = 1; held[1]?.(); const said = [over[0] ? await first.p : null, await second.p];
+    globalThis.fetch = world; return { asked, said };
+  };
+  const round = () => quiet(() => LC.runPlanPartsByThemselves(clock())), after = async () => { for (const h of [1.5, 2, 3]) { at(T + h * H); await quiet(() => OB.runEmailOutbox()); await run(); } };
+  const orders = async (seed, sides, wrong, { turns = [false, true], stops = false, no = 0 } = {}) => {
+    const bad = []; let tried = 0;
+    for (const turned of turns) for (let i = 1, more = true; more; i++) for (let j = 1; ; j++) {
+      const x = await seed(); at(T + H); refuse = no;
+      const [one, two] = turned ? [...sides].reverse() : sides, r = await inOrder(() => one(x), () => two(x), i, j, stops); refuse = 0;
+      tried++; const w = await wrong(x, turned ? r.said[0] : r.said[1]); if (w) bad.push(`${turned ? 'the second' : 'the first'} begins, ${i}/${j}: ${w}`);
+      more = r.asked[0] >= i; if (r.asked[1] < j) break;
+    }
+    return { tried, bad };
+  };
+  const cut = async () => { const x = studio(plan(), T); await cutOff(stopAtLink, run); return x; }, plain = () => studio((q) => ({ presence_invoices: [invoice(q, { title: 'Website', updated_at: iso(T - DAY) })] }), T);
+  const count = (x) => [mail.length, inv(x).first_sent_at ? 1 : 0, events('invoice_sent').length].join('/');
+  const each = async (x, r) => { const now = count(x); await after(); return now !== '1/1/1' || count(x) !== now || ![200, 409].includes(r?.status) ? `${now}, later ${count(x)}, ${r?.status} ${r?.body?.message || ''}` : ''; };
+  for (const [what, seed, sides] of [
+    ['Send is pressed while the round is at the same part', cut, [round, send]], ['…one the round has only just begun', () => studio(plan(), T), [round, send]],
+    ['…pressed by two people at once', cut, [send, send]], ['…also for an invoice that no round sends', plain, [send, send]],
+  ]) { const r = await orders(seed, sides, each); ok(`F2 ${what}, in all ${r.tried} orders: one email, one sent date and one line in the history`, r.tried > 60 && !r.bad.length, [r.bad.length, ...r.bad.slice(0, 4)]); }
+  let r = await orders(cut, [round, send], async (x) => { await after(); return count(x) === '1/1/1' ? '' : count(x); }, { turns: [false], stops: true });
+  ok(`F2 …and when the round never goes on from any of ${r.tried} such moments, the next one finishes it: one of each`, r.tried > 30 && !r.bad.length, [r.bad.length, ...r.bad.slice(0, 4)]);
+  // a recurring invoice: its line says for which month, unless the press sent it
+  const RI = await import(`${P}/routes/recurring_invoices.ts`), monthly = () => quiet(() => RI.runRecurringInvoices());
+  const care = (q) => ({ presence_recurring_invoices: [{ id: q.REC, site_id: q.SITE, deal_id: q.DEAL, title: 'Website care', amount_cents: 15000, currency: 'usd', every: 'month', anchor_day: 28, next_on: '2026-11-28', due_days: 14, times: null, sent_count: 0, status: 'active', paused_reason: '', resumed_at: null, taxed: false, deleted_at: null, created_by: 'owner@studio.example', created_at: iso(T - 60 * DAY), updated_at: iso(T - 60 * DAY) }] });
+  r = await orders(async () => { const x = studio(care, T); await cutOff(stopAtLink, monthly); x.INV = rows('presence_invoices')[0].id; return x; }, [monthly, send], async (x, r) => {
+    for (const h of [1.5, 2, 3]) { at(T + h * H); await quiet(() => OB.runEmailOutbox()); await monthly(); }
+    const s = rows('presence_recurring_invoices')[0], says = events('invoice_sent')[0]?.detail.period === 'November 2026';
+    return count(x) !== '1/1/1' || says === (r?.body?.emailed === true) || s.next_on !== '2026-12-28' || s.sent_count !== 1 ? `${count(x)}, for a month ${says}, pressed ${r?.status} ${r?.body?.emailed}, next ${s.next_on}, ${s.sent_count} counted` : '';
+  });
+  ok(`F2 …and for a recurring invoice, in all ${r.tried} orders: one of each, and its next month is next`, r.tried > 60 && !r.bad.length, [r.bad.length, ...r.bad.slice(0, 4)]);
+  let left = 0;
+  r = await orders(cut, [round, send], (x, r) => { if (!r?.body?.double_tap || mail.length) return ''; left++; return count(x) === '0/0/0' ? '' : count(x); }, { no: 1 });
+  ok(`F2 …and when the round’s email is refused after the press left it to the round (${left} of ${r.tried} orders): no line and no sent date for an email that never went`, left > 2 && !r.bad.length, [r.bad.length, ...r.bad.slice(0, 4)]);
   // a press at work this very minute isn't taken for one that stopped
   x = studio(plan(), T);
   await cutOff(stopAtLink, () => S.handleSalesInvoiceSend(req({}), siteOf(x), me(x), x.INV, {}));

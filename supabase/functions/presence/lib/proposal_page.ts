@@ -297,7 +297,7 @@ export function readPage(raw: unknown): ProposalPage | null {
 // ── a fresh page from a saved design ──
 export interface SeedInput {
   design?: unknown;
-  dealTitle?: string; dealValueCents?: number;
+  dealValueCents?: number;
   client?: { name?: string; business?: string } | null;
   studio?: { name?: string; person?: string } | null;
   services?: Array<{ name: string; price_cents: number }>;
@@ -323,7 +323,8 @@ export function pickServices(services: Array<{ name: string; price_cents: number
   return out;
 }
 const blankSection = (id: string, kind: SectionKind): PageSection => ({ id, kind, title: '', body: '', who: '', live_by: '', items: [] });
-/** A page to start from: the design's sections, the cover in the deal's words, and the
+/** A page to start from: the design's sections, a cover that names the client and never the deal's title (that is the
+ *  studio's own label, and what the cover says is the work's name everywhere the client reads it, sales item 537), and the
  *  price table from the studio's services: the first three as packages (the middle one
  *  starts chosen and is marked Most chosen), the next three as add-ons. With no services,
  *  one line at the deal's value. The words are left for the studio (or the AI first draft)
@@ -336,7 +337,7 @@ export function seedPage(input: SeedInput): ProposalPage {
   const by = line(input.studio?.person || '', 80);
   const cover: PageCover = {
     eyebrow: who ? `A proposal for ${who}` : 'A proposal',
-    title: line(input.dealTitle || (who ? `A new website for ${who}` : 'Your proposal'), LIMITS.title),
+    title: line(who ? `A new website for ${who}` : 'Your proposal', LIMITS.title),
     sub: [person ? `Prepared for ${person}` : 'Prepared', by || studio ? ` by ${[by, studio].filter(Boolean).join(', ')}` : '', '.', input.dateWords ? ` ${line(input.dateWords, 40)}.` : ''].join(''),
     photo_id: '',
   };
@@ -364,7 +365,7 @@ export function seedPage(input: SeedInput): ProposalPage {
     price.packages = pk.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(s.price_cents)) || 0)), every: 'once' as Every, points: [], badge: pk.length > 1 && i === mid ? 'Most chosen' : '', starts: i === mid }));
     price.addons = svc.slice(3, 6).map((s, i) => ({ id: `a${i + 1}`, name: line(s.name, LIMITS.name), detail: '', cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(s.price_cents)) || 0)), starts: false, in: [] }));
   } else {
-    price.lines = [{ label: line(input.dealTitle || 'The work', LIMITS.label), qty: 1, unit_cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(input.dealValueCents)) || 0)) }];
+    price.lines = [{ label: 'The work', qty: 1, unit_cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(input.dealValueCents)) || 0)) }];
   }
   return { v: PAGE_VERSION, design, cover, sections, price };
 }
