@@ -23,7 +23,7 @@ import { siteLink } from './section_links.ts';
 const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
-import { fitHeadline, headFace, LONG_HEADLINE, type HeadFace } from './head_fit.ts';
+import { fitHeadline, headFace, nameWidth, LONG_HEADLINE, type HeadFace } from './head_fit.ts';
 import { SOCIAL_LABELS, renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
@@ -33,7 +33,7 @@ import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, nor
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, ldTimes, PLACE_CSS } from './place_render.ts';
 import { townLine } from './second_location.ts';
-import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS, LONG_NAME_CSS } from './site_shell.ts';
+import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS, LONG_NAME_CSS, stackAt, stackCss } from './site_shell.ts';
 import { dialable, dialNumber, fmtTime, hoursWords, isAllDay } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
@@ -313,6 +313,12 @@ export const hasOpenHours = (c: SnapshotContent): boolean => {
   return l.hours_mode === 'always' || (l.hours || []).some((d) => !d.closed && (d.intervals || []).length > 0);
 };
 
+/** The place the page's script writes "Open now" or "Closed now" into. A business that is closed for now has the
+ *  words there from the start and no id, so the script leaves them alone: the banner over it said "temporarily
+ *  closed" while the line said "Open now", by the week's hours (builder item 1251). Pure. */
+const openNowSpan = (c: SnapshotContent): string => closedWords(loc0(c)) ? '<span class="open-now no">Temporarily closed</span>'
+  : '<span id="open-now" class="open-now" aria-live="polite"></span>';
+
 /** Builder item 469: a trade's emergency line for the strip beside Open now ("Burst pipe? Call
  *  (818) 555-0199, day or night"), each phone number in it a tap to call; '' when there's none. Pure. */
 export function emergencyLine(c: SnapshotContent): string {
@@ -507,14 +513,19 @@ footer.site .foot-line{margin:24px 0 0;max-width:72ch;font-size:.9rem;line-heigh
 const HEADER_BUTTON_CSS = `
 header.site .hdr-act{flex:none;white-space:nowrap;padding:10px 18px;margin-left:4px}
 @media (max-width:720px){header.site .hdr-act{display:none}}`;
-const HEADER_OVER_CSS = `
+// Builder item 1248: folded, on a computer too, the Menu button is white on the photo like the name, and the sheet that
+// opens under it is on the page's own ground, so its links keep the page's ink (white on white before). That rule sits
+// in a (max-width) block that names .site-menu, so the script that moves the fold on the visitor's screen moves it too.
+const headerOverCss = (fold: number): string => `
 @media (min-width:721px){
 header.site.over{position:absolute;left:0;right:0;top:auto;background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0));border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;z-index:20}
-header.site.over .brand,header.site.over nav.primary a{color:#fff}
+header.site.over .brand,header.site.over nav.primary a,header.site.over .menu-btn{color:#fff}
+header.site.over .menu-btn{border-color:rgba(255,255,255,.75)}
 header.site.over nav.primary a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.16);border-color:transparent}
 header.site.over+main .hero-photo{padding-top:96px}
 header.site.over{--dds-ring:#fff}header.site.over ul.subnav{--dds-ring:var(--ink)}
-}`;
+}
+@media (max-width:${fold}px){header.site.over .site-menu{color:var(--ink);--dds-ring:var(--ink)}header.site.over .site-menu nav.primary a,header.site.over .site-menu nav.primary a[aria-current="page"]{color:var(--ink);background:transparent}}`;
 
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
 interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string>; fold: number;
@@ -700,6 +711,7 @@ function bookWords(c: SnapshotContent, v: IndustryVocab): string {
 function todayHours(c: SnapshotContent): string {
   const l = loc0(c);
   if (!l || !hasOpenHours(c)) return '';   // builder item 472: not by appointment
+  if (closedWords(l)) return '<p class="hc-when">Temporarily closed</p>';   // builder item 1251: whatever the day
   const span = (iv: Array<{ open: string; close: string }>) => iv.some(isAllDay) ? '24 hours' : iv.map((i) => `${fmtTime(i.open)} to ${fmtTime(i.close)}`).join(' and ');
   const byDay = new Map(l.hours.map((d) => [d.day, d]));
   const days = ORDER.map((k) => {
@@ -742,7 +754,7 @@ function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site
   }
   const hours = todayHours(c), book = linkHref(c.identity.booking_url || ''), order = linkHref(c.identity.ordering_url || '');
   return `<aside class="hero-card hc-today" aria-labelledby="hc_h"><h2 class="hc-h" id="hc_h">Today</h2>`
-    + (hours ? `<div class="hc-days" id="hc_today">${hours}</div><p class="hc-all"><a href="/contact/">See all hours</a></p>` : '')
+    + (hours ? `<div class="hc-days"${closedWords(loc0(c)) ? '' : ' id="hc_today"'}>${hours}</div><p class="hc-all"><a href="/contact/">See all hours</a></p>` : '')
     + (book ? `<p class="hc-go"><a class="btn" href="${attr(book)}" rel="noopener">${esc(bookWords(c, v))}</a></p>` : '')
     + (order ? `<p class="hc-go"><a class="hc-link" href="${attr(order)}" rel="noopener">Order online <span aria-hidden="true">→</span></a></p>` : '')
     + '</aside>';
@@ -811,7 +823,7 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   // today's open-or-closed line: only for a site with opening hours, and only in one place on the page.
   // Builder item 620: a site can keep its hours to the footer (the style setting open_now: off).
   const hours = openNowShown && hasOpenHours(c);   // builder item 472: never by appointment
-  const openNow = '<span id="open-now" class="open-now" aria-live="polite"></span>';
+  const openNow = openNowSpan(c);
   // the reviews: only when the home page shows its reviews wall, the honest average and count of the approved ones
   const wall = blocks.find((b) => b.type === 'reviews_wall');
   const agg = wall && homeSectionOrder(c, blocks.map((b) => b.key)).includes(wall.key)
@@ -914,7 +926,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   // the welcome section removed it keeps its old place at the top.
   const showMail = panel && !!mail;
   const strip = (loc0(c) || tel || maps || showMail) ? `<div class="strip"><div class="wrap">
-  ${openNowShown && (!loc0(c) || loc0(c)!.hours_mode !== 'appointment') ? '<span id="open-now" class="open-now" aria-live="polite"></span>' : ''}${emergencyLine(c)}
+  ${openNowShown && (!loc0(c) || loc0(c)!.hours_mode !== 'appointment') ? openNowSpan(c) : ''}${emergencyLine(c)}
   ${loc0(c) && !goesOut(c) && String(loc0(c)!.address_line1 || '').trim() ? `<span${pr('location.address')}>${esc(loc0(c)!.address_line1)}${loc0(c)!.city ? `, ${esc(loc0(c)!.city)}` : ''}</span>` : ''}${goesOut(c) && plain && i.service_area ? `<span${pr('identity.service_area')}>${esc(i.service_area)}</span>` : ''}
   ${tel ? `<span>${tel}</span>` : ''}${panel ? `
   ${mail ? `<span>${mail}</span>` : ''}` : ''}
@@ -1138,10 +1150,12 @@ export function makeRender(look: TemplateLook): RenderFn {
     const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1,
       button: c.settings?.nav_style === 'button' ? headerActionWords(c, look) : '' });   // builder item 476: the main button ends the row
     const longName = brandMode !== 'logo' && cellWords(i.business_name, esc) !== esc(i.business_name);   // builder item 968
-    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (longName ? LONG_NAME_CSS : '') + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
+    // builder item 1264: on a phone the logo is 44 high at most, and there a name without room beside it goes under it
+    const stack = brandMode === 'both' && logoW ? stackAt(nameWidth(i.business_name, sides.face), { logo: Math.round(logoW * Math.min(1, 44 / logoH)), call: styleTokens.call_button !== 'off' && !!dialable(c), edge: (look.header || HEADER_ROW).edge, scale: Number(styleTokens.font_scale) || 1 }) : 0;
+    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (longName ? LONG_NAME_CSS : '') + stackCss(stack) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
       + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '')   // builder item 622
       + (c.settings?.footer?.line ? FOOT_LINE_CSS : '')   // builder item 529
-      + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? HEADER_OVER_CSS : '')   // builder item 476
+      + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? headerOverCss(fold) : '')   // builder item 476
       + (c.settings?.hero_layout === 'photo-light' ? HERO_LIGHT_CSS : '');   // builder item 476: the light veil's rules, only where drawn
     const cssPath = `/assets/site-${fnv(effCss)}.css`;
     files[`assets/site-${fnv(effCss)}.css`] = effCss;

@@ -67,6 +67,15 @@ const BREAKS = /\s+|(?<=[-–—\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\
 const longest = (t: string, face: HeadFace, rows: string[]): number => Math.ceil(100 * Math.max(0, ...t.split(BREAKS).flatMap((w) => rows.map((row) =>
   [...w].reduce((n, ch) => n + wide(row, ch) * 1.012 + (face.track ?? .02), 0))))) / 100;
 
+/** How much room a name needs in the widest face its site may draw it in, in ems, for the phone's header (lib/site_shell.ts
+ *  stackAt): `line` on one line, `two` on two, which is never less than its longest word. Pure. */
+export function nameWidth(text: string, face: HeadFace = headFace()): { line: number; two: number } {
+  const words = (face.caps ? text.toUpperCase() : text).trim().split(BREAKS).filter(Boolean);
+  const of = (some: string[]) => Math.max(0, ...face.rows.map((row) => [...some.join(' ')].reduce((n, ch) => n + wide(row, ch) * 1.012 + (face.track ?? .02), 0)));
+  const line = of(words), two = words.reduce((least, _, k) => (k ? Math.min(least, Math.max(of(words.slice(0, k)), of(words.slice(k)))) : least), line);
+  return { line, two };
+}
+
 /** The narrowest column any opening gives its headline, in ems of the headline: 6.26 beside Editorial's photo, on a small
  *  tablet; 6.3 on a phone 320 wide. A headline whose words are no wider is left alone. */
 const ROOM = 6.2;

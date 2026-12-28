@@ -768,7 +768,7 @@ async function mountBrandKitCard(known) {   // known: the kit an Undo or a Redo 
   card.appendChild(el("div", "hint", "Set your logo and colour once. Buttons, links and forms follow."));
   // logo
   const logoRow = el("div"); logoRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:8px";
-  const logoWrap = el("span"); const paintLogo = () => { logoWrap.textContent = ""; if (st.logo_media_id) logoWrap.appendChild(mediaThumb(st.logo_media_id)); };
+  const logoWrap = el("span"); const paintLogo = () => { logoWrap.textContent = ""; if (st.logo_media_id) logoWrap.appendChild(mediaThumb(st.logo_media_id, true)); };
   paintLogo();
   const logoBtn = el("button", null, st.logo_media_id ? "Change logo" : "Choose logo"); logoBtn.type = "button"; logoBtn.style.cssText = miniBtn;
   const showLogo = () => { paintLogo(); logoBtn.textContent = st.logo_media_id ? "Change logo" : "Choose logo"; };
@@ -1435,11 +1435,11 @@ async function setSiteIcon(id, after) {
     if (after) after();
   } catch (err) { toast(nice(err), true); }
 }
-function mediaThumb(id) {
+function mediaThumb(id, whole) {   // whole: a logo, seen from edge to edge (builder item 1264)
   const m = (S.media || []).find((x) => x.id === id);
   const wrap = el("span"); wrap.style.cssText = "display:inline-block;width:52px;height:52px;border-radius:8px;overflow:hidden;background:var(--wash,#eee);vertical-align:middle";
   if (isFileOnly(m)) { wrap.insertAdjacentHTML("beforeend", FILE_ICON); wrap.firstChild.style.cssText = "width:26px;height:26px;margin:13px;display:block;color:var(--ink-2)"; }
-  else if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block"; wrap.appendChild(img); }
+  else if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;display:block;object-fit:" + (whole ? "contain" : "cover"); wrap.appendChild(img); }
   return wrap;
 }
 let BLOCK_SUGGEST = null;   // FD-T4: { blocks:[type…], note } from the server (no client-side preset map)
@@ -4997,6 +4997,7 @@ function renderHFCard(which) {
       try { await settingsPut({ nav_style: v }); toast("Header: " + ({ centered: "Centered", button: "With your main button", over: "Over the welcome photo" }[v] || "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
       catch (err) { toast(nice(err), true); }
     });
+    if (S.settings && S.settings.nav_style === "centered") host.appendChild(el("p", "hint", "Where the menu is behind a Menu button, as on a phone or with many links, Centered looks the same as Standard."));   // builder item 1248
     if (DESIGN_DEV) {
       // item 296: the logo and the name, the logo alone, or the name alone; and the logo's height
       const T = DESIGN_TOKENS || {};
@@ -5011,9 +5012,10 @@ function renderHFCard(which) {
         const lab = el("label", null, "Logo size"); lab.htmlFor = "hfLogoSize";
         const rg = el("input"); rg.type = "range"; rg.id = "hfLogoSize"; rg.min = "24"; rg.max = "80"; rg.step = "2"; rg.value = String(T.logo_height || 34);
         const out = el("output", null, rg.value + " px"); out.htmlFor = "hfLogoSize";
-        rg.addEventListener("input", () => { out.textContent = rg.value + " px"; try { const d = $("designPreview").contentDocument; d.querySelectorAll(".brand").forEach((a) => a.style.setProperty("--logo-h", rg.value + "px")); } catch (_) {} });
+        const cap = el("p", "hint", "Where the menu is behind a Menu button, as on a phone, a logo is never taller than 44 px."); cap.id = "hfLogoCap"; cap.hidden = Number(rg.value) <= 44;   // builder item 1264
+        rg.addEventListener("input", () => { cap.hidden = Number(rg.value) <= 44; out.textContent = rg.value + " px"; try { const d = $("designPreview").contentDocument; d.querySelectorAll(".brand").forEach((a) => a.style.setProperty("--logo-h", rg.value + "px")); } catch (_) {} });
         rg.addEventListener("change", async () => { await saveTokens({ logo_height: rg.value === "34" ? "" : rg.value }, "Logo size: " + rg.value + " px"); refreshDesignPreview(); });
-        sr.append(lab, rg, out); host.appendChild(sr);
+        sr.append(lab, rg, out); host.append(sr, cap);
       }
       // item 295: the search box can be left out
       const sw = el("label", "pg-sw"); const st = el("span", null, "Show a search box in the header"); const cb = el("input"); cb.type = "checkbox"; cb.checked = T.site_search !== "off";

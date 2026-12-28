@@ -25,9 +25,9 @@ const API = {
   '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null } },
 };
 type Write = { method: string; path: string; body: any };
-async function mount(page: Page) {
-  let settings: Record<string, unknown> = { blocks: BLOCKS, section_meta: META };
-  await installApp(page, { api: { ...API, '/settings': { data: settings } } });
+async function mount(page: Page, more: { settings?: Record<string, unknown>; media?: unknown[] } = {}) {
+  let settings: Record<string, unknown> = { blocks: BLOCKS, section_meta: META, ...more.settings };
+  await installApp(page, { api: { ...API, '/media': { data: more.media || [] }, '/settings': { data: settings } } });
   const writes: Write[] = [];
   let draws = 0;
   await page.route('**/functions/v1/presence/**', (route: Route) => {
@@ -86,6 +86,28 @@ test.describe('the header and footer, picked on the page (builder items 41, 50 a
     await tile(page, 'Centered').click();
     await expect.poll(() => writes.filter((w) => w.path === '/settings').at(-1)?.body).toEqual({ nav_style: 'centered' });
     await expect(tile(page, 'Centered')).toHaveAttribute('aria-pressed', 'true');
+    // builder item 1248: folded behind the Menu button, Centered is drawn as Standard is, and the card says so
+    const says = page.locator('#hfCard').getByText('Centered looks the same as Standard');
+    await expect(says).toBeVisible();
+    await tile(page, 'Standard').click();
+    await expect(tile(page, 'Standard')).toHaveAttribute('aria-pressed', 'true');
+    await expect(says).toHaveCount(0);
+  });
+
+  // builder item 1264: a logo wider than it is tall was cut on both sides in its small picture ("Lante"), and a size over
+  // 44 looked like nothing had changed where the menu is folded
+  test('the logo: its whole picture on the card, and why a large one looks the same on a phone', async ({ page }) => {
+    await mount(page, { settings: { logo_media_id: 'logo1' }, media: [{ id: 'logo1', kind: 'image', filename: 'logo.png', thumb: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='100'/%3E", width: 300, height: 100 }] });
+    await pressBare(page, 'header.site');
+    expect(await page.locator('#hfCard .hf-logo .lg').evaluate((e) => getComputedStyle(e).backgroundSize)).toBe('contain');
+    const size = page.locator('#hfLogoSize'), cap = page.locator('#hfCard').getByText('a logo is never taller than 44 px');
+    await expect(cap).toBeHidden();
+    await size.fill('80');
+    await expect(cap).toBeVisible();
+    await size.fill('40');
+    await expect(cap).toBeHidden();
+    await page.locator('#hfCard').getByRole('button', { name: 'Change' }).first().click();
+    await expect.poll(() => page.locator('#settingsPanel img[src^="data:image/svg"]').first().evaluate((e) => getComputedStyle(e).objectFit)).toBe('contain');
   });
 
   test('the menu: Edit the menu and a press on the menu itself both open the Pages card', async ({ page }) => {
