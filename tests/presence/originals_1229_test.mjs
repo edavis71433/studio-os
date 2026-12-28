@@ -191,6 +191,23 @@ db.reset(world());
   ok('on another client’s website it names no other client', on.status === 200 && theirs.length > 0 && !JSON.stringify(theirs).includes(client(ELM)), JSON.stringify(theirs.map((m) => m.metadata)));
 }
 
+// ═══ 3b. the same template, cut off after its photos landed, and pressed again (builder item 1231) ═══
+db.reset(world());
+{
+  db.tables.presence_agency_clients.push({ ...db.tables.presence_agency_clients[2], site_id: STUDIO });
+  Object.assign(db.tables.presence_settings[0], { pages: [], blocks: [] });
+  const kit = (await agency('POST', '/agency/kits', { site_id: site(ELM), name: 'Yoga', with_pages: true })).body?.data?.id;
+  const had = new Set(db.tables.presence_media.map((m) => m.id)), landed = () => db.tables.presence_media.filter((m) => !had.has(m.id) && !m.deleted_at);
+  broken = (u, m) => m !== 'GET' && /\/presence_settings\?/.test(u);
+  const cut = await agency('POST', `/agency/kits/${kit}/apply`, { site_id: STUDIO }); broken = null;
+  const first = landed().map((m) => m.id).sort(), then = await agency('POST', `/agency/kits/${kit}/apply`, { site_id: STUDIO, again: true }), by = await box(HARBOR);
+  const pages = JSON.stringify(db.tables.presence_settings[0]), what = JSON.stringify([cut.status, cut.body, then.status, then.body, landed().map((m) => [m.id, m.metadata])]);
+  console.log('      ', first.length, 'photos after the first press,', landed().length, 'after the second');
+  ok('a copy pressed again brings each photo once', then.status === 200 && landed().length > 0 && new Set(landed().map((m) => m.metadata.copy_from)).size === landed().length, what);
+  ok('…every one the page shows is there', landed().every((m) => pages.includes(m.id)), pages.slice(0, 300));
+  ok('…and each is still the client’s it was made from, under one number', landed().every((m) => says(by[m.id]) === 'other:Elm Yoga' && m.metadata.made_from === m.metadata.copy_from), what);
+}
+
 // ═══ 4. the Files page, one file's panel, and a proposal's cover photos (they read the same list) ═══
 const files = async (q = '') => { const r = await quiet(async () => out(await A.handleAssetsList(req('GET', `/assets${q}`), siteRow(STUDIO), {}))); return { r, by: Object.fromEntries((r.body?.data?.assets || []).map((x) => [x.id, x])) }; };
 const panel = async (id) => (await quiet(async () => out(await A.handleAssetDetail(siteRow(STUDIO), id, {})))).body?.data?.asset;

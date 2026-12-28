@@ -9,11 +9,11 @@
 // Before migration 0217 there is no table: the list answers empty with available: false,
 // and a save says saved pages aren't switched on yet, with nothing kept.
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount } from '../lib/db.ts';
+import { svc, svcCount, savedAfterAll } from '../lib/db.ts';
 import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { copyObject, removeTemplatePhotos } from '../lib/media.ts';
-import { readByIds, inBatches } from './kit_io.ts';
+import { readByIds, inBatches, noteCopies } from './kit_io.ts';
 import { firstPhotos, photosLeft, formsForCopy } from '../lib/site_layout.ts';
 import type { LayoutMedia, LayoutLibraryItem } from '../lib/site_layout.ts';
 import { cleanSavedName, cleanPurpose, pageInSettings, linkedIdsIn, pageMediaIds, buildSavedPayload, savedPageRow, MAX_SAVED_PAGES } from '../lib/saved_pages.ts';
@@ -85,12 +85,19 @@ export async function handleSavedPages(req: Request, route: string, method: stri
     const fromName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();
     // builder item 512: a form is kept without its own alert addresses and thank-you link (the old business's)
     const payload = buildSavedPayload({ title: page.title, from_name: fromName, blocks: formsForCopy(page.blocks), library: library.map((it) => ({ ...it, payload: formsForCopy(it.payload) })), media, left });
+    // builder item 1239: its own number, so a save that landed though its answer was an error is found, and keeps its photos
+    const id = crypto.randomUUID(), mine = `presence_saved_pages?id=eq.${id}&agency_id=eq.${member.agency_id}`;
     const ins = await svc('presence_saved_pages', {
       method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ agency_id: member.agency_id, name, purpose, payload, created_from_site: siteId, created_by: member.email }),
-    });
-    const row = rows<Record<string, unknown>>(ins)[0];
-    if (!ins.ok || !row) {
+      body: JSON.stringify({ id, agency_id: member.agency_id, name, purpose, payload, created_from_site: siteId, created_by: member.email }),
+    }).catch(() => ({ ok: false, status: 0, json: null as unknown }));
+    let row: Record<string, unknown> | undefined = rows<Record<string, unknown>>(ins)[0];
+    const saved = row ? true : tableMissing(ins) ? false : await savedAfterAll(ins, `${mine}&select=id,name,purpose,created_from_site,created_by,created_at&limit=1`, (r) => !!(row = rows<Record<string, unknown>>(r)[0]));
+    if (saved === null) {
+      await noteCopies(member.agency_id, `saved page ${id}`, media.map((m) => m.storage_path));   // builder item 1240
+      return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Reload this page, then look under Add a page before you save it again.' }, 502, cors);
+    }
+    if (!saved || !row) {
       if (media.length) await removeTemplatePhotos(member.agency_id, media.map((m) => m.storage_path)).catch(() => 0);   // nothing half-kept
       if (tableMissing(ins)) return json(NOT_SWITCHED_ON, 503, cors);
       return json({ error: 'write_failed', message: 'That didn’t save. Nothing was kept.' }, 502, cors);
@@ -112,20 +119,24 @@ export async function handleSavedPages(req: Request, route: string, method: stri
     if (!Object.keys(patch).length) return json({ error: 'nothing_to_update', message: 'Nothing to change.' }, 400, cors);
     const w = await svc(`presence_saved_pages?id=eq.${id}&agency_id=eq.${member.agency_id}&select=id,name,purpose`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
-    });
+    }).catch(() => ({ ok: false, status: 0, json: null as unknown }));
+    if (!w.ok) return tableMissing(w) ? json(NOT_SWITCHED_ON, 503, cors) : json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Try it again.' }, 502, cors);   // builder item 1237: it is still theirs
     const row = rows<{ id: string; name: string; purpose: string }>(w)[0];
-    if (!w.ok && tableMissing(w)) return json(NOT_SWITCHED_ON, 503, cors);
     if (!row) return json({ error: 'not_found', message: 'Not one of your saved pages.' }, 404, cors);
     return json({ data: { id: row.id, name: row.name, purpose: cleanPurpose(row.purpose) } }, 200, cors);
   }
 
   if (method === 'DELETE') {
     if (!can(member.role, 'manage_clients')) return forbid(cors);
-    const q = await svc(`presence_saved_pages?id=eq.${id}&agency_id=eq.${member.agency_id}&select=media:payload->media&limit=1`);
-    if (!q.ok && tableMissing(q)) return json(NOT_SWITCHED_ON, 503, cors);
+    const q = await svc(`presence_saved_pages?id=eq.${id}&agency_id=eq.${member.agency_id}&select=media:payload->media&limit=1`).catch(() => ({ ok: false, status: 0, json: null as unknown }));
+    if (!q.ok) return tableMissing(q) ? json(NOT_SWITCHED_ON, 503, cors) : json({ error: 'read_failed', nothing: true, message: 'We couldn’t read that page just now, so it wasn’t removed. Try again in a moment.' }, 502, cors);
     const photos = rows<{ media?: Array<{ storage_path?: string }> }>(q)[0]?.media;
-    const w = await svc(`presence_saved_pages?id=eq.${id}&agency_id=eq.${member.agency_id}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
-    if (!w.ok || !rows(w).length) return json({ error: 'not_found', message: 'Not one of your saved pages.' }, 404, cors);
+    const w = await svc(`presence_saved_pages?id=eq.${id}&agency_id=eq.${member.agency_id}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } }).catch(() => ({ ok: false, status: 0, json: null as unknown }));
+    if (!w.ok) {
+      await noteCopies(member.agency_id, `saved page ${id}`, Array.isArray(photos) ? photos.map((p) => String(p?.storage_path || '')) : []);
+      return json({ error: 'cannot_tell', message: 'We can’t tell whether that was removed. Reload this page, then look under Add a page.' }, 502, cors);
+    }
+    if (!rows(w).length) return json({ error: 'not_found', message: 'Not one of your saved pages.' }, 404, cors);
     // its own photo copies go with it: only ever from the studio's own folder
     const removed = Array.isArray(photos) && photos.length ? await removeTemplatePhotos(member.agency_id, photos.map((p) => String(p?.storage_path || ''))) : 0;
     return json({ data: { ok: true, photos_removed: removed } }, 200, cors);

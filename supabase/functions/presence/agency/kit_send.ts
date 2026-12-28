@@ -7,7 +7,7 @@
 // made from this template; every read and write names that one site. A part that changed
 // after the studio looked (its print isn't the one shown) is refused and never written over.
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, savedAfterAll, mustRows, isReadFailed } from '../lib/db.ts';
 import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -18,7 +18,7 @@ import { zoneForBookings } from '../lib/business_zone.ts';   // builder item 998
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { addCopiedWords } from '../lib/copied_record.ts';
 import { wayPrints } from '../lib/copied_words.ts';
-import { kitFromSite, layoutFromSite, setupFromSite, inBatches, leftOf, savedAfterAll } from './kit_io.ts';
+import { kitFromSite, layoutFromSite, setupFromSite, inBatches, leftOf, noteCopies } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
 import { normalizeFromTemplate, setupSummary, formsOf, SETUP_COLUMNS, type FromTemplate } from '../lib/kit_setup.ts';
 import { templateParts, siteParts, diffParts, replaceForm, bookingTypeOps, replaceSaved, proposalForSend, type SiteNow, type Part, type Change } from '../lib/kit_changes.ts';
@@ -30,15 +30,17 @@ const OWN_ROWS = [...Object.values(RESERVED_NAMES), '__services_catalog__', '__c
 export const MAX_SEND = 200;   // changes in one send
 
 /** The studio's own sites made from this template, with each one's record. Read a batch
- *  of sites at a time (a long list would outgrow the address). */
+ *  of sites at a time (a long list would outgrow the address). ReadFailed when one couldn't be. */
 export async function sitesFromTemplate(agencyId: string, kitId: string | null): Promise<Array<{ site_id: string; rec: FromTemplate }>> {
-  const ids = (await agencySiteIds(agencyId)).filter((x) => UUID_RE.test(x));
+  // builder item 1237: agencySiteIds takes a read that failed for no sites at all
+  const mine = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id&limit=1000`).catch(notRead);
+  const ids = mustRows<{ site_id: string }>(mine, 'your clients').map((x) => x.site_id).filter((x) => UUID_RE.test(x));
   const out: Array<{ site_id: string; rec: FromTemplate }> = [];
   for (let i = 0; i < ids.length; i += 80) {
     const part = ids.slice(i, i + 80);
     const r = await svc(`presence_sales_templates?site_id=in.(${part.join(',')})&kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.fromTemplate)}&deleted_at=is.null&select=site_id,body&order=updated_at.desc&limit=200`).catch(notRead);
     const seen = new Set<string>();
-    for (const row of rows<{ site_id: string; body: string }>(r)) {
+    for (const row of mustRows<{ site_id: string; body: string }>(r, 'which sites were made from it')) {
       if (seen.has(row.site_id) || !part.includes(row.site_id)) continue;   // the newest row per site, and only the sites asked about
       seen.add(row.site_id);
       let rec: FromTemplate | null = null;
@@ -165,6 +167,9 @@ export async function handleKitSend(req: Request, route: string, method: string,
   if ((what === 'changes') !== (method === 'GET') || (what !== 'changes' && method !== 'POST')) return null;
   if (!can(member.role, what === 'changes' ? 'read' : 'manage_clients')) return json({ error: 'forbidden', message: 'Your role can’t do that.' }, 403, cors);
   const kq = await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=id,name,payload,created_from_site&limit=1`).catch(notRead);
+  // builder item 1237: a read that failed isn't "not one of yours"; nothing was written before it
+  const unread = (it: string) => json({ error: 'read_failed', ...(what === 'changes' ? { message: `We couldn’t read ${it} just now. Press Look again in a minute.` } : { nothing: true, message: `We couldn’t read ${it} just now, so nothing was ${what === 'send' ? 'sent' : 'changed'}. Try again in a moment.` }) }, 502, cors);
+  if (!kq.ok) return unread('that template');
   const kit = rows<{ id: string; name: string; payload: KitPayload; created_from_site: string | null }>(kq)[0];
   if (!kit) return json({ error: 'not_found', message: 'Not one of your templates.' }, 404, cors);
   if (!kit.payload || !kit.payload.layout) return json({ error: 'not_a_template', message: 'A starter kit has no pages, so there is nothing to send on. Save a site as a template instead.' }, 409, cors);
@@ -187,18 +192,22 @@ export async function handleKitSend(req: Request, route: string, method: string,
     const w = await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ payload, industry_key: payload.industry_key, updated_at: new Date().toISOString() }) }).catch(notRead);
     const oldPhotos = (kit.payload.layout.media || []).map((x) => String(x?.storage_path || ''));
     const newPhotos = payload.layout.media.map((x) => String(x.storage_path || ''));
-    const saved = w.ok !== false ? rows(w).length > 0 : await savedAfterAll(w as { status?: number }, `id=eq.${kitId}&agency_id=eq.${member.agency_id}&payload->>save=eq.${payload.save}`);
-    if (saved === null) return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Update it again to be sure.' }, 502, cors);
+    const saved = w.ok !== false ? rows(w).length > 0 : await savedAfterAll(w as { status?: number }, `presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&payload->>save=eq.${payload.save}&select=id&limit=1`);
+    if (saved === null) {
+      await noteCopies(member.agency_id, `template ${kitId}`, [...oldPhotos, ...newPhotos]);   // one of the two sets is left over, and there is no telling which
+      return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Update it again to be sure.' }, 502, cors);
+    }
     if (!saved) {
       await removeTemplatePhotos(member.agency_id, newPhotos).catch(() => 0);   // nothing half-kept
       return json({ error: 'write_failed', message: 'That didn’t save. The template is as it was.' }, 502, cors);
     }
     await removeTemplatePhotos(member.agency_id, oldPhotos.filter((p) => !newPhotos.includes(p))).catch(() => 0);
-    const made = await sitesFromTemplate(member.agency_id, kitId);
-    return json({ data: { id: kitId, name: kit.name, summary: payload.layout_summary, setup: payload.setup_summary, ...leftOf(payload), sites: made.length } }, 200, cors);
+    const made = await sitesFromTemplate(member.agency_id, kitId).catch(() => null);   // the template is updated: with no count, the page keeps the one it has
+    return json({ data: { id: kitId, name: kit.name, summary: payload.layout_summary, setup: payload.setup_summary, ...leftOf(payload), ...(made ? { sites: made.length } : {}) } }, 200, cors);
   }
 
-  const made = await sitesFromTemplate(member.agency_id, kitId);
+  const made = await sitesFromTemplate(member.agency_id, kitId).catch((e) => { if (isReadFailed(e)) return null; throw e; });
+  if (!made) return unread('which sites were made from it');
 
   // ── every site made from it, and every change ──
   if (what === 'changes') {

@@ -14,7 +14,7 @@
   const BUILT_IN = [['home', 'Home'], ['offerings', 'Your offerings page'], ['about', 'About'], ['faq', 'Questions'], ['contact', 'Contact'], ['updates', 'Updates']];
 
   /** Draw the card into `host` and keep the saved setting in step with it.
-   *  o: { popup, pages: [{slug,title}], offeringLabel, save(popup) → Promise, whisper(state), toast(msg,bad), changed(),
+   *  o: { popup, pages: [{slug,title}], offeringLabel, save(popup, again) → Promise, asSaved(same) → true when nothing is left to send, whisper(state), toast(msg,bad), changed(),
    *       day(box, save) → () => its day (presence-core.js cardDay: half a date is said, and the day it had stays) } */
   function mount(host, o) {
     if (!host || document.getElementById('popCard')) return null;
@@ -110,10 +110,10 @@
       const v = read();
       say.textContent = missing(v);
       const sig = JSON.stringify(v);
-      if (sig === saved) return;
+      if (o.asSaved ? o.asSaved(sig === saved) : sig === saved) return;   // builder item 1171: put back by hand, nothing waits any more
       o.whisper && o.whisper('saving');
-      try { await o.save(v); saved = sig; o.whisper && o.whisper('saved'); o.changed && o.changed(); }
-      catch (err) { o.whisper && o.whisper('failed'); o.toast && o.toast((err && err.message) || 'That didn’t save. Try again in a moment.', true); }
+      try { await o.save(v, save); saved = sig; o.whisper && o.whisper('saved'); o.changed && o.changed(); }
+      catch (err) { o.asSaved && o.asSaved(JSON.stringify(read()) === saved); o.whisper && o.whisper('failed'); o.toast && o.toast((err && err.message) || 'That didn’t save. Try again in a moment.', true); }
     };
     card.addEventListener('change', save);
     show();
@@ -157,10 +157,10 @@
     const save = async () => {
       show();
       const v = read(), sig = JSON.stringify(v);
-      if (sig === saved) return;
+      if (o.asSaved ? o.asSaved(sig === saved) : sig === saved) return;
       o.whisper && o.whisper('saving');
-      try { await o.save(v); saved = sig; o.whisper && o.whisper('saved'); o.changed && o.changed(); }
-      catch (err) { o.whisper && o.whisper('failed'); o.toast && o.toast((err && err.message) || 'That didn’t save. Try again in a moment.', true); }
+      try { await o.save(v, save); saved = sig; o.whisper && o.whisper('saved'); o.changed && o.changed(); }
+      catch (err) { o.asSaved && o.asSaved(JSON.stringify(read()) === saved); o.whisper && o.whisper('failed'); o.toast && o.toast((err && err.message) || 'That didn’t save. Try again in a moment.', true); }
     };
     card.addEventListener('change', save);
     show();

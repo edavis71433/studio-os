@@ -86,7 +86,7 @@ const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pen
  *  the photo editor's record of an edited copy (files.html saveEdited). */
 const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
 const PAGE_META_BYTES = 8_000;
-SERVER_META_KEYS.add('copy_of').add('words_were');   // builder item 776: whose words a copied photo has
+SERVER_META_KEYS.add('copy_of').add('words_were').add('copy_from');   // builder item 776: whose words a copied photo has; 1231: the photo a site copy took it from
 SERVER_META_KEYS.add('original_owners').add('may_go_to').add('made_from');   // sales items 518 and 529, builder item 1229: what it was made from, whose that was, and who it may go to (lib/file_owners.ts)
 /** A copy's notes with that written in, from its own notes and what the file it is made of kept (`was`). */
 async function withOriginalOwners(siteId: string, meta: Record<string, unknown>, was: unknown = meta.original_owners): Promise<Record<string, unknown>> {

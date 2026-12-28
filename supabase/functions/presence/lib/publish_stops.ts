@@ -5,6 +5,7 @@
 // page ran the template's checks only, so they said "ready" and then Publish listed things to fix.
 // Each of the three now adds the stops here. Changes the validation it is given, and returns it.
 import { copiedBlockerFor } from './copied_record.ts';
+import { postLinksLost } from './copied_words.ts';
 import { pageLockBlockers, lockIdsIn } from './page_access.ts';
 import { pageLocksFound } from '../routes/page_locks.ts';
 import { siteVocab } from './industry_vocab.ts';
@@ -14,9 +15,11 @@ type Validation = { ok: boolean; blockers: unknown[]; warnings?: unknown[]; loos
 
 export async function addPublishStops<V extends Validation>(siteId: string, content: unknown, mediaManifest: unknown[], v: V, hosts: string[] = [], templateSlug?: string | null): Promise<V> {
   // item 145: nothing copied from another site goes live untouched unless the studio kept it
-  const copied = await copiedBlockerFor(siteId, content as never, mediaManifest as never);
+  const copied = await copiedBlockerFor(siteId, content as never, mediaManifest as never, hosts);
   if (copied.stop) { v.blockers.push(copied.stop); v.ok = false; }
   if (copied.setup) v.loose = true;
+  // builder item 1235: a button to a post that didn't come along, or was taken down, is said; it stops nothing
+  v.warnings?.push(...postLinksLost(content));
   // item 196: a password page with no password on this site would be left off without a word
   const found = await pageLocksFound(siteId, lockIdsIn(content as never));
   if (found) for (const b of pageLockBlockers(content as never, found)) { v.blockers.push(b); v.ok = false; }

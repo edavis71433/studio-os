@@ -97,6 +97,10 @@ const content = (over = {}) => ({ identity: { business_name: 'Cafe' }, locations
   for (const r of ['/settings', '/identity', '/location', '/offerings', '/offerings/1', '/faqs/1', '/testimonials/1', '/posts/1', '/pages/duplicate']) ok(`line: ${r} is checked against the version, so it waits its turn`, line.test(r));
   for (const r of ['/media/1', '/media/upload-url', '/redirects', '/redirects/1', '/dev/customization', '/dev/brand-kit', '/dev/brand-kit/apply', '/site/template', '/reviews/1/approve', '/publishes/checkpoints/1/restore', '/pages/deleted/1/restore', '/restore-to-draft', '/writer/drafts/1/accept']) ok(`line: ${r} moves the version, so it waits its turn`, line.test(r));
   for (const r of ['/publish', '/writer/generate', '/editor/improve', '/concierge/ask', '/reviews/request', '/publishes/checkpoints', '/writer/drafts/1/discard', '/settings-other']) ok(`line: ${r} stays out of it`, !line.test(r));
+  // Builder item 1171: a save that got no answer counts as this tab's own only while nothing unchecked went out from here. What the page calls checked, the server must check: stale_tab_625_test.mjs sends each of them from behind
+  const checked = new Function('return ' + html.match(/const CHECKED_WRITE = (\/.+\/);/)[1])();
+  for (const r of ['/settings', '/identity', '/location', '/offerings', '/offerings/1', '/faqs/1', '/testimonials/1', '/posts/1', '/faqs/1/restore', '/posts/1/restore']) ok(`checked: ${r}`, checked.test(r) && line.test(r));
+  for (const r of ['/media/1', '/redirects', '/offerings/1/booking', '/pages/deleted/1/restore', '/publishes/checkpoints/1/restore', '/posts/1/publish', '/comments', '/site/publish-lock', '/publish', '/dev/customization', '/pages/duplicate']) ok(`not counted as checked: ${r}`, !checked.test(r));
   ok('wiring: the editor seeds + refreshes its held hash from /changes', /S\.draftHash = c\.data\.draft_hash|c\.data && c\.data\.draft_hash/.test(html));
 
   const lock = read('supabase/functions/presence/lib/optimistic_lock.ts');

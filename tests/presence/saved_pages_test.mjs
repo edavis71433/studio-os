@@ -41,7 +41,7 @@ const SERVICES = [
   { type: 'linked', ref: LIB },
   { type: 'form', id: 'book', title: 'Ask us', confirmation_text: 'In a hurry? Ring (555) 201-0142.', fields: [{ key: 'name', label: 'Name', type: 'text' }] },
 ];
-let T, storage, writes, missing, down;   // down: a table that can't be read just now
+let T, storage, writes, missing, down, answer = null;   // down: a table that can't be read just now; answer(table, method, body): how a write is answered instead, `landed` or not
 function reset() {
   missing = false; down = ''; storage = []; writes = [];
   T = {
@@ -102,11 +102,14 @@ globalThis.fetch = async (url, init = {}) => {
   if (missing && table === 'presence_saved_pages') return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);
   if (method === 'HEAD') { const n = rowsFor(table, u.searchParams).length; return new Response(null, { status: 200, headers: { 'content-range': `0-${n}/${n}` } }); }
   if (method === 'GET' && table === down) return reply({ message: 'busy' }, 503);
+  const odd = method !== 'GET' && answer ? answer(table, method, init.body ? JSON.parse(init.body) : null) : null;
+  const oddly = () => { if (odd.gone) throw new TypeError('connection closed before the answer'); return reply({ message: 'no' }, odd.status); };
+  if (odd && !odd.landed) return oddly();
   if (method === 'GET') return reply(rowsFor(table, u.searchParams));
   const body = init.body ? JSON.parse(init.body) : null;
   writes.push({ table, method, body, query: u.search });
   const hit = (T[table] || []).filter((r) => [...u.searchParams.entries()].every(([k, v]) => CTRL.includes(k) || match(r, k, v)));
-  if (method === 'PATCH') { hit.forEach((r) => Object.assign(r, body)); return reply(hit.map((r) => ({ ...r }))); }
+  if (method === 'PATCH') { hit.forEach((r) => Object.assign(r, body)); return odd ? oddly() : reply(hit.map((r) => ({ ...r }))); }
   if (method === 'DELETE') { T[table] = (T[table] || []).filter((r) => !hit.includes(r)); return reply(hit); }
   if (method === 'POST') {
     const list = Array.isArray(body) ? body : [body];
@@ -119,7 +122,7 @@ globalThis.fetch = async (url, init = {}) => {
       const row = { id: newId(), created_at: '2026-11-12T10:00:00Z', ...b };
       (T[table] = T[table] || []).push(row); out.push({ ...row });
     }
-    return reply(out, 201);
+    return odd ? oddly() : reply(out, 201);
   }
   return reply([]);
 };
@@ -336,6 +339,90 @@ const settingsOf = (id) => T.presence_settings.find((s) => s.site_id === id);
   ok('saving when the business’s name can’t be read: nothing is saved, and it says so', r.status === 502 && r.body.message === 'We couldn’t read that page just now. Nothing was saved.' && !T.presence_saved_pages.some((x) => x.name === 'Nameless'), JSON.stringify(r));
   r = await land(BISTRO, { saved_id: kept, title: 'Services' });
   ok('adding when this business’s name can’t be read: nothing lands with the old name in it', r.status === 502 && settingsOf(BISTRO).pages.length === 1 && T.presence_media.every((m) => m.site_id !== BISTRO), JSON.stringify(r.body).slice(0, 200));
+}
+
+// ═══ builder item 1239: a save that landed though its answer was an error keeps its photos ═══
+// Both ways an error was taken as "nothing was kept": the photos copied for the page were taken out again, and the
+// page that had saved after all showed none of them.
+{
+  const PAGES = 'presence_saved_pages', SETTINGS = 'presence_settings';
+  const gone = () => storage.filter((x) => x.method === 'DELETE').length;
+  const save = async (how, unread) => {
+    reset(); let asked = 0;
+    answer = (t, m) => { if (t !== PAGES || m !== 'POST') return null; if (unread) down = PAGES; asked++; return how; };
+    const r = await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'Our page', purpose: 'sell' });
+    answer = null; down = '';
+    const row = T[PAGES].find((x) => x.name === 'Our page');
+    return { status: r.status, told: (T.ops_errors || []).map((e) => e.detail), error: r.body.error || null, message: r.body.message || '', kept: !!row, id: r.body.data?.id ?? null, row, copied: storage.filter((x) => x.method === 'POST').length, gone: gone(), asked };
+  };
+  for (const [what, how] of [['a server error', { status: 500, landed: true }], ['no answer at all', { gone: true, landed: true }]]) {
+    const x = await save(how);
+    ok(`a page saved to the studio though the answer was ${what}: it is saved, and its photos stay`, x.status === 201 && x.kept && x.id === x.row.id && x.copied === 2 && x.gone === 0 && !x.told.length, JSON.stringify({ ...x, row: undefined }));
+  }
+  let x = await save({ status: 400 });
+  ok('one that was refused: nothing is kept, its photos neither', x.status === 502 && x.error === 'write_failed' && x.message === 'That didn’t save. Nothing was kept.' && !x.kept && x.gone > 0, JSON.stringify({ ...x, row: undefined }));
+  const UNSURE = 'We can’t tell whether that saved. Reload this page, then look under Add a page before you save it again.';
+  for (const [what, how, unread] of [['with no answer, and not there yet', { gone: true }, false], ['and we can’t look', { status: 500, landed: true }, true]]) {
+    x = await save(how, unread);
+    ok(`one that can't be told, ${what}: said so, the photos stay, and Health says where they are`, x.status === 502 && x.error === 'cannot_tell' && x.message === UNSURE && x.gone === 0 && x.told.length === 1 && x.told[0].includes(`Of 2 files in templates/${AG}/`), JSON.stringify({ ...x, row: undefined }));
+  }
+
+  // adding one to a site: the same, and never the page twice
+  const add = async (how, { times = 1, unread = false, stamped = true } = {}) => {
+    reset();
+    await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'Our page', purpose: 'sell' });
+    if (stamped) settingsOf(BISTRO).updated_at = '2026-12-01T00:00:00+00:00';
+    let n = 0;
+    answer = (t, m, body) => { if (t !== SETTINGS || !body?.pages || n >= times) return null; n++; if (unread) down = SETTINGS; return how; };
+    const r = await land(BISTRO, { saved_id: T[PAGES].find((p) => p.name === 'Our page').id, title: 'What we do', slug: 'what-we-do' });
+    answer = null; down = '';
+    const photos = T.presence_media.filter((m) => m.site_id === BISTRO), pages = settingsOf(BISTRO).pages.slice(1);
+    const used = new Set(JSON.stringify(pages).match(/[0-9a-f]{8}-9999-4999-8999-[0-9a-f]{12}/g) || []);
+    return { status: r.status, error: r.body.error || null, message: r.body.message || '', slug: r.body.data?.slug ?? null, pages: pages.map((p) => p.slug), whole: photos.length === 2 && photos.every((m) => !m.deleted_at && used.has(m.id)), out: photos.filter((m) => m.deleted_at).length, library: T.presence_content_library.filter((l) => l.site_id === BISTRO).length, recorded: r.body.data?.recorded, writes: n };
+  };
+  for (const stamped of [true, false]) for (const [what, how] of [['a server error', { status: 500, landed: true }], ['no answer at all', { gone: true, landed: true }]]) {
+    const a = await add(how, { stamped });
+    ok(`a page added to a site though the answer was ${what}: it is there once, with its photos${stamped ? '' : ' (settings without a stamp)'}`, a.status === 201 && a.slug === 'what-we-do' && JSON.stringify(a.pages) === '["what-we-do"]' && a.whole && a.library === 1 && a.recorded === true, JSON.stringify(a));
+  }
+  let a = await add({ gone: true });
+  ok('one whose first try never arrived is added by the next', a.status === 201 && JSON.stringify(a.pages) === '["what-we-do"]' && a.whole, JSON.stringify(a));
+  a = await add({ status: 400 });
+  ok('one that was refused: nothing is added, and its copies go', a.status === 502 && a.error === 'write_failed' && a.message === 'That didn’t save. Nothing was added.' && !a.pages.length && a.out === 2 && a.library === 0, JSON.stringify(a));
+  for (const [what, how, opts] of [['no answer three times over', { gone: true }, { times: 9 }], ['an error, and then no look at the site', { status: 500, landed: true }, { unread: true }]]) {
+    a = await add(how, opts);
+    ok(`one that can't be told, ${what}: said so, and its copies stay`, a.status === 502 && a.error === 'cannot_tell' && a.message === 'We can’t tell whether that page was added. Reload the editor and look at your pages before you add it again.' && a.out === 0 && a.library === 1, JSON.stringify(a));
+  }
+}
+
+// ═══ builder item 1231: a page's list comes before the page ═══
+// It came after, so a page whose adding was cut off in between, or whose list didn't save, was on the site with
+// nothing on the publish list: not its sections, not the first business's phone number in it.
+{
+  const NAME = RESERVED_NAMES.copiedFrom, REC = 'presence_sales_templates';
+  const record = () => normalizeCopied(JSON.parse(T[REC].find((x) => x.site_id === BISTRO && x.name === NAME)?.body || 'null'));
+  const add = async (how, was) => {
+    reset();
+    await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'Our page', purpose: 'sell' });
+    if (was) T[REC].push({ id: newId(), site_id: BISTRO, name: NAME, kind: 'reserved', body: JSON.stringify(was), updated_at: '2026-12-01T00:00:00+00:00' });
+    let onList = null;
+    answer = (t, m, body) => { if (t === SETTINGS_T && body?.pages) onList = record(); return how(t, m, body); };
+    const r = await land(BISTRO, { saved_id: T.presence_saved_pages.find((p) => p.name === 'Our page').id, title: 'What we do', slug: 'what-we-do' });
+    answer = null;
+    return { status: r.status, error: r.body.error || null, message: r.body.message || '', onList, rec: record(), pages: settingsOf(BISTRO).pages.length - 1, kept: T.presence_media.filter((m) => m.site_id === BISTRO && !m.deleted_at).length };
+  };
+  const SETTINGS_T = 'presence_settings';
+  let a = await add(() => null);
+  ok('when the page is written, its sections, photos and phone number are on the list already', a.status === 201 && a.onList?.sections.length >= 1 && a.onList.media.length === 2 && a.onList.ways?.length === 1 && JSON.stringify(a.onList) === JSON.stringify(a.rec), JSON.stringify(a));
+  a = await add((t, m, body) => (t === REC && m !== 'GET' ? { status: 500 } : null));
+  ok('a page whose list can’t be kept isn’t added, and it says so', a.status === 502 && a.error === 'write_failed' && a.message === 'We couldn’t save just now, so the page wasn’t added. Try again in a moment.' && a.pages === 0 && a.kept === 0, JSON.stringify(a));
+  const REFUSED = (t, m, body) => (t === SETTINGS_T && body?.pages ? { status: 400 } : null);
+  a = await add(REFUSED);
+  ok('a page that was refused leaves nothing on the list', a.status === 502 && a.onList?.sections.length >= 1 && a.rec !== null && !a.rec.sections.length && !a.rec.media.length && !a.rec.ways?.length, JSON.stringify(a));
+  const HAD = { from: 'Lantern Garage', at: '2026-12-01T00:00:00.000Z', sections: ['1a2b3c4d5e6f7a'], media: [PH1], ways: ['2b3c4d5e6f7a8b'], kept: false };
+  for (const kept of [false, true]) {
+    a = await add(REFUSED, { ...HAD, kept });
+    ok(`…and an earlier copy's list ${kept ? 'that was looked through ' : ''}is as it was`, a.status === 502 && a.rec?.kept === kept && ['from', 'sections', 'media', 'ways'].every((k) => JSON.stringify(a.rec[k]) === JSON.stringify(HAD[k])), JSON.stringify(a.rec));
+  }
 }
 
 const failed = results.filter((r) => !r).length;

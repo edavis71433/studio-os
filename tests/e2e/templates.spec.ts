@@ -210,6 +210,30 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     await expect(page.locator('.dds-toast')).toContainText(`Updated “Realty — three pages” from Maple & Main Realty. A template keeps the first ${MAX_LAYOUT_MEDIA} photos and files, so 2 stayed behind. Not kept: a line of the voice (it has a phone number, an email or an address in it).`);
   });
 
+  // builder item 1238: one saved before whole copies holds part of the look, until it is made again once
+  test('a template saved before templates kept the whole look says so, until Update', async ({ page }) => {
+    const old = [{ ...KITS[0], older: true }, { ...KITS[1], older: true }, { ...KITS[0], id: 'k4', name: 'Gone site', from_name: '', older: true }, { ...KITS[0], id: 'k5', name: 'New one' }];
+    await openTemplates(page, old);
+    await page.route(/\/functions\/v1\/presence\/agency\/kits\/k1\/refresh$/, (route: Route) => route.fulfill(json({ data: { id: 'k1', name: KITS[0].name, summary: KITS[0].summary, sites: 0 } })));
+    const rows = page.locator('.krow'), said = (i: number) => rows.nth(i).locator('.kold');
+    await expect(said(0)).toHaveText('Saved before templates kept a site’s whole look and voice. Press Update from Maple & Main Realty once, and it holds all of them.');
+    const rest = ' kept a site’s whole look and voice, so a new site gets only part of them.';
+    await expect(said(1)).toHaveText('Saved before starter kits' + rest);
+    await expect(said(2)).toHaveText('Saved before templates' + rest);
+    await expect(said(3)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Update from Maple & Main Realty' }).first().click();
+    await page.locator('[data-refresh="k1"]').click();
+    await expect(page.locator('.dds-toast')).toContainText('Updated “Realty — three pages” from Maple & Main Realty.');
+    await expect(said(0)).toHaveCount(0);
+    await expect(said(1)).toHaveCount(1);
+    // somebody who can only look has no Update to press
+    await openTemplates(page, old, { can_manage: false });
+    await expect(said(0)).toHaveText('Saved before templates' + rest);
+    // on a phone it stays inside its row
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   // builder item 634, seen live on Dec 6: for the 4 seconds Update asks again, the template's name
   // squeezed to one letter a line. The row keeps its layout now: the buttons wrap in their own room.
   test('while Update asks again, the row keeps its layout: the name keeps its width and its one line', async ({ page }) => {
@@ -295,6 +319,10 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     await go.click();
     await seen(said, 'Not one of your templates.');
     await expect(go).toHaveText('Send 1 change');
+    // builder item 1237: a server that knows that nothing went says so, and is believed
+    answer = (r) => r.fulfill(json({ error: 'read_failed', nothing: true, message: 'We couldn’t read that template just now, so nothing was sent. Try again in a moment.' }, 502));
+    await go.click();
+    await seen(said, 'We couldn’t read that template just now, so nothing was sent. Try again in a moment.');
     answer = (r) => r.abort();
     await go.click();
     await seen(said, 'We lost the connection, so we can’t tell what was sent. Press Look again before sending again.');
@@ -372,6 +400,15 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     go[1]();
     await expect(page.locator('#sendSaid')).toHaveText('Nothing was sent: each says why.');
     await expect(page.locator('#sendGo')).toHaveText('Send');
+  });
+
+  // builder item 1237: a list that couldn't look up the sites made from a template still leads to them
+  test('the sites made from it couldn’t be read: Send changes is there, and looks again', async ({ page }) => {
+    await openTemplates(page, [{ ...T, sites: null }, { ...T, id: 'k9', name: 'None yet', sites: 0 }]);
+    await page.route(/\/agency\/kits\/k1\/changes$/, (r) => r.fulfill(json(CHANGES)));
+    await expect(page.locator('[data-send]')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Send changes to its sites' }).click();
+    await expect(page.locator('#sendBody h4')).toHaveText(['Ridge Plumbing Co', 'Hill Drains', 'Oak Pipes']);
   });
 
   test('no site made from it: no Send button; a starter kit has neither', async ({ page }) => {

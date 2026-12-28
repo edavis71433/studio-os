@@ -31,7 +31,7 @@
  "g13-editor-overlapping.spec.ts": 9,
  "g13-editor-page-switch.spec.ts": 1,
  "g13-editor-slow-network.spec.ts": 8,
- "g13-editor-undo.spec.ts": 4,
+ "g13-editor-undo.spec.ts": 3,
  "home-redesign.spec.ts": 1,
  "home-words.spec.ts": 1,
  "image-editor.spec.ts": 1,

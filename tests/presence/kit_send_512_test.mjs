@@ -85,6 +85,7 @@ formOn(NEW).notify = ['owner@ridge.example'];
   const r = await call(MEMBER, 'POST', `/agency/kits/${KIT}/refresh`);
   const kit = db.tables.presence_starter_kits.find((k) => k.id === KIT);
   ok('update: the template is made again from its site, same name and id', r.status === 200 && r.body.data.sites === 2 && kit.name === 'Plumbers' && kit.payload.layout.settings.blocks[1].fields.length === 3 && kit.payload.setup.booking.types[0].duration_min === 45);
+  ok('update: and is whole from then on (builder item 1238)', kit.payload.whole === true);
   ok('update: still no alert address of the old business in it', !JSON.stringify(kit.payload).includes('copperline.example'));
 }
 

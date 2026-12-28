@@ -265,16 +265,16 @@ let kit;
   const card = (await call('GET', '/agency/sites')).find((x) => x.site_id === BUSY);
   eq('…and its card on Sites names the kit', card?.copied, { from: 'your “Just the services” starter kit', kept: false });
 }
-// the record couldn't be made: nothing would be on the list, so the answer says it instead of "all came along"
+// the record couldn't be made: nothing would be on the list, so nothing is copied, and the answer says so (builder item 1231;
+// before that all of it was copied, and the answer said that the list was missing)
 {
-  const LOST = 'the list of what was copied (it didn’t save, so read the whole site before you publish)';
   for (const [what, id] of [['a copied site', ''], ['a starter kit', 'Just the services']]) {
     seed();
     const kit = id && (await call('POST', '/agency/kits', { site_id: SRC, name: id })).id;
     unlisted = true;
-    const got = kit ? await call('POST', `/agency/kits/${kit}/apply`, { site_id: NEW }) : await call('POST', `/agency/sites/${SRC}/duplicate`, { site_id: NEW });
+    const said = await (kit ? call('POST', `/agency/kits/${kit}/apply`, { site_id: NEW }) : call('POST', `/agency/sites/${SRC}/duplicate`, { site_id: NEW })).then(() => 'copied', (e) => String(e.message));
     unlisted = false;
-    ok(`${what} whose list couldn’t be kept says so, once`, got.skipped.filter((x) => x === LOST).length === 1 && got.applied.offerings === 2, JSON.stringify(got.skipped));
+    ok(`${what} whose list couldn’t be kept isn’t copied, and says so`, / 502 /.test(said) && /"error":"copy_not_started"/.test(said) && /"nothing":true/.test(said) && !own('presence_offerings').length && !own('presence_faqs').length, said);
   }
 }
 // a site with services of its own keeps them, and they aren't on the list

@@ -10,6 +10,9 @@
 //   • presence-edit.js marks itself in only with its last statement, after all of it has run;
 //   • presence-pages.js (builder item 979: what the Pages card's lower rows open) puts one name in that scope,
 //     window.ddsPageBoxes, which presence-edit.js reaches it through, and every name it takes from the other two is there;
+//   • presence-search-setup.js (builder item 1171: the search setup sheet) the same, window.ddsSearchSetup, for the core;
+//   • presence-coming-soon.js (builder item 1171: the sheet of a Coming soon page) the same, window.ddsComingSoon, for the core;
+//   • presence-old-addresses.js (builder item 1171: the sheet of an old website's addresses) the same, window.ddsOldAddresses, for the core;
 //   • presence-tools.js (builder items 554 and 290: an Outside tool section's options) the same, window.ddsToolOptions.
 // Then it runs the core's own loader and stand-ins against a pretend page: before the part is in,
 // a door loads it and then answers with the part's own function, any other stand-in does nothing;
@@ -161,7 +164,7 @@ const iGiven = [], iTaken = [];   // what it hands out (window.ddsSiteImport = {
 walk.simple(I, { AssignmentExpression(x) { if (x.left.type === 'MemberExpression' && x.left.object.name === 'window' && x.left.property.name === 'ddsSiteImport') iGiven.push(...x.right.properties.map((p) => p.key.name)); } });
 for (const ast of [C, E]) walk.simple(ast, { MemberExpression(n) { if (n.object.type === 'Identifier' && n.object.name === 'ddsSiteImport') iTaken.push(n.property.name); } });
 ok('…the editor uses only what it hands out, and all of it', iGiven.length > 0 && iTaken.length > 0 && iTaken.every((n) => iGiven.includes(n)) && iGiven.every((n) => iTaken.includes(n)), JSON.stringify({ iGiven, iTaken }));
-const iBrowser = new Set(['window', 'document', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'Promise', 'Map', 'Set', 'Array', 'Object', 'JSON', 'Date', 'Math', 'String', 'Number', 'Error', 'RegExp', 'Boolean', 'URL', 'undefined']);
+const iBrowser = new Set(['window', 'document', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'Promise', 'Map', 'Set', 'Array', 'Object', 'JSON', 'Date', 'Math', 'String', 'Number', 'Error', 'RegExp', 'Boolean', 'URL', 'isFinite', 'undefined']);
 const iStrangers = new Set();
 walk.ancestor(I, { Identifier(n, _s, anc) {
   if (!iBrowser.has(n.name) && !dc.all.has(n.name) && !shadowed(anc, n.name)) iStrangers.add(`${n.name}:${n.loc.start.line}`);
@@ -170,7 +173,7 @@ ok('…and every name it takes is the core’s, never Edit mode’s, which may n
 
 // ═══ the core's loader and stand-ins, run against a pretend page ═══
 const nodeText = (n) => core.slice(n.start, n.end);
-const pieces = ['ddsPartIn', 'ddsPart', 'ddsWith', 'ddsStub', ...STANDINS].map((n) => nodeText(topFn(C, n)));
+const pieces = ['ddsPartIn', 'ddsPart', 'ddsNoPart', 'ddsWith', 'ddsStub', ...STANDINS].map((n) => nodeText(topFn(C, n)));
 const srcDecl = nodeText(topConst(C, 'DDS_PART_SRC'));
 const names = [...STANDINS];
 const make = new Function('window', 'document', 'toast', 'debounceFlush', [
@@ -195,7 +198,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const door = doors[0], skip = skips[0];
   ok(`before the part is in, a do-nothing (${skip}) does nothing and loads nothing`, pg.window[skip]('x') === undefined && pg.added.length === 0);
   const answer = pg.window[door]('a', 2);
-  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=20' && answer instanceof Promise);
+  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=21' && answer instanceof Promise);
   const again = pg.window[doors[1]]();
   ok('a second door while it loads asks for it once', pg.added.length === 1);
   pg.arrive({});
@@ -330,6 +333,122 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const never = { in: false, load: () => Promise.reject(new Error('no answer')) }, b = door(never);
   b.run('f', b.press); await tick(); b.run('f', b.press); await tick();
   ok('…and one that can’t come leaves the press to the core, and is asked for again at the next', JSON.stringify(b.seen) === '["click",false,"click",false]', JSON.stringify(b.seen));
+}
+
+// ═══ presence-search-setup.js, the search setup sheet, which presence-core.js loads when it's opened (item 1171) ═══
+{
+  const Q = parse(Deno.readTextFileSync(new URL('presence-search-setup.js', ROOT))), said = [], given = [], loose = new Set(), inside = new Set();
+  walk.simple(Q, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'setup' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && x.left.property.name === 'ddsSearchSetup') given.push(...x.right.properties.map((p) => p.key.name));
+  } });
+  const end = Q.body[Q.body.length - 1];
+  ok('the search setup’s part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…and declares nothing in the scope the parts share', declared(Q).all.size === 0 && Q.body.length === 2, [...declared(Q).all].join(', '));
+  const see = (n, _s, anc) => { if (!iBrowser.has(n.name) && !dc.all.has(n.name) && !shadowed(anc, n.name)) loose.add(n.name); };
+  walk.ancestor(Q, { Identifier: see, VariablePattern: see });
+  ok('…every name it takes is the core’s, never Edit mode’s, which may not be in yet', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  for (const st of Q.body[0].expression.callee.body.body) if (st.type === 'FunctionDeclaration') inside.add(st.id.name);
+  ok('…the core holds none of its lines still', inside.has('seoSuggest') && !dc.all.has('seoSuggest') && ![...dc.all].some((n) => /SeoSetup/.test(n)), [...inside].join(', '));
+  // The way there, run: the core's own loader, its door and the button's own line, and this file as it comes, on a made-up page
+  const { doc, El, parse: made } = await import('./mini_dom.mjs');
+  Object.defineProperty(El.prototype, 'offsetParent', { get() { return this.away ? null : doc.body; } });
+  const wire = nodeText(C.body.find((n) => n.type === 'ExpressionStatement' && n.expression.callee?.id?.name === 'wireSeoPreview')), door = [topConst(C, 'DDS_BOX_FOR'), ...['ddsPartIn', 'ddsPart', 'ddsNoPart', 'ddsBox', 'renderSearchPreview'].map((n) => topFn(C, n))].map(nodeText).join('\n');
+  const way = () => {
+    doc.body = new El('body'); doc.activeElement = doc.body; made('<button id="btnSeoSetup"></button><div id="srp"></div><div id="seoSetup" hidden><input id="sw-name"><input id="sw-places"><input id="sw-words"><div id="swReplaceWrap"><input type="checkbox" id="swReplace"></div><div id="swOut"></div><p id="swArea"></p><button id="swSave"></button><button id="swCancel"></button></div><input id="f-business_name" value="Bright Pipes"><input id="f-seo_title"><input id="f-seo_description"><input id="f-service_area"><input id="f-description"><input id="f-tagline">').forEach((n) => doc.body.append(n));
+    const added = [], said = [], $ = (id) => doc.body.querySelector('#' + id), w = { drawn: 0 }, none = () => {}, window = {};
+    const draw = new Function('window', 'document', '$', 'toast', 'S', 'SV', 'srpFill', 'seoHomeWords', 'none', 'coming', `const DDS_PART_AT = {}; let SRP_HOME = {}; const saveLanded = none, srpHost = none, srpHostKnown = none, googleWaits = none, seoCounterInto = none, renderSeoTasks = none, seoSplit = (t) => [t], seoList = (l) => l.join(), seoCut = (t) => t, SEO_TITLE_MAX = 60, SEO_DESC_MAX = 160, SEO_DESC_MIN = 50;
+      ${srcDecl}\n${door}\n${wire}\ncoming((src) => eval(src)); return renderSearchPreview;`)(window, { createElement: () => ({ remove: none }), head: { appendChild: (s) => added.push(s) }, querySelector: () => null }, $, (m, bad) => said.push([m, bad]), {}, null, (n) => { if (n && n.title === $('swTitle')) w.drawn++; }, () => ({}), none, (f) => { w.run = f; });
+    return Object.assign(w, { $, added, said, draw, press: () => { $('btnSeoSetup').focus(); $('btnSeoSetup').fire('click'); }, comes: async () => { w.run(Deno.readTextFileSync(new URL('presence-search-setup.js', ROOT))); added.at(-1).onload(); await tick(); }, fails: async () => { added.at(-1).onerror(); await tick(); }, open: () => !$('seoSetup').hidden });
+  };
+  { const w = way(); w.draw(); ok('…the page draws its own search preview without asking for it', w.added.length === 0);
+    w.press(); w.press(); const busy = w.$('btnSeoSetup').attrs['aria-busy'] === 'true' && !w.open(); await w.comes();
+    ok('the button pressed twice on a slow line: the file is asked for once, at an address with a number, and the sheet opens with the keyboard in it', busy && w.added.length === 1 && /^\/presence-search-setup\.js\?v=\d+$/.test(w.added[0].src) && w.open() && doc.activeElement === w.$('sw-name') && w.$('sw-name').value === 'Bright Pipes' && !w.said.length, JSON.stringify([busy, w.added.map((s) => s.src), w.open(), w.said]));
+    const n = w.drawn; w.draw(); const again = w.drawn > n; w.$('swCancel').fire('click'); w.draw(); w.press(); ok('…drawn again with the page while it is open, and opened again at once', again && w.open() && w.added.length === 1 && JSON.stringify(given.sort()) === '["open","paint"]', JSON.stringify([again, given])); }
+  { const w = way(); w.press(); w.press(); await w.fails(); const told = w.said.length === 1 && w.said[0][1] === true && w.said[0][0] === 'Part of the editor didn’t load. Check your connection and try again, or refresh the page.' && !w.open() && doc.activeElement === w.$('btnSeoSetup');
+    w.press(); await w.comes(); ok('no connection, or a tab from before a release: said once, in a sentence, and the next press opens it', told && w.added.length === 2 && w.open() && w.said.length === 1, JSON.stringify(w.said)); }
+  { const w = way(); w.press(); w.$('btnSeoSetup').away = true; await w.comes(); ok('the tab left before the file comes: the sheet doesn’t open by itself', !w.open() && !w.said.length); }
+}
+
+// ═══ presence-coming-soon.js, the sheet of a Coming soon page, which presence-core.js loads when it's opened (item 1171) ═══
+{
+  const file = Deno.readTextFileSync(new URL('presence-coming-soon.js', ROOT)), L = parse(file), said = [], given = [], loose = new Set();
+  walk.simple(L, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'soon' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && x.left.property.name === 'ddsComingSoon') given.push(...x.right.properties.map((p) => p.key.name));
+  } });
+  const end = L.body[L.body.length - 1];
+  ok('the Coming soon sheet’s part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…declares nothing in the scope the parts share, and hands out its opening alone', declared(L).all.size === 0 && L.body.length === 2 && JSON.stringify(given) === '["open"]', [...declared(L).all, ...given].join(', '));
+  const see = (n, _s, anc) => { if (!iBrowser.has(n.name) && !dc.all.has(n.name) && !shadowed(anc, n.name)) loose.add(n.name); };
+  walk.ancestor(L, { Identifier: see, VariablePattern: see });
+  ok('…every name it takes is the core’s, never Edit mode’s, which may not be in yet', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  // Run: the card with the site's status, its button, the core's own loader, and this file as it comes
+  const { doc, El } = await import('./mini_dom.mjs');
+  Object.defineProperty(El.prototype, 'offsetParent', { configurable: true, get() { return this.away ? null : doc.body; } });
+  El.prototype.showModal ??= function () { this.open = true; }; El.prototype.close ??= function () { this.open = false; };
+  const pieces = [topConst(C, 'DDS_BOX_FOR'), topConst(C, 'el'), ...['ddsPartIn', 'ddsPart', 'ddsNoPart', 'ddsBox', 'renderSiteStatus'].map((n) => topFn(C, n))].map(nodeText).join('\n');
+  const way = () => {
+    doc.body = new El('body'); doc.activeElement = doc.body; const card = new El('div'); card.id = 'siteStatusCard'; doc.body.append(card);
+    const added = [], toasts = [], sent = [], window = {}, w = {}, none = () => {}, box = () => doc.body.querySelector('dialog'), $ = (id) => doc.body.querySelector('#' + id);
+    const page = { body: doc.body, get activeElement() { return doc.activeElement; }, createElement: (t) => (t === 'script' ? { remove: none } : new El(t)), createTextNode: (t) => t, head: { appendChild: (x) => added.push(x) }, querySelector: (q) => (q === 'dialog[open]' ? (box() && box().open ? box() : null) : doc.body.querySelector(q.replace('dialog.cs-sheet', '.cs-sheet'))) };
+    const draw = new Function('window', 'document', '$', 'toast', 'api', 'coming', 'none', `const DDS_PART_AT = {}, S = { site: { netlify_site_id: 'n1' } }; let UNDO_PREV = null, UNDO_ASKING = false; const nice = (e) => e.message, closeTodoPanel = none, openRitual = none, siteBringOnline = none, siteTakeOffline = none, siteSetPassword = none, undoThisPublish = none, undoPrevious = none, refreshSiteStatus = none, siteLiveUrl = () => '';
+      ${srcDecl}\n${pieces}\ncoming((src) => eval(src)); return renderSiteStatus;`)(window, page, $, (m, bad) => toasts.push([m, !!bad]), async (m, r, b) => { sent.push([m, r, b]); return { data: m === 'GET' ? { coming_soon: null, contact: { phone: '555-0100' } } : { message: 'It is up.' } }; }, (f) => { w.run = f; }, none);
+    draw(); return Object.assign(w, { $, box, added, toasts, sent, draw, press: () => { $('siteSoonBtn').focus(); $('siteSoonBtn').fire('click'); }, comes: async () => { w.run(file); added.at(-1).onload(); for (let i = 0; i < 4; i++) await tick(); }, fails: async () => { added.at(-1).onerror(); await tick(); } });
+  };
+  { const w = way(); ok('the status card draws its Coming soon button without asking for the file', !!w.$('siteSoonBtn') && !w.added.length);
+    w.press(); w.press(); const busy = w.$('siteSoonBtn').attrs['aria-busy'] === 'true' && !w.box(); await w.comes();
+    ok('pressed twice on a slow line: the file is asked for once, at an address with a number, and one sheet opens with the keyboard in its line', busy && w.added.length === 1 && /^\/presence-coming-soon\.js\?v=\d+$/.test(w.added[0].src) && doc.body.querySelectorAll('.cs-sheet').length === 1 && doc.activeElement === w.$('csLine') && !w.toasts.length && w.sent.length === 1, JSON.stringify([busy, w.added.map((x) => x.src), doc.body.querySelectorAll('.cs-sheet').length, w.toasts, w.sent]));
+    w.$('csLine').value = 'Opening in March.'; w.box().querySelector('form').fire('submit'); for (let i = 0; i < 4; i++) await tick();
+    ok('…what is written there is sent, and the sheet closes', JSON.stringify(w.sent.at(-1)) === '["POST","/site/coming-soon",{"line":"Opening in March.","phone":true,"email":false,"list":false}]' && !w.box() && JSON.stringify(w.toasts) === '[["It is up.",false]]', JSON.stringify([w.sent.at(-1), w.toasts])); }
+  { const w = way(); w.press(); await w.fails(); const told = w.toasts.length === 1 && w.toasts[0][1] === true && /^Part of the editor didn’t load\./.test(w.toasts[0][0]) && !w.box();
+    w.press(); w.draw(); await w.comes(); ok('no connection: said once, in a sentence, and the next press opens it, though the card was drawn again meanwhile', told && w.added.length === 2 && !!w.box() && w.toasts.length === 1, JSON.stringify([told, w.toasts])); }
+}
+
+// ═══ presence-old-addresses.js, the sheet of an old website's addresses, which presence-core.js loads when it's opened (item 1171) ═══
+{
+  const file = Deno.readTextFileSync(new URL('presence-old-addresses.js', ROOT)), L = parse(file), said = [], given = [], loose = new Set();
+  walk.simple(L, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'old' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && x.left.property.name === 'ddsOldAddresses') given.push(...x.right.properties.map((p) => p.key.name));
+  } });
+  const end = L.body[L.body.length - 1];
+  ok('the old addresses’ part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…declares nothing in the scope the parts share, and hands out its opening alone', declared(L).all.size === 0 && L.body.length === 2 && JSON.stringify(given) === '["open"]', [...declared(L).all, ...given].join(', '));
+  const see = (n, _s, anc) => { if (!iBrowser.has(n.name) && !dc.all.has(n.name) && !shadowed(anc, n.name)) loose.add(n.name); };
+  walk.ancestor(L, { Identifier: see, VariablePattern: see });
+  ok('…every name it takes is the core’s, never Edit mode’s, which may not be in yet', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  // Run: the move's card and the tools row, their buttons, the core's own loader, and this file as it comes
+  const { doc, El } = await import('./mini_dom.mjs');
+  El.prototype.showModal ??= function () { this.open = true; }; El.prototype.close ??= function () { this.open = false; }; El.prototype.click ??= function () { this.fire('click'); };
+  const pieces = [...['DDS_BOX_FOR', 'el', 'icoBtn', 'SV_TOOLS', 'RDX_SEQ', 'openOldAddresses'].map((n) => topConst(C, n)), ...['ddsPartIn', 'ddsPart', 'ddsNoPart', 'ddsBox', 'renderMoveCard', 'moveStepAction', 'renderSvTools', 'svOpenTool', 'svDialog', 'redirectsManager', 'redirectsImport'].map((n) => topFn(C, n))].map(nodeText).join('\n');
+  const way = () => {
+    doc.body = new El('body'); doc.activeElement = doc.body; const view = new El('section'); view.id = 'view-search'; doc.body.append(view);
+    for (const [id, tag] of [['mvCard', 'section'], ['mvH', 'h3'], ['mvN', 'span'], ['mvBody', 'div'], ['svTools', 'div']]) { const n = new El(tag); n.id = id; (id === 'svTools' || id === 'mvCard' ? view : doc.body.querySelector('#mvCard')).append(n); }
+    const added = [], toasts = [], sent = [], window = {}, w = {}, none = () => {}, all = () => doc.body.querySelectorAll('dialog'), $ = (id) => doc.body.querySelector('#' + id);
+    const page = { body: doc.body, get activeElement() { return doc.activeElement; }, createElement: (t) => (t === 'script' ? { remove: none } : new El(t)), createTextNode: (t) => t, head: { appendChild: (x) => added.push(x) }, querySelector: (q) => (q === 'dialog[open]' ? all().find((d) => d.open) || null : doc.body.querySelector(q)) };
+    const read = { '/redirects/old': { ready: true, host: 'old.example', total: 2, live: true, counts: { page: 1, none: 1 }, checked: {}, pages: [{ path: '/about/', now: 'page' }, { path: '/menus/', now: 'none' }] }, '/redirects/missed': { rows: [{ path: '/gone', people: 2, tries: 3, suggest: '/about/' }] }, '/redirects': [] };
+    const draw = new Function('window', 'document', '$', 'toast', 'api', 'coming', 'none', `const DDS_PART_AT = {}, S = { site: {} }, uiIcon = () => '', loadSearch = none, loadMoveCard = none, scheduleChangesRefresh = none, googleWaits = none, nice = (e) => e.message, ddsOldAddresses = { open: (o) => window.ddsOldAddresses.open(o) };
+      let SV = { tools: { redirects: 0 } }, MOVE = { host: 'old.example', done: 0, total: 3, steps: [{ key: 'list', state: 'todo', title: 'Keep the list', words: '' }, { key: 'forwards', state: 'todo', title: 'Forward each', words: '' }, { key: 'check', state: 'todo', title: 'Check', words: '' }] };
+      ${srcDecl}\n${pieces}\ncoming((src) => eval(src)); return () => { renderMoveCard(); renderSvTools(); };`)(window, page, $, (m, bad) => toasts.push([m, !!bad]), async (m, r, b) => { sent.push([m, r, b]); return { data: r === '/redirects/old/check' ? { checked: b.paths.map((x) => ({ path: x, check: 'page' })) } : read[r] }; }, (f) => { w.run = f; }, none);
+    draw(); const buttons = () => doc.body.querySelectorAll('button'), named = (t) => buttons().find((b) => b.textContent.includes(t)), some = async () => { for (let i = 0; i < 8; i++) await tick(); };
+    return Object.assign(w, { view, all, named, added, toasts, sent, draw, press: (t) => { named(t).focus(); named(t).fire('click'); }, comes: async () => { w.run(file); added.at(-1).onload(); await some(); }, fails: async () => { added.at(-1).onerror(); await tick(); } });
+  };
+  const heads = (d) => d.querySelectorAll('h2').map((h) => h.textContent).join();
+  { const w = way(); ok('the move’s card and the tools row are drawn without asking for the file', !!w.named('Forward them') && !!w.named('Old addresses') && !w.added.length);
+    w.press('Forward them'); w.press('Forward them'); const busy = w.named('Forward them').attrs['aria-busy'] === 'true' && !w.all().length; await w.comes(); const d = w.all()[0];
+    ok('pressed twice on a slow line: the file is asked for once, at an address with a number, and one sheet opens', busy && w.added.length === 1 && /^\/presence-old-addresses\.js\?v=\d+$/.test(w.added[0].src) && w.all().length === 1 && d.open && heads(d) === 'Old page addresses' && !w.toasts.length && !w.named('Forward them').attrs['aria-busy'], JSON.stringify([busy, w.added.map((x) => x.src), w.all().length, w.toasts]));
+    ok('…with what the press asked for: the addresses with nowhere to go', d.querySelectorAll('.oa-path').map((x) => x.textContent).join() === '/menus/,/gone' && /2 page addresses of old\.example/.test(d.textContent), d.querySelectorAll('.oa-path').map((x) => x.textContent).join()); }
+  { const w = way(); w.press('Keep its page list'); await w.comes(); const d = w.all()[0];
+    ok('Keep its page list: the box for a whole list is open, with the keyboard on Read its pages', d.querySelector('.rdx-open').attrs['aria-expanded'] === 'true' && doc.activeElement.textContent === 'Read its pages', doc.activeElement.textContent); }
+  { const w = way(); w.press('Check every old address'); await w.comes(); ok('Check every old address: each one is checked at once', JSON.stringify(w.sent.find((x) => x[0] === 'POST')) === '["POST","/redirects/old/check",{"paths":["/about/","/menus/"]}]' && w.toasts.some(([m]) => /^Checked 2 old addresses/.test(m)), JSON.stringify([w.sent, w.toasts])); }
+  { const w = way(); w.press('Old addresses'); const busy = w.named('Old addresses').attrs['aria-busy']; await w.comes(); ok('the tools row’s Old addresses opens it too, with every address', busy === 'true' && w.all().length === 1 && w.all()[0].querySelectorAll('.oa-path').length === 3, JSON.stringify([busy, w.all().length])); }
+  { const w = way(); w.press('Forward them'); await w.fails(); const told = w.toasts.length === 1 && w.toasts[0][1] === true && /^Part of the editor didn’t load\./.test(w.toasts[0][0]) && !w.all().length;
+    w.press('Forward them'); w.draw(); await w.comes(); ok('no connection: said once, in a sentence, and the next press opens it, though the card was drawn again meanwhile', told && w.added.length === 2 && w.all().length === 1 && w.toasts.length === 1, JSON.stringify([told, w.toasts, w.all().length])); }
+  { const w = way(); w.press('Forward them'); w.view.away = true; await w.comes(); ok('the tab left before the file comes: the sheet doesn’t open by itself', !w.all().length && !w.toasts.length); }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

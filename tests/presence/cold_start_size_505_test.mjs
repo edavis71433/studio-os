@@ -132,7 +132,7 @@ const routeFiles = (files) => [...files.keys()].map(rel).filter((m) => /(?:^|\/)
 ok('no route file loads at the start: each is asked for with lazyRoutes', routeFiles(closure).length === 0, `loaded at every wake: ${routeFiles(closure).join(', ')}`);
 // builder item 852 (Dec 21): the store of a site's own fonts too; a site that has some needs it, or someone managing them
 LOADED_WHEN_NEEDED.push('lib/site_motion.ts', 'lib/site_ring.ts');   // builder items 940 and 981: read only for a site that has a motion, or colours of its own
-for (const m of [...LOADED_WHEN_NEEDED, 'lib/own_fonts_store.ts']) {
+for (const m of [...LOADED_WHEN_NEEDED, 'lib/own_fonts_store.ts', 'agency/kit_send.ts']) {
   const href = new URL(`presence/${m}`, FN).href;
   ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href) && !everyday.has(href));
 }

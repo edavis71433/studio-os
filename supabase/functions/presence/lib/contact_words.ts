@@ -5,13 +5,15 @@
 const digitsOf = (v: unknown) => String(v ?? '').replace(/\D/g, '');
 /** The first word of a street that says which it is: "olive" of "E. Olive Ave" and of "East Olive Avenue". */
 const streetWord = (v: string) => v.split(/[^\p{L}\p{N}]+/u).find((w) => w.length > 2 && !/^(?:north|south)?(?:east|west)?$/i.test(w));
+/** A web address as it stays the same however it is written. */
+export const sameWeb = (m: string): string => m.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[^\p{L}\p{N}]+$/u, '');
 // each kind, and what makes two of them the same one however they are written. Every run of characters has an end ({1,64}, not +):
 // one long line without a space would be read again from each of its characters
 const CONTACT: Array<[RegExp, (found: string) => string]> = [
   // an email
   [/[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}/, (m) => m.toLowerCase().replace(/^[^\p{L}\p{N}]+|[?].*$|[^\p{L}\p{N}]+$/gu, '')],
   // a web address
-  [/(?:https?:\/\/|\bwww\.)\S+|\b[\w-]{1,63}\.(?:com|net|org|co|biz|info|us|io|shop|store|site|online)\b/i, (m) => m.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[^\p{L}\p{N}]+$/u, '')],
+  [/(?:https?:\/\/|\bwww\.)\S+|\b[\w-]{1,63}\.(?:com|net|org|co|biz|info|us|io|shop|store|site|online)\b/i, sameWeb],
   // a phone number: its last seven digits, which people also write alone
   [/\+\d[\d\s().\u00b7\u2022-]{5,24}\d|(?<!\d)(?:\(?[2-9]\d\d\)?[\s.\/\u00b7\u2022\u2010-\u2015-]*)?[2-9]\d\d[\s.\u00b7\u2022\u2010-\u2015-]*\d{4}(?!\d)/, (m) => digitsOf(m).slice(-7)],
   // a street, a PO box: its number and a word of its street; "a 10 minute drive" is none

@@ -16,8 +16,9 @@ const grab = (name) => {
   if (f) { const at = f.index, line = SRC.slice(at, SRC.indexOf('\n', at)); return /\}\s*(\/\/.*)?$/.test(line) && count(line, '{') === count(line, '}') ? line : SRC.slice(at, SRC.indexOf('\n}', at) + 2); }
   const c = SRC.match(new RegExp(`^(?:const|let) ${name} = .*$`, 'm')); if (!c) throw new Error('presence-core.js has no ' + name); return c[0];
 };
-const NEEDS = ['el', 'editorAutosave', 'closeEditorSaved', 'dishEditor', 'svcBookHtml', 'svcBook', 'readSvcBook', 'SVC_MINUTES', 'svcPlainPrice', 'bkPriceCents', 'typedCents', 'boxWhy', 'priceRefused', 'svcBookTag', 'fieldRefused',
-  'svcBookInto', 'svcBookShow', 'svcBookMark', 'svcBookNote', 'svcBooked', 'svcOpen', 'SVC_AWAY', 'svcHeld'].map(grab).join('\n');
+const NEEDS = ['el', 'STEPS_OUT', 'asStep', 'stepOut', 'stepQueued', 'CARD_SOON', 'editorAutosave', 'closeEditorSaved', 'dishEditor', 'svcBookHtml', 'svcBook', 'readSvcBook', 'SVC_MINUTES', 'svcPlainPrice', 'bkPriceCents', 'typedCents', 'boxWhy', 'priceRefused', 'svcBookTag', 'fieldRefused',
+  'svcBookInto', 'svcBookShow', 'svcBookMark', 'svcBookNote', 'svcBooked', 'svcOpen', 'SVC_AWAY', 'svcHeld'].map(grab).join('\n')
+  + SRC.slice(SRC.indexOf('\nconst SAVE_WAITING = '), SRC.indexOf('\nfunction rowGone('));   // what waits, by name (builder item 1171)
 const amount = {}; new Function('window', read('amount.js'))(amount);
 const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 const CUT = { offering_id: 'svc-cut', duration_min: 30, price_cents: 4500, active: true }, COLOR = { offering_id: 'svc-color', duration_min: 90, price_cents: 9000, active: true };
@@ -27,11 +28,11 @@ function page(book) {
   doc.body = new El('body'); doc.activeElement = doc.body; const wrap = new El('div'); wrap.id = 'offeringsWrap'; const view = new El('div'); view.id = 'view-offerings'; view.className = 'on'; doc.body.append(wrap, view);
   const held = [], sent = [], said = [], S = { site: { id: 's' }, offerings: [{ id: 'svc-cut', name: 'Haircut', price_text: 'From $40', category: 'Cuts', description: '', is_visible: true }, { id: 'svc-color', name: 'Color', price_text: 'From $90', category: 'Cuts', description: '', is_visible: true }] };
   const env = { S, window: amount, ddsAmount: amount.ddsAmount, CSS: { escape: (x) => x }, setTimeout: () => 0, clearTimeout() {}, document: { get activeElement() { return doc.activeElement; }, querySelector: (s) => doc.body.querySelector(s), querySelectorAll: (s) => doc.body.querySelectorAll(s), createElement: (t) => new El(t) },
-    $: (id) => doc.body.querySelector('#' + id), esc: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), nice: (e) => e.message, toast: (m, bad) => said.push((bad ? '! ' : '') + m), whisper() {}, unsavedLeft: () => false, saveLanded() {}, saveWaits() {}, scheduleChangesRefresh() {}, dcRowWords() {}, armDelete() {}, openPicker() {}, uiIcon: () => '', vocabCap: (s) => s, VOCAB: { one: 'service', many: 'services', label: 'Services', pricePh: '$', takeOff: 'Take off', putBack: 'Put back', catHint: '' },
+    $: (id) => doc.body.querySelector('#' + id), esc: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), nice: (e) => e.message, toast: (m, bad) => said.push((bad ? '! ' : '') + m), whisper() {}, unsavedLeft: () => false, rowGone() {}, scheduleChangesRefresh() {}, dcRowWords() {}, armDelete() {}, openPicker() {}, uiIcon: () => '', vocabCap: (s) => s, VOCAB: { one: 'service', many: 'services', label: 'Services', pricePh: '$', takeOff: 'Take off', putBack: 'Put back', catHint: '' },
     svcCardFollows: async () => {}, bkCardsFollow: async () => ({ said: '', failed: false }), bkCardMove: () => null,
     api: (m, route, b) => new Promise((yes, no) => { sent.push({ m, route, b }); held.push({ m, route, b, yes, no }); }),
     renderOfferings: () => { wrap.innerHTML = ''; for (const o of S.offerings) { const h = new El('div'); h.setAttribute('data-offering', o.id); h.innerHTML = '<div class="dish"><span class="dn">x</span></div>'; wrap.append(h); } } };
-  const f = new Function('env', `with (env) { let SVC_BOOK, SVC_TICKS = 0, EDITOR_N = 0, WHY_N = 0; ${NEEDS}\n return { dishEditor, readSvcBook, set: (v) => { SVC_BOOK = v; } }; }`)(env);
+  const f = new Function('env', `with (env) { let SVC_BOOK, SVC_TICKS = 0, EDITOR_N = 0, WHY_N = 0, SAVES_OUT = 0; ${NEEDS}\n return { dishEditor, readSvcBook, set: (v) => { SVC_BOOK = v; } }; }`)(env);
   env.renderOfferings(); if (book) f.set(new Map(book.map((t) => [t.offering_id, t])));
   const next = (m, r) => { const i = held.findIndex((h) => h.m === m && h.route.includes(r)); if (i < 0) throw new Error(`nothing waits at ${m} ${r}`); return held.splice(i, 1)[0]; };
   const READ = ['GET', '/bookings/types'], SAVE = ['PUT', '/booking'];

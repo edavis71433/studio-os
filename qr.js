@@ -8,6 +8,7 @@
  *
  *   window.DDSQR.matrix(text)      rows of booleans (true is dark), no quiet zone; null if too long
  *   window.DDSQR.svg(text, label)  an <svg> string with a 4-module quiet zone, or "" if too long
+ *   window.DDSQR.card(back, closed) the card "Open it on your phone" in the editor
  */
 (function () {
   "use strict";
@@ -219,5 +220,53 @@
       + '<rect width="' + n + '" height="' + n + '" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
   }
 
-  window.DDSQR = { matrix, svg, _test: { gfMul, rsDivisor, rsRemainder, encode, withEcc, alignmentAt, formatBits, versionBits, dataCodewords, rawModules, penalty } };
+  // The editor's card with the code in it (presence-core.js, openOnPhone): el, uiIcon, nice, toast, askText, onAPhone and mintDraftLink are
+  // the core's. `back`: where the keyboard was, `closed`: told when the card is gone. Here since builder item 1171: the core had no room left
+  function card(back, closed) {
+    const dlg = el("dialog", "op-sheet"); dlg.setAttribute("aria-labelledby", "opTitle");
+    const head = el("div", "op-head"), hx = el("div"), h = el("h2", null, "Open it on your phone"); h.id = "opTitle";
+    hx.append(h, el("p", null, onAPhone() ? "Your draft, in your browser, the way a visitor would see it." : "Point your phone’s camera at the code."));
+    const x = el("button", "op-x"); x.type = "button"; x.setAttribute("aria-label", "Close"); x.innerHTML = uiIcon("x", 18);
+    head.append(hx, x);
+    const box = el("div", "op-code"); box.appendChild(el("p", "op-wait", "Making your link…"));
+    const what = el("p", "op-what", "Your draft opens on the phone the way a visitor would see it, as a page you can scroll and tap. After more changes, press On my phone here again and reload the page there.");
+    const note = el("p", "op-note"); note.hidden = true;
+    const acts = el("div", "op-acts");
+    const copy = el("button", "op-copy"); copy.type = "button"; copy.disabled = true; copy.innerHTML = uiIcon("copy", 16) + "<span>Copy the link</span>";
+    const done = el("button", "op-done", "Done"); done.type = "button";
+    acts.append(copy, done);
+    dlg.append(head, box, what, note, acts);
+    document.body.appendChild(dlg);
+    let shut = false;
+    const close = () => { if (shut) return; shut = true; closed(); try { dlg.close(); } catch (_) {} dlg.remove(); if (back && back.isConnected) { try { back.focus({ preventScroll: true }); } catch (_) {} } };
+    x.addEventListener("click", close); done.addEventListener("click", close);
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
+    dlg.showModal(); done.focus();
+    const make = async () => {
+      box.textContent = ""; box.appendChild(el("p", "op-wait", "Making your link…")); copy.disabled = true;
+      try {
+        const link = await mintDraftLink();
+        if (shut) return;
+        box.textContent = "";
+        if (!onAPhone()) box.innerHTML = svg(link.url, "A code that opens your draft on a phone");
+        else { const a = el("a", "op-done op-open", "Open in my browser"); a.href = link.url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
+        note.textContent = `It’s a private link to your draft, not your live site: read-only, no sign-in, and it works until ${link.until}. Anyone with the link can see the draft.`;
+        note.hidden = false; copy.disabled = false;
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(link.url); toast("Link copied"); }
+          catch (_) { askText("Copy the link to your draft:", { value: link.url, ok: "Done" }); }
+        };
+      } catch (err) {
+        if (shut) return;
+        box.textContent = "";
+        const p = el("p", "op-err", nice(err)); p.setAttribute("role", "alert");
+        const again = el("button", "op-copy", "Try again"); again.type = "button"; again.addEventListener("click", make);
+        box.append(p, again);
+      }
+    };
+    make();
+  }
+
+  window.DDSQR = { matrix, svg, card, _test: { gfMul, rsDivisor, rsRemainder, encode, withEcc, alignmentAt, formatBits, versionBits, dataCodewords, rawModules, penalty } };
 })();

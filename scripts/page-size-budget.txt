@@ -35,6 +35,12 @@ editor-pages        6202  presence-pages.js
 editor-social         1639  social-links.js
 editor-tools        3023  presence-tools.js
 editor-old-site     3464  presence-import.js
+# The search setup sheet's three questions, moved out of the core, which loads them when the sheet is opened (builder 1171).
+editor-setup        1841  presence-search-setup.js
+# The sheet of a Coming soon page, moved out of the core, which loads it when the sheet is opened (builder 1171).
+editor-soon         1307  presence-coming-soon.js
+# The sheet of an old website's addresses, moved out of the core, which loads it when the sheet is opened (builder 1171).
+editor-old-list     2476  presence-old-addresses.js
 # Versions' list of deleted pages and posts, which the core loads when the tab is opened (builder 921).
 editor-deleted      1516  presence-deleted.js
 # The map rank grid's boxes, which the core loads when a studio opens one (builder 185).

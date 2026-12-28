@@ -59,6 +59,7 @@ export interface CopiedRecord {
   questions?: string[];            // …of each question and its answer
   setup?: Record<string, string>;  // …of each part of the set-up that holds words, by its key (lib/kit_setup.ts setupBase)
   ways?: string[];                 // …of each phone number, email and address in what was copied, wherever it was
+  going?: string;                  // builder item 1231: a copy that hasn't finished: until when it may still be going (lib/copied_record.ts startCopy)
 }
 /** Builder item 1190: how many photos and files stayed behind, so the page can say it: past the
  *  first MAX_LAYOUT_MEDIA, or one the storage wouldn't copy. A part is there only when it isn't 0. */
@@ -238,8 +239,8 @@ export function printPageSections(content: unknown, slug: string): string[] {
 /** Builder item 1205: one copied thing by name, and where it is changed: a section (`at`), or a place the editor
  *  opens (`go`: a service or a question by its id, a tab of the editor, "/page.html#part" for a page of its own). */
 export interface CopiedPlace { words: string; at?: { page: string; index: number }; go?: string; setup?: true }
-/** What is left of the words that aren't sections. `ways`: the places that hold a way to reach somebody else. `offering`: what this kind of business sells, one and many. */
-export interface CopiedWordsLeft { ways: CopiedPlace[]; services: CopiedPlace[]; questions: CopiedPlace[]; setup: CopiedPlace[]; offering: [string, string] }
+/** What is left of the words that aren't sections. `ways`: the places that hold a way to reach somebody else; `links`: a link to their website (item 1235). `offering`: what this kind of business sells, one and many. */
+export interface CopiedWordsLeft { ways: CopiedPlace[]; links?: CopiedPlace[]; services: CopiedPlace[]; questions: CopiedPlace[]; setup: CopiedPlace[]; offering: [string, string] }
 /** The row of the publish list. */
 export interface CopiedStop { field: string; message: string; at?: { page: string; index: number }; go?: string }
 
@@ -271,9 +272,13 @@ export function copiedBlocker(left: { sections: PrintedSection[]; photos: number
   // builder item 1205: first what reaches the other business, last the photos; services, questions and set-up between
   const named = (xs: CopiedPlace[]) => ` (${xs.slice(0, 3).map((x) => x.words).join(', ')}${xs.length > 3 ? '…' : ''})`;
   const many = (k: number, one: string, more: string) => `${k} ${k === 1 ? one : more}`;
-  const ways = w?.ways || [], over = ways.length - 4;
+  const ways = w?.ways || [];
+  // item 1235: a link to the other business's website, where the words around it were rewritten; what still stands as copied is named below with all of it
+  const links = (w?.links || []).filter((l) => (l.setup ? !w!.setup.some((x) => x.words === l.words) : !left.sections.some((x) => x.slug === l.at?.page && x.index === l.at?.index)));
+  const inPlaces = (l: CopiedPlace[]) => ` in ${many(l.length, 'place', 'places')} (${l.slice(0, 4).map((x) => x.words).join('; ')}${l.length > 4 ? `; and ${l.length - 4} more` : ''})`;
   const what = listWords([
-    ways.length ? `a phone number, an email or an address in ${many(ways.length, 'place', 'places')} (${ways.slice(0, 4).map((l) => l.words).join('; ')}${over > 0 ? `; and ${over} more` : ''})` : '',
+    ways.length ? `a phone number, an email or an address${inPlaces(ways)}` : '',
+    links.length ? `a link to another website${inPlaces(links)}` : '',
     n ? `${n} section${n === 1 ? '' : 's'}${where ? ` (${where}${byPage.size > 4 ? '; …' : ''})` : ''}` : '',
     w?.services.length ? many(w.services.length, w.offering[0], w.offering[1]) + named(w.services) : '',
     w?.questions.length ? many(w.questions.length, 'question', 'questions') + named(w.questions) : '',
@@ -282,7 +287,7 @@ export function copiedBlocker(left: { sections: PrintedSection[]; photos: number
   ].filter(Boolean));
   // the first of those, else the first section, else the first of the rest: what the editor's button opens
   const sec = left.sections[0];
-  const first: CopiedPlace | undefined = ways[0] || (sec ? { words: '', at: { page: sec.slug, index: sec.index } } : w ? [...w.services, ...w.questions, ...w.setup][0] : undefined);
+  const first: CopiedPlace | undefined = ways[0] || links[0] || (sec ? { words: '', at: { page: sec.slug, index: sec.index } } : w ? [...w.services, ...w.questions, ...w.setup][0] : undefined);
   return { field: 'copied', message: `Still exactly as copied from another site: ${what}. Change them for this business before publishing.`, ...(first?.at ? { at: first.at } : {}), ...(first?.go ? { go: first.go } : {}) };
 }
 
@@ -291,15 +296,18 @@ export function normalizeCopied(raw: unknown): CopiedRecord | null {
   if (!isObj(raw)) return null;
   const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, max) : []);
   const more: Partial<CopiedRecord> = {};
-  for (const k of ['services', 'questions', 'ways'] as const) { const l = list(raw[k], MAX_PRINTS); if (l.length) more[k] = l; }
+  for (const k of ['services', 'questions', 'ways'] as const) { const l = list(raw[k], k === 'ways' ? MAX_PRINTS * 3 : MAX_PRINTS); if (l.length) more[k] = l; }
   const setup = isObj(raw.setup) ? Object.entries(raw.setup).filter(([k, v]) => k && typeof v === 'string' && v).slice(0, MAX_PRINTS) as Array<[string, string]> : [];
   if (setup.length) more.setup = Object.fromEntries(setup);
+  if (typeof raw.going === 'string' && raw.going) more.going = raw.going;
   return { from: String(raw.from || '').slice(0, 120), at: String(raw.at || ''), sections: list(raw.sections, MAX_PRINTS), media: list(raw.media, MAX_LAYOUT_MEDIA * 2), kept: raw.kept === true, ...more };
 }
 const MAX_PRINTS = 400;
+/** Is there anything on it? One that was only begun, or that brought no words and no photos, says nothing of a copy. Pure. */
+export const holdsCopied = (r: CopiedRecord): boolean => [r.sections, r.media, r.services, r.questions, r.ways, Object.keys(r.setup || {})].some((l) => !!l?.length);
 /** What just landed joins the record: an open one keeps its leftovers, one already kept starts again with this. Pure. */
 export function joinCopied(was: CopiedRecord | null, from: string, at: string, add: Partial<Omit<CopiedRecord, 'from' | 'at' | 'kept'>>): CopiedRecord {
   const old = was && !was.kept ? was : null;
   const both = (k: 'sections' | 'media' | 'services' | 'questions' | 'ways') => [...new Set([...(old?.[k] || []), ...(add[k] || [])])];
-  return normalizeCopied({ from: old?.from || from, at, kept: false, sections: both('sections'), media: both('media'), services: both('services'), questions: both('questions'), ways: both('ways'), setup: { ...old?.setup, ...add.setup } })!;
+  return normalizeCopied({ from: old && holdsCopied(old) ? old.from : from, at, kept: false, going: was?.going, sections: both('sections'), media: both('media'), services: both('services'), questions: both('questions'), ways: both('ways'), setup: { ...old?.setup, ...add.setup } })!;
 }

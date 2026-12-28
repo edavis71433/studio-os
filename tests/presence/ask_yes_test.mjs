@@ -38,7 +38,7 @@ ok('the question keeps its line breaks and is the dialog’s name', /\.dds-dlg \
 ok('every delete, remove, replace or take-offline question is marked danger', ['"Delete page"', '"Delete"', '"Remove"', '"Remove form"', '"Replace it"', '"Take it offline"', '"Clear the page"'].every((label) => new RegExp('ok: ' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ', danger: true').test(html)));
 {
   // the page runs on while a question is up
-  ok('a save that comes along during the contrast question shares its answer', /if \(!OV_ACK_ASKING\) OV_ACK_ASKING = askYes\(/.test(html) && /if \(BLOCKS_SAVING\) \{ blocksSaveSoon\(\); return true; \}   \/\/ a save that shared the question went first/.test(html));
+  ok('a save that comes along during the contrast question shares its answer', /if \(!OV_ACK_ASKING\) OV_ACK_ASKING = askYes\(/.test(html) && /if \(BLOCKS_SAVING\) \{ blocksSaveSoon\(700, 1\); return true; \}   \/\/ a save that shared the question went first/.test(html));
   ok('…and reads the list again before marking it', /ovContrastFailing\(\)\.failing\.forEach\(/.test(html));
   // Delete a section, fewer columns, Remove column and another component find their section again after the question:
   // tests/e2e/column-and-limits-dec-21.spec.ts presses each of them while a save lands. The rule they share is run below.

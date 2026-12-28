@@ -87,12 +87,13 @@ test.describe('the packed site (item 142)', () => {
   test('every part the editor loads later is in the build, at the fingerprinted address the core names', async () => {
     const at = readFileSync(join(OUT, 'presence.html'), 'utf8').match(/src="(\/v\/[0-9a-f]{12}\/presence-core\.js)"/);
     expect(at, 'the editor loads a fingerprinted core').not.toBeNull();
-    const core = readFileSync(join(OUT, at![1]), 'utf8'), named = [...core.matchAll(/["'`](\/[\w./?=-]*presence-\w+\.js[\w.?=-]*)["'`]/g)].map((m) => m[1]);
-    const parts = readdirSync(ROOT).filter((f) => /^presence-\w+\.js$/.test(f) && f !== 'presence-core.js');
+    const core = readFileSync(join(OUT, at![1]), 'utf8'), named = [...core.matchAll(/["'`](\/[\w./?=-]*presence-[\w-]+\.js[\w.?=-]*)["'`]/g)].map((m) => m[1]);
+    const parts = readdirSync(ROOT).filter((f) => /^presence-[\w-]+\.js$/.test(f) && f !== 'presence-core.js');
     expect(parts).toContain('presence-rank.js');
+    expect(parts, 'a name with a second hyphen is seen too').toContain('presence-search-setup.js');
     expect(named.map((a) => a.replace(/^.*\//, '').replace(/\?.*/, '')).sort(), 'the core names each of them once').toEqual(parts.sort());
     for (const a of named) {
-      expect(a).toMatch(/^\/v\/[0-9a-f]{12}\/presence-\w+\.js$/);
+      expect(a).toMatch(/^\/v\/[0-9a-f]{12}\/presence-[\w-]+\.js$/);
       expect(existsSync(join(OUT, a)), `${a} is there`).toBe(true);
     }
   });

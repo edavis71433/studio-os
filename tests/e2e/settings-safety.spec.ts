@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, settled, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // ── Settings: team and account safety (sales list items 101 and 109, bug hunt I1 to I7) ──
@@ -121,6 +121,7 @@ test.describe('Settings — the team (I1, I5)', () => {
     });
     await page.goto('/settings.html#team');
     await expect(page.locator('#people .member')).toHaveCount(3);
+    await settled(page);   // Settings stays on the team while its other parts come in, and a press as it moves is lost
     // the only owner, typed with capitals: said so, nothing sent, the owner untouched
     await page.locator('#inv-email').fill('Eric@BrightStudio.example');
     await page.locator('#inviteBtn').click();

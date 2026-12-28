@@ -43,7 +43,8 @@ export interface KitPayload {
   // builder list item 512: the rest of its site's set-up, and how much of each
   setup?: KitSetup;
   setup_summary?: SetupSummary;
-  save?: string;   // the last update's own number (savedAfterAll, agency/kit_io.ts)
+  whole?: true;    // builder item 1238: made since a kit keeps every setting of the look, and the voice
+  save?: string;   // the last update's own number (savedAfterAll, lib/db.ts)
 }
 
 const s = (v: unknown, max: number): string => {
@@ -96,7 +97,7 @@ export function buildKitPayload(input: {
 }): KitPayload {
   const heard = voiceForCopy({ tone_notes: s(input.voice?.tone_notes, 1000), preferred_vocabulary: s(input.voice?.preferred_vocabulary, 1000), never_claim: s(input.voice?.never_claim, 1000) }, input.own);
   return {
-    version: 1,
+    version: 1, whole: true,
     ...(s(input.from_name, 200) ? { from_name: s(input.from_name, 200) } : {}),
     industry_key: s(input.industry_key || 'generic', 40) || 'generic',
     template_slug: s(input.template_slug || '', 60),
@@ -120,7 +121,10 @@ export interface ApplyState {
   offerings_count: number; faqs_count: number;
   has_voice: boolean; has_tokens: boolean;
   industry_key: string; category_order_count: number;
+  there?: KitThere;
 }
+/** Builder item 1231: what an earlier press of the same copy, cut off before it finished, had brought already. */
+export interface KitThere { offerings: number; faqs: number; voice: boolean; tokens: boolean }
 export interface ApplyPlan {
   insert_offerings: KitOffering[];
   insert_faqs: KitFaq[];
@@ -141,18 +145,18 @@ export function applyPlan(kit: KitPayload, state: ApplyState): ApplyPlan {
     insert_offerings: [], insert_faqs: [], set_voice: null, set_tokens: null, set_industry: null, set_category_order: null, skipped,
   };
   if (state.offerings_count === 0 && kit.offerings.length) plan.insert_offerings = kit.offerings;
-  else if (kit.offerings.length) skipped.push('the services (this site has its own)');
+  else if (kit.offerings.length && !state.there?.offerings) skipped.push('the services (this site has its own)');
   if (state.faqs_count === 0 && kit.faqs.length) plan.insert_faqs = kit.faqs;
-  else if (kit.faqs.length) skipped.push('the FAQs (this site has its own)');
+  else if (kit.faqs.length && !state.there?.faqs) skipped.push('the FAQs (this site has its own)');
   const { voice, left } = voiceForCopy(kit.voice), kitHasVoice = !!(voice.tone_notes || voice.preferred_vocabulary || voice.never_claim);   // read again here: an earlier kit was kept without the rule
   if (!state.has_voice && kitHasVoice) plan.set_voice = voice;
-  else if (kitHasVoice) skipped.push('the voice (this site has its own)');
-  if (!state.has_voice && (left || kit.voice_left)) skipped.push(VOICE_LEFT);
+  else if (kitHasVoice && !state.there?.voice) skipped.push('the voice (this site has its own)');
+  if ((!state.has_voice || state.there?.voice) && (left || kit.voice_left)) skipped.push(VOICE_LEFT);
   // item 1190: by the app's own rules here too, since an earlier kit was kept without them
   const look = validateThemeTokens(kit.theme_tokens).tokens;
   if (!state.has_tokens && Object.keys(look).length) plan.set_tokens = look;
-  else if (Object.keys(look).length) skipped.push('the colors, fonts and buttons (this site has its own)');
+  else if (Object.keys(look).length && !state.there?.tokens) skipped.push('the colors, fonts and buttons (this site has its own)');
   if ((state.industry_key === 'generic' || !state.industry_key) && kit.industry_key !== 'generic') plan.set_industry = kit.industry_key;
-  if (state.category_order_count === 0 && kit.category_order.length && state.offerings_count === 0) plan.set_category_order = kit.category_order;
+  if (state.category_order_count === 0 && kit.category_order.length && (state.offerings_count === 0 || state.there?.offerings)) plan.set_category_order = kit.category_order;
   return plan;
 }

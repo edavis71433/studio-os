@@ -168,7 +168,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(done.locator('#new-kit-line')).toHaveText('It brings “Florist starter”: 6 services, 4 questions, the voice, the colors.')   // builder item 809;
     await expect(done.locator('#new-kit-again')).toHaveCount(0);
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/sites', 'POST /agency/kits/k1/apply']);
-    expect(t.writes[1].body).toEqual({ site_id: 's-made' });
+    expect(t.writes[1].body).toEqual({ site_id: 's-made', again: true });
   });
 
   // items 135 + 145 together: + New site lists templates beside the designs, each saying what it brings (item 198)
@@ -920,13 +920,94 @@ test.describe('Sites: the bug hunt fixes (A1, A10)', () => {
     await dlg.locator('#dup-email').fill('sam@bistrotwelve.example');
     await dlg.locator('#dup-submit').click();
     const done = dlg.locator('#dup-done');
-    await expect(done).toContainText('Set up, but nothing was copied');
-    await expect(done).toContainText('We lost the connection while copying the setup. Their account is ready.');
+    // builder item 1231: with no answer, "nothing was copied" isn't known
+    await expect(done).toContainText('Set up, but we can’t tell what was copied');
+    await expect(done).toContainText('We lost the connection while copying, so some of it may be there. Give it two minutes, then try again: it goes on from what is there. Their account is ready.');
+    await expect(done).not.toContainText('nothing was copied');
     await expect(done).not.toContainText('starter kit');
     await done.locator('#dup-again').click();
     await expect(done).toContainText('Site duplicated');
     await expect(done.locator('#dup-again')).toHaveCount(0);
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /sales/customers', 'POST /agency/sites/s1/duplicate']);   // the customer once; the copy that got through once
+  });
+
+  // builder item 1231: what the window says of a copy that didn't finish, answer by answer
+  const COPIED = (more: Record<string, unknown> = {}) => ({ data: { site_id: 'snew', from_site_id: 's1', look: 'Harbor', applied: { offerings: 4, faqs: 2, voice: true, colors: true, industry: null }, pages: { pages: 1, sections: 5, menu: 2, photos: 3, photos_failed: 0 }, skipped: [], ...more } });
+  const FAILED = { error: 'read_failed', message: 'We couldn’t read everything just now, so this stopped. Try again in a moment.' };
+  for (const [what, answers] of [
+    ['one that couldn’t begin is known to have copied nothing, and after a press that got no answer it isn’t known any more', [
+      [502, { ...FAILED, nothing: true }, 'Set up, but nothing was copied', 'We couldn’t read everything just now, so this stopped. Try again in a moment. Their account is ready.', 'Try copying again'],
+      [0, null, 'Set up, but we can’t tell what was copied', 'some of it may be there. Give it two minutes, then try again', 'Try copying again'],
+      [502, { ...FAILED, nothing: true }, 'Set up, but we can’t tell what was copied', 'Try again in a moment. Some of it may be there already.', 'Try copying again'],
+      [200, COPIED(), 'Site duplicated', 'starts with 1 page and 5 sections, 3 photos, the menu, the Harbor look, 4 services, 2 FAQs, the voice, the colors.', ''],
+    ]],
+    ['a server error, a copy that is still going, and one that came but for a part', [
+      [500, null, 'Set up, but we can’t tell what was copied', 'Copying stopped, and some of it may be there.', 'Try copying again'],
+      [409, { error: 'still_copying', message: 'The first copy may still be going. Give it two minutes, then try again: it goes on from what is there.' }, 'Set up, and maybe still copying', 'Give it two minutes, then try again', 'Try copying again'],
+      [200, COPIED({ skipped: ['the services (they didn’t save)'], applied: { offerings: 0, faqs: 2, voice: true, colors: true, industry: null }, unfinished: true }), 'Duplicated, but not all of it came', 'Not brought over: the services (they didn’t save).', 'Copy the rest'],
+      [200, COPIED(), 'Site duplicated', '4 services', ''],
+    ]],
+  ] as Array<[string, Array<[number, unknown, string, string, string]>]>) {
+    test(`Duplicate site says only what it knows: ${what}`, async ({ page }) => {
+      const t = await openSites(page);
+      let n = 0;
+      await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/duplicate$/, (route) => { const [code, body] = answers[n++]; return code ? route.fulfill(json(body ?? {}, code)) : route.abort('connectionreset'); });
+      await page.locator('.scard[data-site="s1"] [data-menu]').click();
+      await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Duplicate site' }).click();
+      const dlg = page.locator('#dupDlg'), done = dlg.locator('#dup-done');
+      await expect(dlg.locator('#dup-biz')).toBeFocused();
+      await dlg.locator('#dup-biz').fill('Bistro Twelve');
+      await dlg.locator('#dup-email').fill('sam@bistrotwelve.example');
+      await dlg.locator('#dup-submit').click();
+      for (const [i, [, , heading, words, button]] of answers.entries()) {
+        await expect.poll(() => n).toBe(i + 1);
+        await expect(done.locator('h3')).toHaveText(heading);
+        await expect(done).toContainText(words);
+        await expect(done).toContainText('Invitation sent to sam@bistrotwelve.example.');
+        const again = done.locator('#dup-again');
+        if (!button) { await expect(again).toHaveCount(0); break; }
+        await expect(again).toHaveText(button);
+        await again.click();
+      }
+      await expect(page.getByText('this time either')).toHaveCount(0);   // a message on the page lies behind this window
+      expect(t.writes.map((w) => w.path)).toEqual(['/sales/customers']);   // the customer once
+    });
+  }
+
+  test('a template on a new site: what is known of it is said in the card, and the rest can be brought', async ({ page }) => {
+    const kit = { id: 'k1', name: 'Florist starter' }, waiting = { applied: { types: 2 }, waiting: ['booking'] };
+    await openSites(page, [BISTRO, CAFE], {
+      kits: { data: [{ ...kit, industry_key: 'florist', created_from_site: 's1', created_by: 'owner@studio.example', created_at: '2026-11-01T00:00:00Z' }] },
+      made: { data: { site_id: 's-made', client_id: 'c-made', name: 'Willow Florist', kit: { ...kit, failed: true, part: true } } },
+    });
+    const sent: unknown[] = [], ok = { applied: { offerings: 6, faqs: 4, voice: true, colors: true, industry: 'florist' }, skipped: [] as string[] };
+    const answers: Array<[number, unknown]> = [
+      [0, null], [409, { error: 'still_copying', message: 'The first copy may still be going. Give it two minutes, then try again: it goes on from what is there.' }],
+      [200, { data: { ...ok, applied: { ...ok.applied, faqs: 0 }, skipped: ['the FAQs (they didn’t save)'], unfinished: true } }], [200, { data: { ...ok, setup: waiting } }],
+    ];
+    await page.route(/\/functions\/v1\/presence\/agency\/kits\/k1\/apply$/, (route) => { sent.push(route.request().postDataJSON()); const [code, body] = answers[sent.length - 1]; return code ? route.fulfill(json(body, code)) : route.abort('connectionreset'); });
+    await page.getByRole('button', { name: '+ New site' }).click();
+    const dlg = page.locator('#newDlg');
+    await dlg.locator('#new-biz').fill('Willow Florist');
+    await dlg.locator('#new-kit').selectOption('k1');
+    await dlg.locator('#new-submit').click();
+    const line = dlg.locator('#new-kit-line'), again = dlg.locator('#new-kit-again');
+    const UNSURE = 'We can’t tell whether “Florist starter” came over whole: some of it may be there. Give it two minutes, then try again: it goes on from what is there.';
+    await expect(line).toHaveText(UNSURE);
+    await expect(again).toHaveText('Try “Florist starter” again');
+    await again.click(); await expect.poll(() => sent.length).toBe(1);
+    await expect(line).toHaveText(UNSURE); await expect(again).toBeFocused();
+    await again.click();
+    await expect(line).toHaveText('The first copy may still be going. Give it two minutes, then try again: it goes on from what is there.');
+    await again.click();
+    await expect(line).toHaveText('It brings “Florist starter”: 6 services, the voice, the colors. Not brought over: the FAQs (they didn’t save).');
+    await expect(again).toHaveText('Bring the rest');
+    await again.click();
+    await expect(line).toHaveText('It brings “Florist starter”: 6 services, 4 questions, the voice, the colors, 2 booking types.');
+    await expect(dlg.locator('#new-kit-wait')).toContainText('Switched off until you turn it on');   // it was never said after a second try
+    await expect(again).toHaveCount(0);
+    await expect(dlg.locator('#new-open')).toBeFocused();
+    expect(sent).toEqual(Array(4).fill({ site_id: 's-made', again: true }));
   });
 });
 

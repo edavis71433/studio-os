@@ -99,6 +99,11 @@ async function call(member, method, route, body) {
   ok('list: a template\'s pages, photos and words are never sent', r.body.data.every((k) => !('payload' in k) && !('offerings' in k) && !('layout' in k)) && !JSON.stringify(r.body).includes('richtext'));
   ok('list: a template\'s set-up in numbers (item 512), never the set-up itself; a starter kit has none', JSON.stringify(tpl.setup) === JSON.stringify({ forms: 2, booking_types: 1, booking_on: true, followups: true, review_ask: false, switches_on: 2, todo_lists: 0, project_templates: 0, proposals: 1 }) && !('setup' in kit) && !JSON.stringify(r.body).includes('SECRET-TERMS-WORDING') && !JSON.stringify(r.body).includes('Valuation visit'));
   ok('list: a template says how many of this studio\'s sites were made from it (item 512, part two); a starter kit says nothing', tpl.sites === 2 && !('sites' in kit));
+  // builder item 1238: one saved before whole copies holds only part of the look, and says so until it is made again
+  const { buildKitPayload } = await import('../../supabase/functions/presence/lib/kits.ts');
+  const marks = async (tplMore, kitMore) => { reset(); Object.assign(T.presence_starter_kits[0].payload, tplMore); Object.assign(T.presence_starter_kits[1].payload, kitMore); const l = (await call(asMember(), 'GET', '/agency/kits')).body.data; return [TPL, KIT].map((id) => l.find((k) => k.id === id).older ?? null); };
+  ok('list: a template and a starter kit saved before whole copies are marked', JSON.stringify(await marks({}, {})) === '[true,true]', JSON.stringify(await marks({}, {})));
+  ok('list: …one saved since is not, also of a site with no business name', JSON.stringify(await marks({ from_name: 'Maple & Main Realty' }, buildKitPayload({}))) === '[null,null]', JSON.stringify([await marks({ from_name: 'Maple & Main Realty' }, buildKitPayload({})), buildKitPayload({}).whole]));
   ok('list: who may manage them rides along', r.body.can_manage === true && (await call(asMember({ member_id: RO, role: 'readonly' }), 'GET', '/agency/kits')).body.can_manage === false);
 }
 

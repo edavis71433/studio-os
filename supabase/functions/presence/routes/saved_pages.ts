@@ -13,19 +13,18 @@
 //   after its own checks (a member's seat can't reach it: lib/site_roles.ts lists it as one that checks
 //   the caller itself), as Duplicate site and a template's pages do (agency/kit_io.ts).
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, savedAfterAll } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { guardStaleDraft } from '../lib/optimistic_lock.ts';
 import { agencySiteIds, studioMember } from '../agency/auth.ts';
-import { inBatches } from '../agency/kit_io.ts';
+import { inBatches, draftWith } from '../agency/kit_io.ts';
 import { NOT_SWITCHED_ON, tableMissing } from '../agency/saved_pages.ts';
 import { copyObject } from '../lib/media.ts';
 import { swapIds, swapName, formsForCopy, printPageSections } from '../lib/site_layout.ts';
 import { normalizePayload, landSavedPage, cleanSavedName } from '../lib/saved_pages.ts';
-import { addCopiedPage } from '../lib/copied_record.ts';
+import { addCopiedPage, dropCopiedPage } from '../lib/copied_record.ts';
 import { pageWays } from '../lib/copied_words.ts';
-import { serializeDraft } from '../lib/serializer.ts';
-import { getTemplate } from '../lib/render.ts';
+import { printOf } from '../lib/kit_setup.ts';
 import { readyPagesFor, PAGE_GROUPS } from '../lib/page_layouts.ts';
 import { starterKeyFor } from '../lib/starter_layouts.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -119,45 +118,67 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
   // The page lands on the pages as they are when it is written: the write names the row's updated_at, and a
   // change in between (an edit in the editor while the photos copied) makes it read again and land once more,
   // so nobody's change is written over with the copy read before (builder item 737, L15 #18).
-  let land: ReturnType<typeof landSavedPage> | null = null;
-  let w: Awaited<ReturnType<typeof svc>> | null = null;
-  let setRow = rows<Record<string, unknown>>(cur)[0] || null;
+  // Builder item 1239: a write can have landed though its answer was an error or never came. The page was then added
+  // a second time, or its photos were taken out under it. So every try is kept, and looked for before the next one.
+  type Row = { blocks?: unknown; pages?: unknown; nav?: unknown; updated_at?: unknown };
+  type Landing = Exclude<ReturnType<typeof landSavedPage>, { error: string }>;
+  const HERE = `presence_settings?site_id=eq.${site.id}&select=blocks,pages,nav,updated_at&limit=1`;
+  const tried: Landing[] = [];
+  let land: Landing | null = null, row: Row | null = null, lost: { status?: number } | null = null;   // lost: a try nobody can say of whether it landed
+  const isThere = (r: { ok?: boolean; json?: unknown }): boolean => {
+    const s = rows<Row>(r)[0], prints = new Set((Array.isArray(s?.pages) ? s.pages : []).map((p) => printOf(p)));
+    const mine = s && tried.find((t) => prints.has(printOf(t.page)));
+    if (mine) { land = mine; row = s; }
+    return !!mine;
+  };
+  // builder item 1231: on a client's site the page's sections, photos and ways to reach somebody are on the list before the page is written
+  const listed: Array<{ was: Awaited<ReturnType<typeof addCopiedPage>>; prints: string[]; ways: string[] }> = [];
+  const list = async (l: Landing): Promise<boolean> => {
+    if (ownSite) return true;
+    try {
+      const content = await draftWith(site.id, String(site.template_slug || ''), String(site.template_version || ''), { pages: l.pages, ...(l.nav ? { nav: l.nav } : {}) });
+      const prints = printPageSections(content, l.page.slug), ways = pageWays(content, l.page.slug);
+      const was = await addCopiedPage(site.id, label, prints, photos, String(by || ''), ways);
+      if (was) listed.push({ was, prints, ways });
+      return !!was;
+    } catch { return false; }
+  };
+  const giveUp = async (body: { error: string; message: string }, code: number) => {
+    await cleanUp();
+    if (listed.length) await dropCopiedPage(site.id, listed[0].was!.was, listed.flatMap((x) => x.prints), photos, String(by || ''), listed.flatMap((x) => x.ways)).catch(() => null);
+    return json(body, code, cors);
+  };
+  let setRow: Row | null = rows<Row>(cur)[0] || null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) {
-      const again = await svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages,nav,updated_at&limit=1`).catch(() => null);
+      const again = await svc(HERE).catch(() => null);
       if (!again || !again.ok) break;
-      setRow = rows<Record<string, unknown>>(again)[0] || null;
+      if (isThere(again)) break;
+      setRow = rows<Row>(again)[0] || null;
     }
-    land = landSavedPage((setRow || {}) as { blocks?: unknown; pages?: unknown; nav?: unknown }, payload, { title, slug: b.slug, map, toName });
-    if ('error' in land) { await cleanUp(); return json({ error: land.error, message: land.message }, 422, cors); }
-    const body = { pages: land.pages, ...(land.nav ? { nav: land.nav } : {}) };
-    w = setRow && setRow.updated_at
-      ? await svc(`presence_settings?site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(setRow.updated_at))}&select=site_id,pages,nav`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...body, updated_at: new Date().toISOString() }) }).catch(() => null)
-      : await svc(`presence_settings?on_conflict=site_id&select=site_id,pages,nav`, { method: 'POST', headers: { Prefer: setRow ? 'resolution=merge-duplicates,return=representation' : 'return=representation' }, body: JSON.stringify({ site_id: site.id, ...body }) }).catch(() => null);
-    if (w && w.ok && w.json?.[0]) break;
+    const next = landSavedPage(setRow || {}, payload, { title, slug: b.slug, map, toName });
+    if ('error' in next) return await giveUp({ error: next.error, message: next.message }, 422);
+    if (!(await list(next))) return await giveUp({ error: 'write_failed', message: 'We couldn’t save just now, so the page wasn’t added. Try again in a moment.' }, 502);
+    tried.push(next);
+    const body = { pages: next.pages, ...(next.nav ? { nav: next.nav } : {}) };
+    const w = await (setRow && setRow.updated_at
+      ? svc(`presence_settings?site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(setRow.updated_at))}&select=site_id,pages,nav`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...body, updated_at: new Date().toISOString() }) })
+      : svc(`presence_settings?on_conflict=site_id&select=site_id,pages,nav`, { method: 'POST', headers: { Prefer: setRow ? 'resolution=merge-duplicates,return=representation' : 'return=representation' }, body: JSON.stringify({ site_id: site.id, ...body }) })
+    ).catch(() => null);
+    if (w?.ok && w.json?.[0]) { land = next; row = w.json[0] as Row; break; }
+    if (!w || (!w.ok && w.status !== 409 && lost?.status !== 0)) lost = { status: w?.status || 0 };
     // a refusal other than "changed meanwhile" (no row matched) or "made meanwhile" (409) is not tried again
     if (w && !w.ok && w.status !== 409) break;
-    w = null;
   }
-  if (!land || 'error' in land || !w || !w.ok || !w.json?.[0]) {
-    await cleanUp();
-    return json({ error: 'write_failed', message: 'That didn’t save. Nothing was added.' }, 502, cors);
+  if (!land) {
+    const there = lost ? await savedAfterAll(lost, HERE, isThere) : false;
+    if (there === null) return json({ error: 'cannot_tell', message: 'We can’t tell whether that page was added. Reload the editor and look at your pages before you add it again.' }, 502, cors);
+    if (!there) return await giveUp({ error: 'write_failed', message: 'That didn’t save. Nothing was added.' }, 502);
   }
-  await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'create', summary: `Added the “${land.page.title}” page from the studio’s saved pages`, principal, provenance: 'human', fields: land.nav ? ['pages', 'nav'] : ['pages'] });
-  // On a client's site the copy is recorded: what arrived, so Publish can tell what's untouched.
-  let recorded = false;
-  if (!ownSite) {
-    const t = getTemplate(site.template_slug, site.template_version);
-    if (t) {
-      try {
-        const d = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: new Date().toISOString() });
-        recorded = await addCopiedPage(site.id, label, printPageSections(d.snapshot.content, land.page.slug), photos, String(by || ''), pageWays(d.snapshot.content, land.page.slug));
-      } catch { recorded = false; }
-    }
-  }
-  const row = w.json[0] as { pages?: unknown; nav?: unknown };
+  const { page, pages: pagesNow, nav: navNow } = land! as Landing, here = row! as Row;
+  await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'create', summary: `Added the “${page.title}” page from the studio’s saved pages`, principal, provenance: 'human', fields: navNow ? ['pages', 'nav'] : ['pages'] });
   return json({ data: {
-    slug: land.page.slug, title: land.page.title, pages: row.pages ?? land.pages, nav: row.nav ?? land.nav ?? null,
-    sections: land.page.blocks.length, photos: photos.length, photos_failed: payload.media.length - photos.length + (payload.summary.photos_failed || 0), ...(payload.summary.photos_over ? { photos_over: payload.summary.photos_over } : {}), recorded,
+    slug: page.slug, title: page.title, pages: here.pages ?? pagesNow, nav: here.nav ?? navNow ?? null,
+    sections: page.blocks.length, photos: photos.length, photos_failed: payload.media.length - photos.length + (payload.summary.photos_failed || 0), ...(payload.summary.photos_over ? { photos_over: payload.summary.photos_over } : {}), recorded: !ownSite,   // on a client's site Publish lists what is still as copied
   } }, 201, cors);
 }

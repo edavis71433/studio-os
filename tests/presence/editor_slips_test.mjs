@@ -240,14 +240,15 @@ const lift = (file, name, ctx = {}) => {
   const core = FILES.core, words = core.slice(core.indexOf('const svcPlainPrice ='), core.indexOf('\n', core.indexOf('const svcPlainPrice =')));
   const block = core.slice(core.indexOf('const BK_CARDS ='), core.indexOf('async function readSvcBook('));
   const door = core.slice(core.indexOf('function settingsPut('), core.indexOf('\n}', core.indexOf('function settingsPut(')) + 2);   // the one every settings save goes through
+  const ends = core.slice(core.indexOf('const TOO_LONG ='), core.indexOf('\n', core.indexOf('const inTime ='))).replace('const inTime', 'const SAVE_LIMIT_MS = 20;\nconst inTime');
   /** The editor's own step over a page's sections: what they are afterwards, how many writes it took, and what it says.
    *  `more.list`: the change is [the list's line now, as it was], read against `more.types`, what Bookings has. */
   const follow = async (blocks, moves, more = {}) => {
     const S = { settings: { blocks: more.home || [], pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks }] } }, toasts = []; let writes = 0;
-    const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents', { ddsAmount }), settingsTurn: (fn) => fn(),
-      api: async (m, _r, sent) => { if (m === 'GET') return { data: { types: more.types } }; if (more.refused) throw Object.assign(new Error('No.'), more.refused); writes++; return { data: { ...S.settings, ...sent } }; },
+    const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents', { ddsAmount }), settingsTurn: (fn) => fn(), stepOut: (rec, save) => save,
+      api: async (m, _r, sent) => { if (m === 'GET') return more.hangs ? new Promise(() => {}) : { data: { types: more.types } }; if (more.refused) throw Object.assign(new Error('No.'), more.refused); writes++; return { data: { ...S.settings, ...sent } }; },
       toast: (words, bad) => toasts.push([words, !!bad]), document: {}, renderBlocksCard() {}, scheduleChangesRefresh() {}, refreshDesignPreview() {}, stageStale() {} };
-    const { bkCardMove, bkCardsFollow, svcCardFollows } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${door}\n${block}\nreturn { bkCardMove, bkCardsFollow, svcCardFollows };`)(...Object.values(ctx));
+    const { bkCardMove, bkCardsFollow, svcCardFollows } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, STEP_NO = 0, asStep = (_no, go) => go(), BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${ends}\n${words}\n${door}\n${block}\nreturn { bkCardMove, bkCardsFollow, svcCardFollows };`)(...Object.values(ctx));
     const { said, failed } = more.list ? (await svcCardFollows(...moves[0])) || {} : await bkCardsFollow(moves.map((m) => bkCardMove(...m)), moves.length > 1);
     return { blocks: S.settings.pages[0].blocks, home: S.settings.blocks, writes, said, failed: !!failed, toasts };
   };
@@ -334,6 +335,9 @@ const lift = (file, name, ctx = {}) => {
   ok('979: one service shown twice on a page is one service: both cards follow, as before', same(await each(short, { price_cents: 2500 }, [short]), [{ heading: 'Haircut', text: '30 minutes · $25' }, { heading: 'Haircut', text: '30 minutes · $25' }]));
   const offered = [{ ...short, offering_id: 'o1' }, { ...twin, offering_id: 'o2' }], S2 = line('Haircut', '$20');
   ok('979: and from the services list', same((await follow(cards([{ ...ONE }, { ...ONE }]), [[{ ...S2, name: 'Fringe trim' }, S2]], { list: true, types: offered })).blocks[0].cards, [{ ...ONE, heading: 'Fringe trim' }, ONE]));
+  // builder item 1171: Undo waits for this, and every other Undo behind it, so what Bookings has is not waited for without end
+  { const got = await Promise.race([follow(cards(shorts), [[line('Haircut', '$45'), line('Haircut', '$40')]], { list: true, hangs: true }), new Promise((yes) => setTimeout(() => yes(null), 2000))]);
+    ok('1171: a service saved, and Bookings doesn’t answer: given up in time, and it says where to look', !!got && got.writes === 0 && same(got.toasts, [['The card on Book a visit may still say the old words. Look there before you publish.', true]]), JSON.stringify(got && got.toasts)); }
   const byList = await follow(cards(shorts), [[line('Haircut', '$45'), line('Haircut', '$40')]], { list: true, types: [short, { ...long, offering_id: 'o1' }] });
   ok('859: the services list says nothing of it either', !byList.toasts.length && !byList.writes, JSON.stringify(byList.toasts));
 
