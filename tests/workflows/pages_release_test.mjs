@@ -173,6 +173,48 @@ ok('the build says which commit it is, for the release to read', /printf '\{"com
 const HEADERS = read('_headers');
 ok('…and nothing keeps that file', /^\/version\.json\n {2}Cache-Control: no-store$/m.test(HEADERS));
 
+// ── A long list is a list (builder item 1284) ────────────────────────────────
+// The real build-public.sh in a made-up repository, with a stand-in for node: files of ours that got into an asset
+// folder are refused, a few of them and thousands of them. It used to ask `find … | grep -q .` with pipefail on: grep
+// stopped reading at the first name, find failed on the closed pipe, and a long list read as an empty one.
+const leakDir = await Deno.makeTempDir({ prefix: 'build-public-test-' });
+await Deno.mkdir(`${leakDir}/bin`);
+await Deno.writeTextFile(`${leakDir}/bin/node`, '#!/bin/bash\nexit 0\n');
+await Deno.chmod(`${leakDir}/bin/node`, 0o755);
+async function buildWith(files) {
+  const repo = await Deno.makeTempDir({ dir: leakDir });
+  await Deno.mkdir(`${repo}/scripts`); await Deno.mkdir(`${repo}/life`);
+  await Deno.copyFile(new URL('scripts/build-public.sh', ROOT), `${repo}/scripts/build-public.sh`);
+  await Deno.writeTextFile(`${repo}/index.html`, '<h1>hi</h1>');
+  for (const f of files) await Deno.writeTextFile(`${repo}/life/${f}`, 'x');
+  const { code, stderr } = await new Deno.Command('bash', { args: [`${repo}/scripts/build-public.sh`], cwd: repo, stdout: 'null', stderr: 'piped', env: { PATH: `${leakDir}/bin:${Deno.env.get('PATH')}`, BUILD_OUT: `${repo}/out`, COMMIT_REF: 'c'.repeat(40) } }).output();
+  return { code, said: text.decode(stderr) };
+}
+const ours = (n, end) => Array.from({ length: n }, (_, i) => `made-up-file-with-a-longer-name-number-${i}${end}`);
+let leak = await buildWith(['photo.jpg']);
+ok('a build with nothing of ours in it goes through', leak.code === 0, leak.said.trim().slice(0, 160));
+leak = await buildWith(['photo.jpg', 'one.ts', 'two.sql', 'three.md']);
+ok('three files of ours among the pages: refused, by name', leak.code === 1 && leak.said.includes('REFUSING') && ['one.ts', 'two.sql', 'three.md'].every((f) => leak.said.includes(f)), leak.said.trim().slice(0, 160));
+leak = await buildWith(ours(5000, '.ts'));
+ok('five thousand of them: refused too', leak.code === 1 && leak.said.includes('REFUSING'), `ended ${leak.code}`);
+ok('…saying how many, with the first of them and not all', /\b5000\b/.test(leak.said) && leak.said.split('\n').length < 60, `${leak.said.split('\n').length} lines`);
+await Deno.remove(leakDir, { recursive: true });
+
+// The publish journey (scripts/publish-journey.sh) asks a page whether the business's name is in it, the same way. Its own
+// question, run on a page longer than a pipe holds: with the name near the top, with the name at the end, without it.
+const JOURNEY = read('scripts/publish-journey.sh');
+const asks = JOURNEY.match(/^has_name\(\) \{.*\}.*$/m)?.[0] || '';
+async function hasName(page, name) {
+  const run = new Deno.Command('bash', { args: ['-c', `set -euo pipefail\n${asks}\nname="$1"; page=$(cat); if has_name "$page"; then echo yes; else echo no; fi`, '-', name], stdin: 'piped', stdout: 'piped', stderr: 'null' }).spawn();
+  const w = run.stdin.getWriter(); await w.write(new TextEncoder().encode(page)); await w.close();
+  return text.decode((await run.output()).stdout).trim();
+}
+const longPage = '<p>words</p>\n'.repeat(60000), shop = 'Marlow\'s [Kitchen] & Co*';
+const answers3 = [await hasName(`<h1>${shop}</h1>${longPage}`, shop), await hasName(`${longPage}<h1>${shop}</h1>`, shop), await hasName(longPage, shop)];
+ok('the publish journey finds a name on a long page, and only when it stands there', answers3.join() === 'yes,yes,no', answers3.join());
+ok('…and asks that way all three times, never through a pipe that stops early', (JOURNEY.match(/has_name "\$page"/g) || []).length === 3 && !/\$page" \| grep/.test(JOURNEY));
+ok('offline is believed only when the address answered: a page that couldn\'t be fetched isn\'t "gone"', /page=\$\(curl -sS -L --max-time 20 "\$url"\) && ! has_name "\$page" && \{ gone=yes; break; \}/.test(JOURNEY));
+
 // ── Are the live pages this commit's? (scripts/pages-live.sh) ────────────────
 // The real script, in a real repository, with a stand-in curl that answers the way the
 // live site's /version.json does. No network.

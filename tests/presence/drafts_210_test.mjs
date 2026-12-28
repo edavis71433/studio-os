@@ -990,7 +990,7 @@ for (const [what, table, id, more] of [['its invoice names the other', 'presence
   start(); Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); Object.assign(rowIn(table, id), more);
   db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' });
   const r = await list(), s = await press('invoice');
-  ok(`D4b someone with two businesses, one of them archived, and ${what}: still drafted, and it goes`, !!of(r, 'invoice') && s.status === 200 && mail.out.length === 1, JSON.stringify([left(r, 'invoice'), s.status, s.message]));
+  ok(`D4b someone with two businesses, one of them archived, and ${what}: still drafted, and it goes`, !!of(r, 'invoice') && s.status === 200 && mail.out.length === 1, JSON.stringify([r.status, r.data?.failed, !!of(r, 'invoice'), left(r, 'invoice'), s.status, s.message, mail.out.map((m) => m.subject)]));
 }
 // two people at one customer. A dispute over the other one's own business, named by its invoice or by its deal, says nothing of this one
 for (const [what, bill, dealt] of [['its invoice', { customer_client_id: CLIENT_B }, {}], ['its deal', {}, { converted_client_id: CLIENT_B }], ['its invoice, on a deal that became this customer', { customer_client_id: CLIENT_B }, { converted_client_id: CLIENT_A }]]) {

@@ -26,6 +26,8 @@ async function open(page: Page, read: unknown = editorRead(), extra: Record<stri
   await expect(page.locator('.pp')).toBeVisible();
 }
 const isPhone = (page: Page) => (page.viewportSize()?.width || 0) < 761;
+/** Where each one's top stands, all read in one go: a box that was just typed in is still being scrolled to, and between two reads the page moves on (builder 1108). */
+const tops = (page: Page, ...sels: string[]) => page.evaluate((all) => all.map((sel) => Math.round(document.querySelector(sel)!.getBoundingClientRect().top)), sels);
 const money = (c: number) => { const v = c / 100; return '$' + v.toLocaleString('en-US', Number.isInteger(v) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 
 test.describe('290: the editor redraws what a price change moves', () => {
@@ -93,16 +95,15 @@ test.describe('295: small editor faults', () => {
 
   test('Discount and Tax share a row; How they’ll pay has its own', async ({ page }) => {
     await open(page);
-    const top = (sel: string) => page.locator(sel).evaluate((el) => Math.round(el.getBoundingClientRect().top));
-    expect(Math.abs((await top('#edDiscMode')) - (await top('#edTax')))).toBeLessThanOrEqual(2);
-    expect(await top('#edPay')).toBeLessThan(await top('#edTax'));
+    const [disc, tax, pay] = await tops(page, '#edDiscMode', '#edTax', '#edPay');
+    expect(Math.abs(disc - tax)).toBeLessThanOrEqual(2);
+    expect(pay).toBeLessThan(tax);
   });
 
   // builder item 996: on a phone "$1,200.50" was cut beside its kind, so Discount had been given a row of its own
   test('…with an amount in it too: all of the amount shows, and what is said under each can be read', async ({ page }) => {
     await open(page);
-    const top = (sel: string) => page.locator(sel).evaluate((el) => Math.round(el.getBoundingClientRect().top));
-    const share = async () => expect(Math.abs((await top('#edDiscMode')) - (await top('#edTax')))).toBeLessThanOrEqual(2);
+    const share = async () => { const [disc, tax] = await tops(page, '#edDiscMode', '#edTax'); expect(Math.abs(disc - tax)).toBeLessThanOrEqual(2); };
     const type = async (sel: string, words: string) => { await page.locator(sel).fill(words); await page.locator(sel).press('Tab'); };
     await page.locator('#edDiscMode').selectOption('fixed');
     await type('#edDisc', '$1,200.50');

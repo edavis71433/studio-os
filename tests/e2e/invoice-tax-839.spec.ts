@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // Builder 839: sales tax on an invoice. The sum is the server's (tests/presence/invoice_tax_839_test.mjs);
@@ -140,6 +140,9 @@ test('the deal: one tick taxes the invoice, and a recurring one says its tax is 
   const rec = { id: 'rec-839', title: 'Website care', amount_cents: 10000, every: 'month', next_on: '2027-01-01', times: null, sent_count: 0, status: 'active', paused_reason: '', taxed: true };
   await installApp(page, { api: api({ recurring: [rec] }) as never }); const sent = await writes(page);
   const open = async () => { await page.goto(`/pipeline.html?deal=${CLIENT_DEAL}&dtab=billing`); await expect(page.locator('#sendInvoice')).toBeVisible(); };
+  // After a save the page reads the deal again. Left in the middle of that, now and then one read went past the answers here to the real
+  // address, where the guard refuses it and the whole machine ends red (builder 1217). So it is left once it has finished reading
+  const openAgain = async () => { await settled(page); await open(); };
   await open();
   await expect(page.locator('[data-rec="rec-839"]')).toContainText('$100 plus tax every month');
   await page.locator('#sendInvoice').click();
@@ -151,13 +154,13 @@ test('the deal: one tick taxes the invoice, and a recurring one says its tax is 
   await expect.poll(() => sent.length).toBe(1);
   // sales item 446: the line prints on the client's invoice, so it never says the deal's own title ("Corner Café" here)
   expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, send: false, lines: [{ label: 'Invoice', amount_cents: 10000, taxed: true }] });
-  await open(); await page.locator('#setupRecurring').click();
+  await openAgain(); await page.locator('#setupRecurring').click();
   const form = page.locator('#recForm');
   await form.locator('[data-rf="title"]').fill('Care'); await form.locator('[data-rf="amt"]').fill('50');
   await form.getByRole('checkbox', { name: /Add tax to each one, at the rate in Settings the day it goes out \(9\.5% now\)/ }).check();
   await form.getByRole('button', { name: 'Save, start later' }).click();
   await expect.poll(() => sent.length).toBe(2); expect(sent[1].body).toMatchObject({ amount_cents: 5000, taxed: true, start: false });
-  await open(); await page.locator('[data-rec-change="rec-839"]').click();
+  await openAgain(); await page.locator('[data-rec-change="rec-839"]').click();
   await page.locator('#recForm-rec-839 [data-rf="tax"]').uncheck(); await page.locator('#recForm-rec-839').getByRole('button', { name: 'Save changes' }).click();
   await expect.poll(() => sent.length).toBe(3); expect(sent[2].body).toEqual({ taxed: false });
 });

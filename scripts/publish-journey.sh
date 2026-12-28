@@ -100,16 +100,19 @@ url=$(curl -sS -H "Authorization: Bearer $NETLIFY_TEST_TOKEN" "$NETLIFY/sites/$S
 [ -n "$url" ] || fail "Netlify didn't say the test site's address."
 name=$(rest "presence_identity?site_id=eq.$site&select=business_name" | jq -r '.[0].business_name // empty')
 [ -n "$name" ] || fail "The site has no business name to look for on its page."
+# asked without a pipe: with pipefail on, `… | grep -q` can read a long page as one without the name (builder item 1284)
+has_name() { case "$1" in *"$name"*) return 0 ;; *) return 1 ;; esac; }
 page=""
-for _ in $(seq 1 24); do page=$(curl -sS -L --max-time 20 "$url" || true); printf '%s' "$page" | grep -qF "$name" && break; sleep 5; done
-printf '%s' "$page" | grep -qF "$name" || fail "The published site didn't answer with its own name."
+for _ in $(seq 1 24); do page=$(curl -sS -L --max-time 20 "$url" || true); has_name "$page" && break; sleep 5; done
+has_name "$page" || fail "The published site didn't answer with its own name."
 note "Up: the published site answers, with its own name."
 
 # ── 5. Offline ───────────────────────────────────────────────────────────────────
 code=$(curl -sS -o "$WORK/offline.json" -w '%{http_code}' -X POST -H "x-dds-user-jwt: $JWT" -H 'Content-Type: application/json' --data '{}' "$P/site/offline") || code=000
 [ "$code" = 200 ] || fail "POST /site/offline answered HTTP $code."
 gone=""
-for _ in $(seq 1 24); do page=$(curl -sS -L --max-time 20 "$url" || true); printf '%s' "$page" | grep -qF "$name" || { gone=yes; break; }; sleep 5; done
+# only an address that answered can say so: a page that couldn't be fetched isn't gone
+for _ in $(seq 1 24); do page=$(curl -sS -L --max-time 20 "$url") && ! has_name "$page" && { gone=yes; break; }; sleep 5; done
 [ -n "$gone" ] || fail "The site still showed itself two minutes after going offline."
 note "Offline: the address shows the holding page, not the site."
 note "Cleaned up: the test site is deleted at Netlify when the run ends."

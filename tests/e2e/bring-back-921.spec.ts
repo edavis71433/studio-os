@@ -113,6 +113,12 @@ async function removeFromCard(page: Page, title: string) {
   await expect(rm).toHaveText('Remove it? You can put it back.');
   await rm.click();
 }
+/** Opens a post, and waits until the writing screen has put the cursor in its words. That comes a moment after it shows, and
+ *  what a test types in another box just then lands in the words instead. */
+async function write(page: Page, title: string) {
+  await card(page, title).locator('.bl-title button').click();
+  await expect(page.locator('.bs-body')).toBeFocused();
+}
 /** The writing screen's Remove post: opens the post and presses it; the question is left open. */
 async function askInWritingScreen(page: Page, title: string) {
   await card(page, title).locator('.bl-title button').click();
@@ -402,7 +408,7 @@ test.describe('builder 921: the keyboard keeps its place', () => {
 test('builder 921: an address typed by hand that a removed post had goes back, and everything else is saved', async ({ page }) => {
   const w = await open(page);
   await removeFromCard(page, 'Summer patio is open');
-  await card(page, 'Our autumn squash soup').locator('.bl-title button').click();
+  await write(page, 'Our autumn squash soup');
   const settings = async () => { if (isPhone(page)) await page.locator('.bs-tools .bs-set').click(); await expect(page.locator('#bsSlug')).toBeVisible(); };
   const done = async () => { if (isPhone(page)) await page.locator('.bs-card').getByRole('button', { name: 'Done' }).click(); };
   const soup = () => w.rows.posts.find((p) => p.id === SOUP)!;
@@ -460,8 +466,7 @@ test('builder 921: words that couldn’t be saved don’t go out without them', 
 test('builder 921: a new post with a removed one’s title takes the next free address, and publishes', async ({ page }) => {
   const w = await open(page);
   await removeFromCard(page, 'Summer patio is open');
-  const soup = card(page, 'Our autumn squash soup');
-  await soup.locator('.bl-title button').click();
+  await write(page, 'Our autumn squash soup');
   await page.locator('.bs-title').fill('Summer patio is open');
   await expect.poll(() => w.rows.posts.find((p) => p.id === SOUP)?.title).toBe('Summer patio is open');
   await page.locator('.bs-pub').click();

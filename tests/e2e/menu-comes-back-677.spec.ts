@@ -132,6 +132,7 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
       await expect.poll(() => read.asked).toBe(asked);
     }
     await expect(frame(page).getByRole('status')).toContainText(SORRY);
+    await nextIsDue(page, 4);   // as the test above: the page has heard the fourth fail, so its next try is set before the clock moves on
     let drop = () => { /* set once the next try has gone out */ };
     read.how = (r) => new Promise<void>((done) => { drop = () => { void gone(r).then(done); }; });
     await page.clock.runFor(30_100);

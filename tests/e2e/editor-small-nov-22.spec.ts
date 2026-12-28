@@ -138,10 +138,11 @@ test.describe('finding a section, and the dock (builder items 324 and 326)', () 
     await expect(page.locator('#settingsPanel')).toHaveAttribute('data-mode', 'core');
     const below = () => page.locator('#settingsPanel #bizHoursH').evaluate((h) => Math.round(h.getBoundingClientRect().top - h.closest('.dc-panel-scroll')!.getBoundingClientRect().top));
     await expect(page.locator('#socialRows > *')).toHaveCount(0);
-    expect(Math.abs(await below()), 'at the top before the boxes are drawn').toBeLessThan(3);
+    // within 10: while the panel slides in on a phone, Safari can be a few pixels off; without the cure it is 20 to 44
+    await expect.poll(async () => Math.abs(await below()), { message: 'at the top before the boxes are drawn' }).toBeLessThan(10);
     letGo();
     await expect(page.locator('#socialRows .field')).toHaveCount(8);
-    await expect.poll(async () => Math.abs(await below()), { message: 'and once they are' }).toBeLessThan(3);
+    await expect.poll(async () => Math.abs(await below()), { message: 'and once they are' }).toBeLessThan(10);
   });
 
   test('someone who scrolled on from Hours stays where they are when the Social links boxes come', async ({ page }) => {

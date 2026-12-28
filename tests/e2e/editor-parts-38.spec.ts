@@ -26,10 +26,13 @@ async function holdPart(page: Page, how: { refuse?: boolean; part?: RegExp } = {
 }
 const partIn = (page: Page) => page.evaluate(() => !!((window as unknown as { __ddsParts?: Record<string, boolean> }).__ddsParts || {}).edit);
 
-async function openEditor(page: Page, hash = '') {
+/** `held`: Edit mode's part, when a test holds it back. Then not until "load": the page asks for the part last of all, once its own
+ *  reads are in, which can be before "load", and "load" waits for every script that was asked for, so it would never come. */
+async function openEditor(page: Page, hash = '', held?: { asked: () => number }) {
   await installApp(page, { api: { ...API, '/settings': { data: SETTINGS }, 'PUT /identity': (sent: Record<string, unknown>) => ({ data: sent }) } });
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE_HTML(SECTIONS) }));
-  await page.goto('/presence.html' + hash);
+  await page.goto('/presence.html' + hash, held ? { waitUntil: 'commit' } : {});
+  if (held) await expect.poll(() => held.asked(), { message: 'the page has started, and asks for the part' }).toBeGreaterThan(0);
 }
 
 test.describe('the editor in parts (item 38)', () => {
@@ -38,7 +41,7 @@ test.describe('the editor in parts (item 38)', () => {
     const asked: string[] = [];
     page.on('request', (r) => { if (r.url().startsWith(new URL(page.url() === 'about:blank' ? 'http://x' : page.url()).origin) || /\/presence[.-]/.test(r.url())) asked.push(new URL(r.url()).pathname); });
     try {
-      await openEditor(page);
+      await openEditor(page, '', part);
       await expect(page.locator('#ssStatus')).not.toBeEmpty();
       // the page brings its styles and its core, and nothing else of the editor's, with it
       expect(asked).toEqual(expect.arrayContaining(['/presence.html', '/presence.css', '/presence-core.js']));
@@ -55,7 +58,7 @@ test.describe('the editor in parts (item 38)', () => {
   test('Edit site waits for its part, then draws the canvas', async ({ page }) => {
     const part = await holdPart(page);
     try {
-      await openEditor(page);
+      await openEditor(page, '', part);
       await expect(page.locator('#ssStatus')).not.toBeEmpty();
       await page.locator('#btnEditSite').click();
       await expect(page.locator('html')).toHaveClass(/dc-edit/);
@@ -84,7 +87,7 @@ test.describe('the editor in parts (item 38)', () => {
     // the warning covers the whole editor's unsaved changes, not only Edit mode's (found on the phone in CI)
     const part = await holdPart(page);
     try {
-      await openEditor(page, '#business');
+      await openEditor(page, '#business', part);
       await page.locator('#hoursGrid input[type=checkbox]').first().click();
       const warned = await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
       expect(warned).toBe(true);
@@ -97,7 +100,7 @@ test.describe('the editor in parts (item 38)', () => {
     const saves: Array<Record<string, unknown>> = [];
     page.on('request', (r) => { if (r.method() === 'PUT' && /\/functions\/v1\/presence\/identity$/.test(r.url())) saves.push(r.postDataJSON()); });
     try {
-      await openEditor(page, '#business');
+      await openEditor(page, '#business', part);
       const name = page.locator('#f-business_name');
       await expect(name).toHaveValue('Marlow’s Kitchen');
       await name.fill('Marlow’s Kitchen and Bar');

@@ -90,9 +90,12 @@ echo "build-public: $(find "$OUT" -type f | wc -l) files staged"
 # and styles an address that changes with their contents, kept a year (/v/* in _headers).
 # Only dist/ changes: the repo keeps the readable files, and the tests read those.
 node scripts/pack-public.mjs "$OUT"
-# tripwire: server code or docs in dist = the allowlist grew a hole
-if find "$OUT" -name "*.ts" -o -name "*.sql" -o -name "*.md" | grep -q .; then
-  echo "build-public: REFUSING — server/doc file matched the allowlist" >&2
-  find "$OUT" -name "*.ts" -o -name "*.sql" -o -name "*.md" >&2
+# tripwire: server code or docs in dist = the allowlist grew a hole. The names first, then the
+# question (builder item 1284): `find … | grep -q .` with pipefail on read a long list as an empty
+# one, because grep stops at the first name and find then fails on the closed pipe.
+leaked="$(find "$OUT" -name "*.ts" -o -name "*.sql" -o -name "*.md")"
+if [ -n "$leaked" ]; then
+  echo "build-public: REFUSING — server/doc files matched the allowlist: $(printf '%s\n' "$leaked" | wc -l | tr -d ' ') of them, the first ones here" >&2
+  printf '%s\n' "$leaked" | sed -n '1,40p' >&2
   exit 1
 fi
