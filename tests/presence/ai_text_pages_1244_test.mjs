@@ -106,6 +106,10 @@ const check = async () => { const { snapshot } = await published(); return addPu
   const fresh = (await draft()).data;
   world({ llms_txt: fresh.text });
   ok('B6 the text it writes itself has nothing to say about it', (await check()).warnings.length === 0);
+  // their own privacy page on another website: this site has no page there, but it forwards the address
+  world({ llms_txt: '# Example Lamps\n\n[Privacy](https://lamps.example/privacy/)', privacy_url: 'https://policies.example/lamps' });
+  const { files } = await published();
+  ok('B7 the privacy address is left in peace when it is forwarded to their own page elsewhere', !drawn(files, '/privacy/') && /^\/privacy\/? +https:\/\/policies\.example\/lamps\b/m.test(files['_redirects'] || '') && (await check()).warnings.filter((w) => w.field === 'settings.llms_txt').length === 0 && (await draft()).data.note === undefined, JSON.stringify([files['_redirects'], (await draft()).data.note]));
 }
 
 // ═══ C · the rule, for the lists that take it next ═══

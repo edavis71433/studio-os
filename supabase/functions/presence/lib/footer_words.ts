@@ -177,6 +177,7 @@ export function sitePaths(c: {
 export function closedLinks(text: unknown, c: Parameters<typeof sitePaths>[0], offeringPath: string, hosts: Array<string | null | undefined> = []): string[] {
   const open = sitePaths(c, offeringPath, hosts), out = new Set<string>();
   for (const p of c.settings?.pages || []) if (p?.access === 'password') open.delete(`/${p.slug}/`);
+  if (privacyAway(c.settings?.privacy, hosts)) open.add('/privacy/');   // it forwards to the owner's own page elsewhere
   const forwarded = (c.redirects || []).map((r) => String(r?.from_path || '')).filter((f) => f.endsWith('*')).map((f) => f.slice(0, -1));
   for (const m of String(text || '').matchAll(/\]\(\s*(\/(?!\/)[^\s)]*)|https?:\/\/[^\s<>()[\]"'`]+/gi)) {
     let at = m[1] || '';

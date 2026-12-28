@@ -25,5 +25,5 @@ export const answersIn = (fields: unknown): Array<[string, string]> => Object.en
  *  the quote under a reply send back. A message that is only a list of answers comes back whole, as it always did. Pure. */
 export function ownWords(message: unknown, fields: unknown): string {
   const m = String(message ?? '');
-  return answersIn(fields).map(([, v]) => v).filter((v) => m.startsWith(`${v}\n\n`)).sort((a, b) => b.length - a.length)[0] ?? m;
+  return answersIn(fields).map(([, v]) => v).filter((v) => v === m || m.startsWith(`${v}\n\n`)).sort((a, b) => b.length - a.length)[0] ?? m;
 }

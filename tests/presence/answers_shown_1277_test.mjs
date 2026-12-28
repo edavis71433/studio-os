@@ -188,6 +188,10 @@ const old = (n, more = {}) => ({ id: `12770000-0000-4000-9000-${String(n).padSta
   const reply = acks()[0]?.html || '';
   ok('a reply from Messages goes, and quotes the same', r.status === 200 && reply.includes('Yes, we can.') && reply.includes('Seven lanterns, please.') && !/budget|What do you need/i.test(reply), `${r.status} ${reply.length}`);
   ok('a message that is only a list of answers is quoted whole, as before', ownWords('Your name: Sam\nBest time to call: Morning', { name: 'Sam', best_time: 'Morning', __form: 'call_back' }) === 'Your name: Sam\nBest time to call: Morning');
+  // they began with their own name on a line of its own: the name is an answer too, and must not be all that is quoted
+  const signed = 'Sam Lee\n\nSeven lanterns, please.';
+  ok('a message that begins with their own name is quoted whole', ownWords(signed, { name: 'Sam Lee', message: signed, __form: 'quote' }) === signed, ownWords(signed, { name: 'Sam Lee', message: signed, __form: 'quote' }));
+  ok('…and without the answers under it, when there are some', ownWords(`${signed}\n\nRough budget: $5,000+`, { name: 'Sam Lee', message: signed, budget: '$5,000+', __form: 'quote' }) === signed);
 }
 
 await settled();
