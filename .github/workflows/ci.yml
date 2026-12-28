@@ -59,6 +59,11 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: "2.9.1"
+      # Builder item 1209: what the suites load from outside stays here between runs, under its list's own checksum.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/deno/remote/https/cdn.jsdelivr.net
+          key: test-helpers-${{ hashFiles('tests/outside-helpers.lock') }}
       - name: Typecheck edge functions
         run: deno check supabase/functions/*/index.ts
       - name: Pure test sweep (+ golden render)
@@ -74,7 +79,7 @@ jobs:
           PURE_LIST: scripts/evening-suites.txt
         run: bash scripts/ci-pure-tests.sh
       - name: The pure sweep's own proof (a FAIL line fails it, a suite that ran nothing is a skip, the evening run)
-        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/pure_sweep_test.mjs
+        run: deno run --allow-read --allow-write --allow-run --allow-env --allow-net tests/workflows/pure_sweep_test.mjs
       # Only the deploy gate checked this before Nov 8 2026, so a clash showed up at deploy time.
       - name: Migrations (fenced files intact; numbers unique)
         run: |

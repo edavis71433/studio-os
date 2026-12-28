@@ -1,5 +1,5 @@
 // ── Builder item 753: the pure sweep can't count a failed check, or a suite that ran nothing, as a pass ──
-//   deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/pure_sweep_test.mjs
+//   deno run --allow-read --allow-write --allow-run --allow-env --allow-net tests/workflows/pure_sweep_test.mjs
 // Runs the real sweep, scripts/ci-pure-tests.sh, on stand-in suites in a folder of their own:
 //   · a suite that prints "FAIL" and then ends normally (19 suites did that until Dec 13, 405
 //     checks that could never fail) fails the sweep and is named;
@@ -9,6 +9,7 @@
 //     "integration tiers skipped" note are counted as they always were.
 // Then it holds the 19 suites to their own last line, so none can print FAIL and exit 0 again.
 // Builder item 736: it runs the evening run's rule on stand-ins too (PINNED_AT=evening and a list).
+// Builder item 1209: what the suites load from outside is fetched once, before them, from a made-up address on this machine.
 // Builder item 885: and the one read of the migrations that every suite is handed, and the nightly strict run.
 // ci.yml runs this file on every pull request and push to main (tests/workflows/ci_scope_test.mjs
 // holds that), and the release runs ci.yml as its first gate.
@@ -25,13 +26,14 @@ const text = new TextDecoder();
 // A folder with tests/presence/ holding the suites given, and the sweep run from it as ci.yml runs
 // it from the repository's root.
 // The real tests/presence/clock.mjs goes beside them, for the evening run's cases (builder item 736).
-async function sweep(suites, { env = {}, list = null, beside = {} } = {}) {
+async function sweep(suites, { env = {}, list = null, beside = {}, helpers = null } = {}) {
   const dir = await Deno.makeTempDir({ prefix: 'pure-sweep-' });
   try {
     await Deno.mkdir(`${dir}/tests/presence`, { recursive: true });
     await Deno.copyFile(path('tests/presence/clock.mjs'), `${dir}/tests/presence/clock.mjs`);
     for (const [name, body] of Object.entries(suites)) await Deno.writeTextFile(`${dir}/tests/presence/${name}_test.mjs`, body);
     if (list) await Deno.writeTextFile(`${dir}/list.txt`, list);
+    if (helpers) await Deno.writeTextFile(`${dir}/tests/outside-helpers.lock`, JSON.stringify({ version: '4', remote: helpers }));
     for (const [name, body] of Object.entries(beside)) await Deno.writeTextFile(`${dir}/tests/presence/${name}`, body);
     const out = await new Deno.Command('bash', { args: [SWEEP], cwd: dir, env: { DENO, TIME_TRAVEL_DAYS: '', PINNED_AT: '', PURE_LIST: list ? `${dir}/list.txt` : '', ...env }, stdout: 'piped', stderr: 'piped' }).output();
     return { code: out.code, log: text.decode(out.stdout) + text.decode(out.stderr) };
@@ -101,6 +103,60 @@ const PURE_THEN_NOTE = `console.log('PASS  one'); console.log('\\n(integration t
   ok('…and nothing when they could not be read, so each reads them itself and says what is wrong', (await shown('Deno.exit(1);')).join() === 'nothing,nothing');
   const started = async (FAKE_PGRST_NOT_NULL) => (await sweep({ a_passes: PASSES }, { beside: { 'strict_run.mjs': `console.log('FAIL  held: ' + Deno.args[0]);` }, env: { FAKE_PGRST_NOT_NULL } })).log;
   ok('the nightly strict run starts each suite through strict_run.mjs, and a pull request\'s run starts it as it is', /^FAIL  held: tests\/presence\/a_passes_test\.mjs$/m.test(await started('all')) && line(await started(''), 'PASS', 'a_passes'));
+}
+
+// Builder item 1209: on Dec 27 the address a parser is loaded from refused one machine for two minutes, and five suites failed.
+{
+  const HELPER = 'export const one = 1;\n';
+  const sha = async (what) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(what)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  let refuse = 0, asked = 0, body = HELPER;
+  const server = Deno.serve({ port: 0, hostname: '127.0.0.1', onListen() {} }, () => {
+    asked++;
+    return asked <= refuse ? new Response('no', { status: 403 }) : new Response(body, { headers: { 'content-type': 'text/javascript' } });
+  });
+  const url = `http://127.0.0.1:${server.addr.port}/helper.mjs`, helpers = { [url]: await sha(HELPER) };
+  const LOADS = `import { one } from '${url}'; console.log(one === 1 ? 'PASS  one' : 'FAIL  one');`;
+  // two suites load it, on a machine whose Deno has never seen it
+  const run = async (refusals, more = {}) => {
+    refuse = refusals; asked = 0; body = more.body || HELPER;
+    const cache = more.kept || await Deno.makeTempDir({ prefix: 'helpers-' }), deno = `${cache}/deno`;
+    // Deno lets a suite load code from a few known hosts; this stand-in lets it load from this machine too
+    await Deno.writeTextFile(deno, `#!/bin/bash\ndo="$1"; shift; exec '${DENO}' "$do" --allow-import "$@"\n`, { mode: 0o755 });
+    try { return await sweep({ a_loads: LOADS, b_loads: LOADS, c_passes: PASSES }, { helpers: more.helpers || helpers, env: { DENO: deno, DENO_DIR: cache, HELPER_PAUSES: '0 0 0', GITHUB_ACTIONS: '' } }); }
+    finally { if (!more.kept) await Deno.remove(cache, { recursive: true }); }
+  };
+  const says = (r) => (r.log.match(/^FAIL .*$/m) || [''])[0];
+  const ranNone = (r) => r.code === 1 && !/tests\/presence\/\w+_test\.mjs/.test(r.log) && /No suite ran/.test(r.log);
+
+  const twice = await run(2);
+  ok('an address that refuses twice and then answers costs two more tries, and every suite passes', twice.code === 0 && /3 passed, 0 failed/.test(twice.log) && asked === 3, `exit ${twice.code}, asked ${asked} times`);
+  ok('…each refusal is said, with its reason', (twice.log.match(/helper\.mjs didn't come: .*403 Forbidden.* Asking again/g) || []).length === 2);
+  const never = await run(Infinity);
+  ok('one that goes on refusing stops the sweep before any suite runs', ranNone(never) && asked === 4, `exit ${never.code}, asked ${asked} times`);
+  ok('…with one sentence that names the address and the refusal', says(never).includes(url) && /in 4 tries: .*403 Forbidden\. That says nothing about the change itself\. Run this check again/.test(says(never)), says(never));
+  const other = await run(0, { body: 'export const one = 1; // not the same file\n' });
+  ok('another file at the same address stops it too, and is never handed to a suite', ranNone(other) && says(other).includes(url) && /isn't the file whose checksum stands in tests\/outside-helpers\.lock\. Find out why/.test(says(other)), says(other));
+  const unknown = await run(0, { helpers: {} });
+  ok('an address that isn\'t on the list is refused without asking it', ranNone(unknown) && asked === 0 && says(unknown).includes(`${url}, which isn't in tests/outside-helpers.lock`), says(unknown));
+  // the workflows keep Deno's folder from one run to the next
+  const kept = await Deno.makeTempDir({ prefix: 'helpers-kept-' });
+  await run(0, { kept });
+  const again = await run(Infinity, { kept });
+  ok('a copy kept from an earlier run is used without asking, so a refusal can\'t matter', again.code === 0 && asked === 0, `exit ${again.code}, asked ${asked} times`);
+  const changed = await run(Infinity, { kept, helpers: { [url]: await sha('something else') } });
+  ok('…and it is held to the list\'s checksum too', ranNone(changed), says(changed));
+  await Deno.remove(kept, { recursive: true });
+  await server.shutdown();
+
+  // the real list, and the three workflows that run the suites
+  const loaded = new Set([...Deno.readDirSync(path('tests/presence'))].filter((e) => e.name.endsWith('.mjs')).flatMap((e) =>
+    [...Deno.readTextFileSync(path(`tests/presence/${e.name}`)).matchAll(/^(?:(?:import|export|\}) *(?:[^/'"`\n]* from *)?|(?:[^/'"`\n]*[^/'"`\n.\w])?import *\( *)['"](https?:\/\/[^'"]+)/gm)].map((m) => m[1])));
+  const listed = Object.keys(JSON.parse(Deno.readTextFileSync(path('tests/outside-helpers.lock'))).remote);
+  ok('tests/outside-helpers.lock names exactly what the suites load from outside', loaded.size > 0 && [...loaded].sort().join() === listed.sort().join(), [...loaded].join(', '));
+  const KEEPS = /- uses: actions\/cache@\S+ # v\S+\n {8}with:\n {10}path: ~\/\.cache\/deno\/remote\/https\/cdn\.jsdelivr\.net\n {10}key: test-helpers-\$\{\{ hashFiles\('tests\/outside-helpers\.lock'\) \}\}\n/;
+  const running = [...Deno.readDirSync(path('.github/workflows'))].map((e) => e.name).filter((n) => /^ {8}run: bash scripts\/ci-pure-tests\.sh$/m.test(Deno.readTextFileSync(path(`.github/workflows/${n}`)))).sort();
+  const forgets = running.filter((n) => { const wf = Deno.readTextFileSync(path(`.github/workflows/${n}`)); return !(wf.search(KEEPS) > 0 && wf.search(KEEPS) < wf.search(/^ {8}run: bash scripts\/ci-pure-tests\.sh$/m)); });
+  ok('every workflow that runs the suites keeps them from one run to the next', running.length >= 3 && forgets.length === 0 && listed.every((u) => new URL(u).host === 'cdn.jsdelivr.net'), `${running.join(', ')}${forgets.length ? `; not in ${forgets.join(', ')}` : ''}`);
 }
 
 // Builder item 736: the evening run. A suite pinned at 10 am Pacific on Nov 22 that takes the UTC

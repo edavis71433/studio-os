@@ -1,0 +1,7 @@
+{
+  "version": "4",
+  "remote": {
+    "https://cdn.jsdelivr.net/npm/acorn-walk@8.3.4/dist/walk.mjs": "9b72aa865dfb39ddf66526ddf0cad21b9214d5ca281605271ff7c2f0acd7bd1d",
+    "https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.mjs": "402f6759c744ea2ca501c1dc4ded8b1c54c9066cc7a741837057dcb68bc64c93"
+  }
+}
