@@ -12,8 +12,9 @@ export function cleanLibraryName(raw: unknown): string {
 }
 
 /** Validate a single saveable block by running it through the ONE block validator.
- *  Returns the validated (stored-shape) block, or null if it isn't a real block. */
+ *  Returns the validated (stored-shape) block, or null if it isn't a real block. A form keeps its
+ *  unfinished questions (builder item 1242): the page leaves them out, the saved copy doesn't lose them. */
 export function validateLibraryBlock(raw: unknown): SiteBlock | null {
-  const blocks = validateBlocks(Array.isArray(raw) ? raw : [raw]);
+  const blocks = validateBlocks(Array.isArray(raw) ? raw : [raw], true);
   return blocks.length ? blocks[0] as SiteBlock : null;
 }

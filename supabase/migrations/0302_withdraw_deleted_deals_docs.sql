@@ -9,7 +9,6 @@
 -- 'deal_deleted', so restoring one of those deals puts them back too. A signed agreement is
 -- never touched. Safe to run twice: the second run finds nothing still sent and changes nothing.
 -- It reports what it changed.
--- Production on Nov 29 2026: 1 sent proposal and 1 sent agreement, on 1 of the 3 deleted deals.
 with p as (
   update public.presence_proposals x
      set status = 'withdrawn', withdrawn_at = now(), withdrawn_why = 'deal_deleted'

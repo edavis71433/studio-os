@@ -19,10 +19,12 @@
 // throws, and the caller changes nothing. Loaded only when one of them asks.
 import { svc, mustRows } from './db.ts';
 import { tableMissing } from './table_missing.ts';
-import { RESERVED_NAMES } from './reserved_store.ts';
+import { RESERVED_NAMES, readReservedJsonOrThrow } from './reserved_store.ts';
 import { swapPostImage } from './blog.ts';
 import { mediaIdsIn, repointSettingsMedia } from './dam.ts';
 import { PAGE_KEEP_DAYS } from './site_trash.ts';
+import { placeMapFor, placeMapShown, type PlaceMapLoc } from './place_map_core.ts';
+import type { SnapshotContent } from './render_types.ts';
 
 export interface FilePlace {
   surface: string;    // what kind of place, for the link on the file's panel
@@ -138,6 +140,33 @@ async function find(siteId: string, id: string): Promise<Found[]> {
   for (const p of pages) add({ key: `deleted page ${p.id}`, surface: 'removed', label: 'a deleted page', hidden: true,
     ...(mediaIdsIn([p.page]).has(id) ? { move: (to: string) => ({ path: `presence_deleted_pages?id=eq.${p.id}&site_id=eq.${siteId}`, patch: { page: (repointSettingsMedia({ pages: [p.page] }, id, to).pages as unknown[])[0] } }) } : {}) });
   return out;
+}
+
+// ── The map drawn of the address (builder item 1280) ──
+// No setting names it, only the server's own note (lib/place_map.ts), so Files said "Not on your site" of a map the Contact
+// page shows, and whoever tidied up what isn't used took it off the site without a word. Files names it now. It still holds
+// nothing back: deleting it in Files is how it is taken off.
+export interface MapRead { note: unknown; loc: PlaceMapLoc }
+/** The note and the main address, or null when one couldn't be read. */
+export async function readMap(siteId: string): Promise<MapRead | null> {
+  const [note, loc] = await Promise.all([
+    readReservedJsonOrThrow(siteId, RESERVED_NAMES.placeMap).then((n) => ({ n }), () => null),
+    svc(`presence_locations?site_id=eq.${siteId}&order=created_at.asc&limit=1&select=address_line1,address_line2,city,region,postal_code,country,goes_to_customers`).catch(() => null),
+  ]);
+  return note && loc?.ok && Array.isArray(loc.json) ? { note: note.n, loc: loc.json[0] } : null;
+}
+/** Which photo is the map and where the site shows it, by the rule its pages are drawn with (placeMapShown); null when no
+ *  page does: the address changed, or every place for a map has a picture of its own. Pure. */
+export function mapUse(read: MapRead, settings: Record<string, unknown> | null, library: Array<{ id: string; payload?: unknown }>): { id: string; label: string } | null {
+  const map = placeMapFor(read.note, read.loc);
+  if (!map) return null;
+  const saved = new Map(library.map((it) => [String(it.id).toLowerCase(), it.payload]));
+  // the sections as they are stored: one linked to a saved section shows what that holds, and a picture is named by its id
+  const maps = (blocks: unknown) => (Array.isArray(blocks) ? blocks : []).map((b) => (b?.type === 'linked' ? saved.get(String(b.ref || '').toLowerCase()) : b) as Record<string, unknown> | undefined)
+    .filter((b) => b?.type === 'map').map((b) => ({ type: 'map', address: b!.address, image: b!.image_media_id ? {} : null }));
+  const pages = (Array.isArray(settings?.pages) ? settings!.pages as Array<Record<string, unknown>> : []).filter(Boolean).map((p) => ({ serves: p.serves, access: p.access, blocks: maps(p.blocks) }));
+  const shown = placeMapShown({ blocks: maps(settings?.blocks), pages, place_map: { image: { alt: '', variants: {} }, address: map.address } } as unknown as SnapshotContent['settings']);
+  return shown.image ? { id: map.media_id.toLowerCase(), label: `the map of your address, ${shown.contact ? 'on your Contact page' : 'in a Map section'}` } : null;
 }
 
 const plain = ({ key: _k, move: _m, ...p }: Found): FilePlace => p;

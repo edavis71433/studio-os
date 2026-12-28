@@ -328,8 +328,8 @@ overhall") with delegated decisions — DEFAULTS CHOSEN (recorded, reversible,
 every slice shown to Eric pre-merge): P1 MERGE the-experience→how-we-work
 (301). P2 PUBLISHED-NUMBERS-ONLY — /pricing is the price truth; estimator/
 audit tier amounts stay as live today; positioning changes flagged at merge,
-never invented. P3 Results → FOOTER-DEMOTE until real work publishes (Bacchus
-flips it back). P4 SITEWIDE LIGHT (contact's lone dark skin removed; full dark
+never invented. P3 Results → FOOTER-DEMOTE until real work publishes (the
+first case study flips it back). P4 SITEWIDE LIGHT (contact's lone dark skin removed; full dark
 mode remains a future option). Build order per plan: MS1 nav/IA (one shared
 nav, all pages) → MS2 money-path + MS3 tools-rebrand (parallel) → MS4
 narrative merge → MS5 industries → MS6 entry/legal. MS1 also creates
@@ -338,7 +338,7 @@ PLAN: docs/design/MARKETING-SITE-OVERHAUL.md (recon: 41 pages, 5 auditors) —
 click-depth maps (today's maze vs 6-slot flat nav), page verdicts, slices
 MS1-MS…, ONE shared nav definition. ERIC DECISIONS P1-P4: merge the-experience
 into how-we-work? · the price architecture (audit tiers $99-$899? package
-catalog $3,800/$6,500?) · Results page (publish Bacchus vs footer-demote) ·
+catalog $3,800/$6,500?) · Results page (publish a case study vs footer-demote) ·
 dark mode (contact-only today). Estimator "Package" catalog framing has no
 published counterpart — part of the price-architecture decision.
 
@@ -393,9 +393,9 @@ the no-references pin scans root-level files only (fine today — repo-wide
 grep clean). Gates: 119/0 ×3 projects, sync 28/28, pure 208/0/4.
 ## 📄 DELETE DRAFTS + AN AGREEMENT PER PACKAGE (Eric, 2026-08-07) — AWAITING SQL + DEPLOY
 
-Two asks off the Bacchus deal: "theres no where for me to delete those"
-(two duplicate $3,200 proposal drafts) and "this needs to be included in the
-agreement for my growth package" (his Bacchus scope-of-work PDF).
+Two asks off a client's deal: "theres no where for me to delete those"
+(two duplicate proposal drafts) and "this needs to be included in the
+agreement for my growth package" (his scope-of-work PDF).
 ERIC'S DECISIONS: delete = UNSENT DRAFTS ONLY · one template PER PACKAGE ·
 scope lives INSIDE the agreement (one document, one signature) · Growth
 scope = standard skeleton + fill-in blanks.
@@ -412,16 +412,15 @@ TRACE. Apply 0117 BEFORE the function deploy.
 PACKAGES (65b4e07): DDS_AGREEMENT_LEGAL (§1-19, 14,964 chars) is now ONE
 shared const spliced into every package — verified byte-identical at
 RUNTIME across packages AND byte-identical to the pre-split template, so
-the words a client signs did not change. Packages: growth (cover + the
-Bacchus scope generalized, 25,563 chars) and custom_photo (byte-for-byte
+the words a client signs did not change. Packages: growth (cover + one
+client's scope generalized, 25,563 chars) and custom_photo (byte-for-byte
 carry-over, fixture-snapshotted). A <select> chooser, no inference (guessing
 would put the wrong scope in front of a client); SEEDED tracking protects
 typed work. unfilledBlanks() warns at send on BOTH paths, deliberately
 ignoring the honest degradations ([project fee]) and [Client Name / Title].
 THE GROWTH SCOPE: Eric's PDF was unreadable by the usual tools (subset fonts
 + 1-byte codes); extracted by decoding per-font ToUnicode CMaps. It was
-BACCHUS-SPECIFIC despite "that's the standard package" — Tock, wine club,
-catering, venue rental, 8-page sitemap, Pasadena keywords. Generalized to 25
+written for one client, despite "that's the standard package". Generalized to 25
 marked [BLANKS]; §10 "About search results" kept verbatim (the best
 paragraph in it). ⚠️ TEMPLATE BUILD PACKAGE OWED — Eric has published the
 tier but given no scope; a commented extension point + a test that fails if
@@ -440,7 +439,7 @@ Gates: pure 215/0/4, e2e pipeline+crm 76/0 on desktop+tablet+mobile.
 
 ## 🧾 CRM DEAL PAGE — FOUR FIXES BUILT (Eric, 2026-08-07) — AWAITING DEPLOY
 
-Eric's four asks off the Bacchus deal screenshot. Recon → build → review →
+Eric's four asks off a deal screenshot. Recon → build → review →
 fixes. Commits 09a0281 / b44e4d1 / 7b9370b / ee027bb, R-fixes 21828c7 /
 4e64896 / 16b0d35.
 
@@ -546,7 +545,7 @@ now load-bearing because the kind IS protected.
 YOU" list gives every row ONE action — "Take care of it →" (a navigation) —
 and no way to dismiss, snooze, or mark handled. His screenshot shows 9+
 rows including stale test data ("test 2", "hey", "test") he cannot clear,
-plus real ones (Hettie's FTP-screenshots request, an unpaid $400 deposit,
+plus real ones (a client's request, an unpaid deposit,
 proposal/agreement reminders). A list that only grows is a list he stops
 reading.
 RELATED — the SAME defect class the operator-notification review caught
@@ -612,11 +611,11 @@ SHIPPED (each wave gated + merged + deployed separately):
   deal to-do/next-step sweep riding deal_nudges; client RECEIPT email;
   convert-aware paid copy; 400-day dismissed-notice retention.
   ⚠ NEEDS ERIC: 0127 (retainer_status + deal_task_due kinds) — dormant until.
-#40(Netlify) 1ac1e8c agreements: Growth completed from the Bacchus PDF
+#40(Netlify) 1ac1e8c agreements: Growth completed from Eric's scope PDF
   (GBP access, single approver, content-14-days, PIECEMEAL FEEDBACK rule,
   out-of-scope absorption); custom_photography (direction-NOT-shoot kept
   crisp in 4 places) + template_build (SEO only as bracketed optional; $800
-  decision still open) — every clause traces to Bacchus PDF / docx / site,
+  decision still open) — every clause traces to that PDF / docx / site,
   unsourceable = bracketed. Legal terms: zero drift vs his docx (dup §16
   resolved, signature tokenized). Signed docs byte-frozen by content_hash.
   Blanks 26/24/23 pinned.
@@ -636,11 +635,9 @@ DECISIONS WAITING ON ERIC:
 2. No agreement states a term — want a 12-month term clause so renewal
    reminders can arm?
 3. The $800 SEO add-on (estimator) — still open.
-4. PRICING ON THE SITE — Eric: "i think i need to take the pricing off my site";
-   after weighing it ("Leave it for now", 2026-08-07). Options laid out were:
-   strip numbers keep page / remove entirely (+redirects) / RAISE the anchors
-   (site says "starts around $1,500" while Bacchus closed at $3,200 — the
-   anchor may be low, not wrong). Revisit deliberately, not tonight. NOTE the
+4. PRICING ON THE SITE: open. Eric left it for now (2026-08-07). Options laid out were:
+   strip numbers keep page / remove entirely (+redirects) / RAISE the anchors.
+   Revisit deliberately, not tonight. NOTE the
    page's whole voice is "An honest number, not a guessing game" — removing
    pricing is a REPOSITIONING, not a deletion; template_build's agreement scope
    was sourced from this page's card, so a rewrite should re-check that scope.
@@ -666,7 +663,7 @@ further incidents, zero lost bytes.
 
 Eric's second round from the roster screens: contacts uneditable (+ a live
 duplicate contact), no task dropdown, pages half-width, analytics
-platform-only, Hettie's previews broken.
+platform-only, a client's previews broken.
 
 SHIPPED:
 1. CONTACTS EDIT/DELETE. Delete is a dry-run first: DELETE w/o ?confirm=1
@@ -683,7 +680,7 @@ SHIPPED:
    Duplicate hints via existing findPossibleDuplicates (?dupes=1, opt-in).
 2. CHECKLIST PICKER. Checkbox list of the ten (disabled-with-reason when
    present), "Add all N standard steps" nudge when a project has none —
-   reconciles evidence via reconcileChecklistFacts, so Bacchus = ONE PRESS
+   reconciles evidence via reconcileChecklistFacts, so the client's project = ONE PRESS
    → 20% (not 30: site_live can't tick a draft). 0123 adds the unique
    index standalone (0120 unrun); POST /tasks now 422s a checklist: source
    — one door. ⚠ picker catalog ships as data.checklist; a pure test fails
@@ -708,7 +705,7 @@ SHIPPED:
    GBP NOT flipped: adapter queries the ACCOUNTS list but normalizes
    review fields that live on a LOCATION — needs accounts→locations→
    reviews + a location picker. GA same class. Both specced follow-ups.
-5. HETTIE'S PREVIEWS. NOT the morning Files commits (predates them).
+5. A CLIENT'S PREVIEWS. NOT the morning Files commits (predates them).
    Two signing bugs breaking EVERY transformed image everywhere:
    format:'webp' (storage accepts only 'origin' — omitting IS the webp
    ask; confirmed against the vendored SDK type) and expiresIn in the
@@ -730,7 +727,7 @@ verify route wiring at HEAD before merging.
 
 Gates at merge: pure 226/0/4, chrome 28, shell 5, e2e 224 desktop + 77
 mobile on touched surfaces; full 3-project sweep 2171 passed / 7 known.
-OPEN FOR ERIC: run 0120 OR press "Add all standard steps" on Bacchus;
+OPEN FOR ERIC: run 0120 OR press "Add all standard steps" on the client's project;
 publish the three sites; business name/email; the two GSC secrets
 (CONNECTED_GOOGLE_SEARCH_CONSOLE_CLIENT_ID/_SECRET — values likely
 copyable from the old GOOGLE_CLIENT_ID/_SECRET) + Google Cloud checks.
@@ -738,7 +735,7 @@ copyable from the old GOOGLE_CLIENT_ID/_SECRET) + Google Cloud checks.
 ## 💸 THE SILENT STUDIO — BUILT, NEEDS 0120 + DEPLOY (2026-08-07)
 
 Eric, from his phone: no email when a client signed OR paid their deposit;
-Bacchus project stuck at "0% · 0/0 tasks"; "connect search console just takes
+a client's project stuck at "0% · 0/0 tasks"; "connect search console just takes
 me in a circle"; business dashboard empty; then Projects + Pipeline + Contacts
 ALL empty; messages unfilterable outside a profile.
 
@@ -789,7 +786,7 @@ FIVE ROOT CAUSES, none of them what the symptom suggested:
    every APP_PAGES anchor to carry ?client=, so one drill-in silently scoped
    Projects/Pipeline/Contacts/Analytics — all studio-level — to a client site
    where that data cannot live. Empty states then LIED ("No projects yet · Create
-   a project") while Bacchus sat won+converted. FIXED: window.ddsStudioLevel()
+   a project") while a client's deal sat won+converted. FIXED: window.ddsStudioLevel()
    on all three, exit link carries data-noscope (or carryScopeGlobally re-scopes
    the escape hatch straight back), scope read from URL not CTX (the page's own
    fetch beats the context fetch).
@@ -801,9 +798,9 @@ FIVE ROOT CAUSES, none of them what the symptom suggested:
    analytics/leads/inbox; per-client = the other 17.
 
 ALSO: scoped Business dashboard now does REAL per-client sales (converted_client_id
-UNIQUE 0074 + customer_client_id indexed 0086:37 — both populated for Bacchus),
+UNIQUE 0074 + customer_client_id indexed 0086:37 — both populated for a converted client),
 not the cheap suppression. "Won this month" names wins OUTSIDE the window
-("most recent win Jul 22 ($4,800)") because $0 read identically for three
+("most recent win", its day and amount) because $0 read identically for three
 different truths. Inbox gains client + project lenses (URL-round-tripping,
 filtered-empty names every narrowing) — support rows previously carried only a
 project NAME so they couldn't join their own project's lens; +1 field fixes it.
@@ -818,7 +815,7 @@ never produces. operator_notify_test.mjs scopes itself to the 4 portal actions,
 so signing/payment were outside its charter by construction.
 
 ⚠ NEEDS ERIC: run 0120_project_checklist_backfill.sql (tested twice against a
-scratch PG16: Bacchus → 10 tasks, 3 done, 30%; a project with existing tasks
+scratch PG16: a sample project → 10 tasks, 3 done, 30%; a project with existing tasks
 untouched; a soft-deleted checklist NOT resurrected). Then function deploy.
 ⚠ SEARCH CONSOLE ACTIVATION (Supabase → Edge Functions → Secrets):
 CONNECTION_ENC_KEY (44-char base64), CONNECTED_GOOGLE_SEARCH_CONSOLE_CLIENT_ID,
@@ -1099,7 +1096,7 @@ updated_at bump still missing (FOLLOW-UP comment in inbound_email.ts).
 
 ## 📬 CLIENT MESSAGES LANDING AS SUPPORT REQUESTS — FIXED, AWAITING DEPLOY
 
-Eric (2026-07-27): "the messages from Hettie keep coming in as support requests."
+Eric (2026-07-27): a client's messages keep coming in as support requests.
 DIAGNOSIS (read-only, verified at tip): NOT a display bug — two structural
 defects + one fragility. (D1) routes/inbound_email.ts could ONLY write the
 support spine — even a bridged client with a live project — while EVERY
@@ -1109,8 +1106,8 @@ meant a new ticket per subject AND after every resolve, and even a reply to
 the auto-ack minted one. (D2) the portal's "Message your studio" composer
 minted a support request PER MESSAGE (client.html → POST /client/support).
 (D3) support rows tied to clients only by requester-key string matching, so
-a GoTrue-resolved uid or alternate address rendered her as an anonymous
-"Support request" row outside her CRM thread.
+a GoTrue-resolved uid or alternate address showed the client as an anonymous
+"Support request" row outside the client's own CRM thread.
 
 FIX (85c506a→41319f8, 6 commits): F1 matched bridged client + ACTIVE +
 client_visible project → presence_project_messages (portal parity, incl. the
@@ -1168,7 +1165,7 @@ list (LEGAL-DRAFTS-166) · P6 SaaS namespace (get-started/signup/welcome —
 NOTE signup.html's no-plan fallback now lands on agency /pricing, wrong
 audience; needs the where-do-SaaS-plans-live decision) · estimator $800
 SEO add-on + "Package" catalog framing + 25% rush (P2) · /monthly-retainer
-→/growth-partnership rename (P5) · Results/Bacchus publish · P4a one-light
+→/growth-partnership rename (P5) · Results publish · P4a one-light
 strip · health-wellness private-intake claim (needs published backing) ·
 audit.html pre-existing :root fork (future sliver) · server cleanup: dead
 clever-api discovery_intake route + stale comment (start.html retired).
@@ -1224,7 +1221,7 @@ audit.html still carries a page-local :root token fork (pre-existing MS2-era,
 outside every scan fence so far); ai-disclaimer no longer loads concierge.js
 (legal template parity — tool pages keep it).
 NEXT: MS6 merge ask → remaining MS7-numbered leftovers are all Eric-gated
-(P6 namespace, terms/privacy legal drafts #166, Bacchus/Results flip-back).
+(P6 namespace, terms/privacy legal drafts #166, Results flip-back).
 
 ## ✅ G13 SLICE 2 — THE IN-PLACE EDITOR: MERGED TO MAIN + LIVE via Netlify (2026-07-20)
 

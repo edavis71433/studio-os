@@ -142,7 +142,7 @@ export async function handleWriterAccept(req: Request, site: SiteRow, draftId: s
     const { keepSafetyCopy, setAsideAnswer } = await import('./publish.ts');
     aside = setAsideAnswer(res.safety_snapshot_id, await keepSafetyCopy(site, principal, res.safety_snapshot_id, 'Your draft before the AI’s words went in'));
   }
-  return json({ data: { ok: true, applied_summary: res.applied_summary, note: 'It’s in your draft now — look it over, edit anything, and publish when it reads right.', ...aside } }, 200, cors);
+  return json({ data: { ok: true, applied_summary: res.applied_summary, note: res.post_only ? 'It’s in your blog as a draft. Change anything you like, and publish it when it reads right.' : 'It’s in your draft now — look it over, edit anything, and publish when it reads right.', ...aside } }, 200, cors);
 }
 
 export async function handleWriterDiscard(site: SiteRow, draftId: string, cors: Record<string, string>) {

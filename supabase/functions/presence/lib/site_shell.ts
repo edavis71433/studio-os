@@ -152,6 +152,22 @@ export const SHELL_CSS = shellCss();
  *  three or four lines beside Call and Menu. Rides only on a site with such a name (lib/template_kit.ts). */
 export const LONG_NAME_CSS = `\n@media (max-width:430px){${TIGHT_HEADER}}`;
 
+/** Builder item 1264: a logo, a name, Call and Menu in one row leave the name what is over. On an ordinary phone that was 42px
+ *  beside a wide logo: the name stood letter by letter in sixteen lines and the bar covered half the screen. `stackAt` is the
+ *  screen's width at and under which the name needs more than two lines beside the logo (0: it always has the room); from there
+ *  down `stackCss` puts it under the logo in small letters, where it has all that Call and Menu leave. Worked out from the
+ *  site's own name, font and logo, as the menu's fold is. `two`: what the name needs on two lines, in ems (lib/head_fit.ts
+ *  nameWidth); `logo`: its width on a phone; `edge`: the page's margin. Pure. */
+const CALL = 80, MENU = 104, GAPS = 24, BESIDE = 12, PHONE_REM = 1.05 * 16;
+export function stackAt(name: { two: number }, o: { logo: number; call: boolean; edge: number; scale?: number }): number {
+  if (!o.logo || !name.two) return 0;
+  const box = name.two * PHONE_REM * (o.scale && o.scale > 0 ? o.scale : 1);
+  const need = Math.ceil(2 * o.edge + (o.call ? CALL : 0) + MENU + (o.call ? GAPS : GAPS / 2) + o.logo + BESIDE + box);
+  return need <= 320 ? 0 : Math.min(need, 560);
+}
+export const stackCss = (at: number): string => at ? `\n@media (max-width:${at}px){${TIGHT_HEADER}header.site .brand{flex-direction:column;align-items:flex-start;justify-content:center;gap:3px}`
+  + 'header.site .brand:not(.brand-logo-only) .brandlogo{height:min(var(--logo-h,32px),32px);max-width:100%;object-fit:contain;object-position:left;margin-right:0}header.site .brand-name{font-size:.8rem;line-height:1.2}}' : '';
+
 /** Builder item 476: "Words over a light photo" (hero_layout 'photo-light'): a soft-edged shade behind the
  *  words only, in the look's page colour, with every word on it in the page's ink. Eric's version A. It
  *  was a fade from the left edge that ran out before a long name did, and Atelier and Editorial centre

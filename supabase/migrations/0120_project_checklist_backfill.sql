@@ -8,7 +8,7 @@
 -- the system already owns (the contract sign path, a paid deposit, a live site).
 --
 -- WHY THIS MIGRATION. That only helps projects created from now on. The projects
--- that already exist — Bacchus among them — would sit at 0/0 forever, which is
+-- that already exist would sit at 0/0 forever, which is
 -- exactly the complaint. This gives them the same checklist, and then tells the
 -- truth about the steps that are ALREADY DONE rather than starting a live
 -- project at zero.

@@ -284,7 +284,7 @@ admins drop NOT run.
   0006. Prod ledger: `0000,0001,0002,0006` applied; `0003,0004,0005` pending.
   Effects verified: tenants.state=active; 0002 copied plan=founder +
   owner_email from the real prod agencies row; 0006 backfilled email_templates
-  tenant_id on the 12 real templates.
+  tenant_id on the templates.
 - **Step C** — clever-api deployed, now **v249** (was v247). stripe-webhook
   untouched.
 - **Step D automated** — 7/7 pass: version=2026-07-04.11; unknown→403; injected

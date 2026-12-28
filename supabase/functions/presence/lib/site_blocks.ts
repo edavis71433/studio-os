@@ -393,7 +393,7 @@ const thumbOf = (t: any): VideoThumb | null => {
   const id = uid(t?.id), of = String(t?.of ?? '');
   return id && /^(?:youtube|vimeo):[\w/-]{1,40}$/.test(of) ? { of, id } : null;
 };
-function stackItem(it: Record<string, any>): StoredStackItem | null {
+function stackItem(it: Record<string, any>, keep = false): StoredStackItem | null {
   const base = {
     ...(it.align === 'left' || it.align === 'center' || it.align === 'right' ? { align: it.align as 'left' | 'center' | 'right' } : {}),
     ...(it.hide_on_phone === true ? { hide_on_phone: true as const } : {}),
@@ -417,7 +417,7 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
       return { kind: 'video', url: http(pastedAddress(it.url), LINK_MAX), ...(caption ? { caption } : {}), ...(poster_id ? { poster_id } : {}), ...(thumb ? { thumb } : {}), ...base };
     }
     case 'form': {   // the whole definition, through the same gate as a Form section
-      const r = it.form && typeof it.form === 'object' ? normalizeFormDefinition(it.form) : null;
+      const r = it.form && typeof it.form === 'object' ? normalizeFormDefinition(it.form, keep) : null;
       return { kind: 'form', ...(r && r.ok ? { form: r.form } : {}), ...base };
     }
     case 'spacer':
@@ -438,9 +438,10 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
  *  EXCEPTION: `form` blocks are the one multi-instance type (a site can have a
  *  contact form AND a quote form AND …), each de-collided to a unique id so its
  *  render key + storage never clash. This is the authoritative boundary — the
- *  render trusts only what this returns. */
-export function validateBlocks(raw: unknown): StoredBlock[] {
-  return validateBlocksTracked(raw).blocks;
+ *  render trusts only what this returns. `keep` leaves a form's unfinished questions in
+ *  their places, for a copy somebody goes on with (builder item 1242). */
+export function validateBlocks(raw: unknown, keep = false): StoredBlock[] {
+  return validateBlocksTracked(raw, keep).blocks;
 }
 /** G13: validateBlocks + the editor-facing map — { blocks, map } where map[i]
  *  gives blocks[i]'s canonical sid, its render key, and the RAW-list index it
@@ -455,7 +456,7 @@ export function validateBlocksWithMap(raw: unknown): { blocks: StoredBlock[]; ma
 /** The one validation walk, tracking which raw-list index each KEPT block came
  *  from (`src` is index-aligned with `blocks`). Behavior is exactly the
  *  original validateBlocks — the index bookkeeping is the only addition. */
-function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: number[] } {
+function validateBlocksTracked(raw: unknown, keep = false): { blocks: StoredBlock[]; src: number[] } {
   const out: StoredBlock[] = [];
   const src: number[] = [];
   const seen = new Set<string>();
@@ -738,7 +739,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'form': {   // custom form builder — full validation delegated to lib/forms.ts
-        const r = normalizeFormDefinition(b);
+        const r = normalizeFormDefinition(b, keep);
         if (r.ok) block = { ...r.form, id: uniqueId('form', r.form.id, 'form') };   // unique id → unique render key + storage
         break;
       }
@@ -903,7 +904,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         for (const raw of arr((b as any).items)) {
           if (items.length >= CAP.stackItems) break;
           if (!raw || typeof raw !== 'object') continue;
-          const it = stackItem(raw);
+          const it = stackItem(raw, keep);
           if (!it) continue;
           if (it.kind === 'form' && it.form) {
             if (forms >= CAP.stackForms) delete it.form;

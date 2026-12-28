@@ -164,7 +164,7 @@ const decide = async (body) => res(await SALES.handleSalesProposalDecide(req('PO
   const c = await res(await PAGES.handleProposalPageCreate(req('POST', `/sales/deals/${DEAL}/proposals/page`, { design: 'colour' }), site, DEAL, cors));
   const made = row('presence_proposals', c.body?.data?.id);
   ok('a new draft from a saved design: its packages from the services, the middle one starting', c.status === 201 && made?.status === 'draft' && made.page.design === 'colour' && made.page.price.packages.map((p) => p.name).join() === 'Template build,Custom build,Custom + Photography' && made.page.price.addons[0]?.name === 'SEO strategy');
-  ok('…its lines the starting choice, its title from the deal', JSON.stringify(made.line_items) === '[{"label":"Custom build","qty":1,"unit_cents":390000}]' && made.title === 'Corner Café website');
+  ok('…its lines the starting choice, its headline the client’s', JSON.stringify(made.line_items) === '[{"label":"Custom build","qty":1,"unit_cents":390000}]' && made.title === 'A new website for Corner Café');
   const page = { ...made.page, price: { ...made.page.price, packages: made.page.price.packages.map((p, i) => ({ ...p, starts: i === 2 })) } };
   const put = await res(await PAGES.handleProposalPagePut(req('PUT', `/sales/proposals/${made.id}/page`, { page, schedule: HALF, terms: 'Hosting is billed on its own.' }), site, made.id, cors));
   const after = row('presence_proposals', made.id);
@@ -175,6 +175,25 @@ const decide = async (body) => res(await SALES.handleSalesProposalDecide(req('PO
   eq('a sent proposal’s page stays as it went out', [sent.status, sent.body?.error], [409, 'already_sent']);
   const get = await res(await PAGES.handleProposalPageGet(site, made.id, cors));
   ok('the editor reads the page, the person and the services', get.status === 200 && get.body?.data?.page?.design === 'colour' && get.body.data.contact?.name === 'Sam Lee' && get.body.data.services.length === 4 && get.body.data.from_lines === false);
+}
+// sales item 537: the deal's title is the studio's own label. A new page put it on the cover, and once it was sent that was the work's
+// name on the agreement, the project, the invoices and in the portal. Whichever way a page starts, the client never reads it
+{
+  const OWN = 'Sam, haggles, start low', bad = [];
+  for (const nobody of [false, true]) for (const body of [{}, { design: 'letter' }, { start: 'deal' }, { packages: ['Template build'] }, { packages: [] }, { services: false }, { design: 'letter', services: false }]) {
+    world({ presence_proposals: [], presence_contracts: [] }); Object.assign(row('presence_deals', DEAL), { title: OWN, expected_value_cents: 480000, ...(nobody ? { contact_id: null } : {}) });
+    const c = await res(await PAGES.handleProposalPageCreate(req('POST', `/sales/deals/${DEAL}/proposals/page`, body), site, DEAL, cors)), made = row('presence_proposals', c.body?.data?.id);
+    const head = nobody ? 'Your proposal' : 'A new website for Corner Café';
+    if (c.status !== 201 || JSON.stringify(made).includes(OWN) || made.title !== head || made.page.cover.title !== head || made.subtotal_cents === 0) bad.push([nobody, body, made?.title, made?.line_items]);
+    if (made) { made.status = 'sent'; const name = await (await import('../../supabase/functions/presence/lib/client_words.ts')).clientWorkName(SITE, DEAL); if (name !== head) bad.push(['the work is called', name]); }
+  }
+  ok('537: a new page never holds the deal’s title, nor does the work’s name after it is sent', !bad.length, JSON.stringify(bad));
+  world({ presence_proposals: [{ id: OLD, site_id: SITE, deal_id: DEAL, title: 'Proposal', line_items: [{ label: 'Website design', qty: 1, unit_cents: 240000 }], subtotal_cents: 240000, currency: 'usd', terms: '', status: 'draft', version: 1, created_at: ago(4), deleted_at: null }] }); row('presence_deals', DEAL).title = OWN;
+  const got = (await res(await PAGES.handleProposalPageGet(site, OLD, cors))).body.data;
+  ok('537: …nor does an older draft opened as a page', got.page.cover.title === 'A new website for Corner Café' && !JSON.stringify(got.page).includes(OWN) && got.deal.title === OWN);
+  Object.assign(row('presence_proposals', OLD), { title: OWN, page: { ...PAGE, cover: { ...PAGE.cover, title: OWN } } });
+  const kept = (await res(await PAGES.handleProposalPageGet(site, OLD, cors))).body.data;
+  ok('537: …and one that is saved stays as it is, for the studio to change', kept.page.cover.title === OWN && kept.from_lines === false);
 }
 // sales item 378: an extra proposal opened at the deal's whole value, which counts the work already agreed and its plan
 {
@@ -192,7 +211,7 @@ const decide = async (body) => res(await SALES.handleSalesProposalDecide(req('PO
 {
   world({ presence_proposals: [{ id: OLD, site_id: SITE, deal_id: DEAL, title: 'Proposal', line_items: [{ label: 'Website design', qty: 1, unit_cents: 240000 }], subtotal_cents: 240000, currency: 'usd', terms: '', status: 'draft', version: 1, created_at: ago(4), deleted_at: null }] });
   const get = await res(await PAGES.handleProposalPageGet(site, OLD, cors));
-  ok('an older draft opens as a page of its own lines', get.status === 200 && get.body?.data?.from_lines === true && get.body.data.page.price.lines[0]?.label === 'Website design' && get.body.data.page.cover.title === 'Corner Café website');
+  ok('an older draft opens as a page of its own lines', get.status === 200 && get.body?.data?.from_lines === true && get.body.data.page.price.lines[0]?.label === 'Website design' && get.body.data.page.cover.title === 'A new website for Corner Café');
   // the editor says Expired from the proposal's own expiry (Nov 30 live check follow-up)
   Object.assign(db.tables.presence_proposals.find((x) => x.id === OLD), { status: 'sent', expires_at: ago(2) });
   const gone = await res(await PAGES.handleProposalPageGet(site, OLD, cors));

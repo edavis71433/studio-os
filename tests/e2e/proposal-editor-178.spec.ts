@@ -135,6 +135,21 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     expect(s.page.design).toBe('colour');
   });
 
+  // sales item 537: a page saved before it stopped taking the deal's title for its headline still has it there
+  test('Send says when the headline is your own title for the deal; any other headline is not remarked on', async ({ page }) => {
+    const asked: string[] = [], own = 'Its headline is your own title for this deal, and they will read it.';
+    await open(page, { read: editorRead({ page: { ...PAGE, cover: { ...PAGE.cover, title: 'Corner Café website' } } }) });
+    await onAsk(page, (q) => { asked.push(q); return false; });
+    await page.locator('#send').click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toContain(own);
+    await page.locator('[data-path="cover.title"]').fill('A new website for Corner Café');
+    await page.locator('#send').click();
+    await expect.poll(() => asked.length).toBe(2);
+    expect(asked[1]).not.toContain(own);
+    expect(asked[1]).toContain('Once they accept');
+  });
+
   test('Send asks first, saves, then sends', async ({ page }) => {
     const asked: string[] = [];
     const sends: Body[] = [];

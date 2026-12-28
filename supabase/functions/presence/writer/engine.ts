@@ -6,7 +6,8 @@
 // accept:   compose the chosen option into a merged snapshot (pure) and apply
 //           it through the UNMODIFIED Draft Writer — safety snapshot,
 //           provenance, hide-not-delete semantics all inherited. Document-only
-//           kinds are simply marked accepted; they publish nowhere.
+//           kinds are simply marked accepted; they publish nowhere. A blog post is
+//           kept as a draft of its own (builder item 1243).
 // Nothing here can publish. The ritual still stands between all of it and the world.
 import { svc } from '../lib/db.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -17,6 +18,7 @@ import { factGuard, selfCheck, withoutUncheckable } from './guard.ts';
 import { packFor } from './pack.ts';
 import { WRITER_SYSTEM_BASE } from './model.ts';
 import { CONTRACT_KINDS, DOCUMENT_KINDS, FIELD_CAPS } from './contract.ts';
+import { writeChangeEvent } from '../lib/provenance.ts';
 import { dropNotes, noteIn } from '../lib/owner_notes_check.ts';
 import { siteVocab, tradeWords, vocabFor } from '../lib/industry_vocab.ts';
 import { addressOf } from '../../_shared/letters.ts';
@@ -272,7 +274,7 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
   return merged;
 }
 
-export interface AcceptResult { ok: boolean; applied_summary: string; error?: string; safety_snapshot_id?: string; partial?: boolean }   // partial (builder item 677): it stopped with some of the words in the draft
+export interface AcceptResult { ok: boolean; applied_summary: string; error?: string; safety_snapshot_id?: string; partial?: boolean; post_only?: true }   // partial (builder item 677): it stopped with some of the words in the draft; post_only (item 1243): a blog post was kept, and nothing else
 
 // Review Dec 13 (L16 #7): two presses both passed the "proposed" read and added everything twice. An
 // accept claims the draft first (resolved_at, set while unclaimed or claimed over two minutes ago), and lets
@@ -305,7 +307,7 @@ export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: n
 async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: WriterKind; prompt_summary: string }, optionIndex: number, opt: WriterOption, edits: WriterPayload | null, principal: Principal, current?: { snapshot: Snapshot; mediaManifest: MediaManifestEntry[] } | null): Promise<AcceptResult> {
   const EDIT_CONTRACT = ['edit_identity', 'edit_faq', 'edit_offering', 'edit_post', 'site_polish'];
   let summary = '';
-  let safetyId: string | undefined;
+  let safetyId: string | undefined, postOnly = false;
   if (CONTRACT_KINDS.includes(row.kind) || EDIT_CONTRACT.includes(row.kind)) {
     const t = getTemplate(site.template_slug, site.template_version);
     if (!t) return { ok: false, applied_summary: '', error: 'template_missing' };
@@ -321,31 +323,45 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
       if (!used.ok || !Array.isArray(used.json)) return { ok: false, applied_summary: '', error: 'read_failed' };
       takenSlugs = new Set(used.json.map((r: { slug?: string }) => String(r.slug || '')));
     }
-    const merged = composeMerged(snapshot.content, opt.payload, edits, { takenSlugs });
-    const parts: string[] = [];
-    // what landed: the edits whole when there are some, as composeMerged lands them (builder item 482: a post the
+    // what lands: the edits whole when there are some, as composeMerged lands them (builder item 482: a post the
     // edits took out isn't named as added)
     const landed = edits && Object.keys(edits).length ? edits : opt.payload;
+    // builder item 1243: the post is kept as a draft, like one written by hand, and a person publishes it. It came in as
+    // published, dated now, so its card said Live and the next publish took it along. The one that still comes in ready
+    // is a new site's own first post, before the site has ever been live: the new-site question asked for it.
+    const post = landed.post && !(row.kind === 'starter_site' && !site.last_published_at) ? landed.post : undefined;
+    const rest: WriterPayload = post ? { ...landed, post: undefined } : landed;
+    postOnly = !!post && !Object.values(rest).some((v) => (Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : v));
+    const merged = composeMerged(snapshot.content, rest, null, { takenSlugs });
+    const parts: string[] = [];
     if (landed.identity) parts.push('business copy');
     const nFaq = (landed.faqs || []).length; if (nFaq) parts.push(`${nFaq} answered question${nFaq > 1 ? 's' : ''}`);
     const nOff = (landed.offering_descriptions || []).length; if (nOff) parts.push(`${nOff} item description${nOff > 1 ? 's' : ''}`);
     // builder item 464: in the trade's words ("3 services"), the ones the site is drawn with
     const tw = tradeWords(siteVocab((snapshot.content.settings as { industry?: string } | undefined)?.industry, site.template_slug));
     const nNew = (landed.offerings_new || []).length; if (nNew) parts.push(`${nNew} ${nNew > 1 ? tw.many : tw.one}`);
-    if (landed.post) parts.push('an update');
+    if (landed.post) parts.push(post ? 'a blog post, as a draft' : 'an update');
     const nFqE = (landed.faqs_edit || []).length; if (nFqE) parts.push(`${nFqE} improved answer${nFqE > 1 ? 's' : ''}`);
     const nPoE = (landed.posts_edit || []).length; if (nPoE) parts.push(`${nPoE} improved update${nPoE > 1 ? 's' : ''}`);
     summary = `Accepted a drafted proposal: ${parts.join(', ') || row.prompt_summary}`;
     // the draft's own colours, fonts and custom code go through as they are: the gate writes
     // the style layer it's handed (REPLACE), so leaving it out cleared them
-    const { applySnapshotToDraft } = await import('../lib/draft_writer.ts');   // loaded when words are written, not at every wake
-    const applied = await applySnapshotToDraft(
-      site,
-      { content: merged, media_manifest: mediaManifest, content_contract_version: snapshot.content_contract_version, template_slug: site.template_slug, template_version: site.template_version, dev_customization: snapshot.dev_customization ?? null },
-      principal, summary, cur,
-    );
-    if (!applied.ok) return { ok: false, applied_summary: '', error: applied.error || 'apply_failed', partial: applied.partial };
-    safetyId = applied.safety_snapshot_id;   // review Dec 13 (01 #4): the draft set aside, so Versions can keep it
+    if (!postOnly) {
+      const { applySnapshotToDraft } = await import('../lib/draft_writer.ts');   // loaded when words are written, not at every wake
+      const applied = await applySnapshotToDraft(
+        site,
+        { content: merged, media_manifest: mediaManifest, content_contract_version: snapshot.content_contract_version, template_slug: site.template_slug, template_version: site.template_version, dev_customization: snapshot.dev_customization ?? null },
+        principal, summary, cur,
+      );
+      if (!applied.ok) return { ok: false, applied_summary: '', error: applied.error || 'apply_failed', partial: applied.partial };
+      safetyId = applied.safety_snapshot_id;   // review Dec 13 (01 #4): the draft set aside, so Versions can keep it
+    }
+    if (post) {
+      const id = crypto.randomUUID();
+      const w = await svc('presence_posts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, site_id: site.id, title: post.title, slug: freePostSlug(post.title, takenSlugs || new Set()), body_md: post.body_md, excerpt: post.excerpt || '', status: 'draft', noindex: false }) }).catch(() => null);
+      if (!w || !w.ok) return { ok: false, applied_summary: '', error: 'post_not_saved', ...(postOnly ? {} : { partial: true }) };
+      await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: id, action: 'create', summary: 'Added a blog post drafted with help', principal, provenance: 'ai_approved', fields: ['title', 'body_md'] }).catch(() => {});
+    }
   } else {
     summary = `Kept as a document: ${row.prompt_summary}`;
   }
@@ -359,7 +375,7 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
   let done = await mark();
   for (let i = 0; i < 2 && !(done && done.ok); i++) done = await mark();
   if (!done || !done.ok) console.warn('[writer] accepted, but the draft row wasn’t marked after three tries; a press after two minutes could apply it again');
-  return { ok: true, applied_summary: summary, ...(safetyId ? { safety_snapshot_id: safetyId } : {}) };
+  return { ok: true, applied_summary: summary, ...(safetyId ? { safety_snapshot_id: safetyId } : {}), ...(postOnly ? { post_only: true as const } : {}) };
 }
 
 export async function discardDraft(site: SiteRow, draftId: string): Promise<boolean> {

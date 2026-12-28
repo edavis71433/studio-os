@@ -84,7 +84,8 @@ async function mount(page: Page, opts: { hash?: string; kept?: Kept; described?:
     }
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: (all.find((p) => p.path === at) || all[0]).html });
   });
-  await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1 })); } catch { /* storage may be denied */ } });
+  // the Google tab's own tip comes up over the foot of the page a moment after the tab opens, under a press on Site health
+  await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'search-plain': 1 })); } catch { /* storage may be denied */ } });
   await page.goto('/presence.html#design');
   await expect(page.locator('html')).toHaveClass(/dc-edit/);
   await expect(page.frameLocator('#designPreview').locator('#dds-dc-bar')).toBeAttached();

@@ -20,7 +20,7 @@ ok('reads no production secret: only the test team\'s token', [...WF.matchAll(/s
 ok('the server it publishes through is a scratch one, from this commit', SCRIPT.includes('scratch_start "$WORK/start.log"') && SCRIPT.includes('supabase functions serve') && !SCRIPT.includes('qksstlqzbhesadrrofgn'));
 ok('every site it makes lands on the test team (the server is handed the test token)', SCRIPT.includes('echo "NETLIFY_AUTH_TOKEN=$NETLIFY_TEST_TOKEN"'));
 ok('it deletes the test site whatever happens', /trap cleanup EXIT/.test(SCRIPT) && /-X DELETE -H "Authorization: Bearer \$NETLIFY_TEST_TOKEN" "\$NETLIFY\/sites\/\$SITE_ID"/.test(SCRIPT));
-ok('the journey: publish, live, the site answers with its own name, offline, the holding page', ['$P/publish', 'status" = live', 'grep -qF "$name"', '$P/site/offline'].every((x) => SCRIPT.includes(x)));
+ok('the journey: publish, live, the site answers with its own name, offline, the holding page', ['$P/publish', 'status" = live', 'has_name "$page" || fail', '$P/site/offline'].every((x) => SCRIPT.includes(x)));
 ok('it says it hasn\'t been run yet', WF.includes('Not yet run') && SCRIPT.includes('NOT YET RUN'));
 ok('the cost is written where the switch is', /15 credits each/.test(WF) && /900\s*#?\s*credits a month/.test(WF.replace(/\n# /g, ' ')));
 

@@ -252,10 +252,11 @@ export function proposalWordsMessages(f: SalesFacts, design: string): { system: 
     'Write as the owner, one person: "I" and "my", never "we" or "our". The page\'s heading over "do" is "What I\'ll do".',
     'Say what the work is. Never put a package\'s name in a sentence (not "in The project package").',
     ...(f.writing ? [`The owner wrote down how they like to write. Follow it.\n<how_i_write>\n${String(f.writing).slice(0, WRITING_MAX)}\n</how_i_write>`] : []),
+    'A name of a deal or a job in the facts is the owner\'s private label for it. Never write it.',   // sales item 537
     PRIVATE_NOTES,
     GROUND,
   ].join('\n');
-  return { system, user: `<facts>\n${factsText(f)}\n</facts>\n\nWrite the proposal's words as one JSON object.` };
+  return { system, user: `<facts>\n${factsText(f.deal ? { ...f, deal: { ...f.deal, title: '' } } : f)}\n</facts>\n\nWrite the proposal's words as one JSON object.` };
 }
 /** The words the AI wrote, checked: each kept only when it is words of the right length and
  *  carries no price. Null when nothing usable came back. Pure. */

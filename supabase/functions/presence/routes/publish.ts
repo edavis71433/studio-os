@@ -525,7 +525,7 @@ export async function handlePublish(req: Request | null, site: SiteRow, principa
   const v = validateSnapshot(snapshot, t.manifest);
   // items 145 and 196: the two stops beyond the template's checks, shared with the content map and
   // Health (lib/publish_stops.ts, builder item 680)
-  await addPublishStops(site.id, snapshot.content, mediaManifest, v, siteHosts(site));
+  await addPublishStops(site.id, snapshot.content, mediaManifest, v, siteHosts(site), site.template_slug);
   if (!v.ok) return json({ error: 'validation_failed', message: 'A few things need fixing before your site can publish.', fields: v.blockers, warnings: v.warnings }, 422, cors);
 
   const summary = await changeSummary(site.id);

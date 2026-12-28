@@ -15,7 +15,7 @@ import { swapIds, swapName, formsForCopy, joinCopied, photosLeft, MAX_LAYOUT_MED
 import type { LayoutMedia, LayoutLibraryItem, CopiedRecord, PhotosLeft } from './site_layout.ts';
 import { PAGE_SLUG_RE, RESERVED_PAGE_SLUGS, collectBlockIds, regenerateBlockIds } from './page_ops.ts';
 import { purposeOf } from './page_layouts.ts';
-import { PAGES_MAX, SECTIONS_MAX, fullSentence } from './site_limits.ts';   // builder items 527 and 1193
+import { NAV_MAX, PAGES_MAX, SECTIONS_MAX, fullSentence } from './site_limits.ts';   // builder items 527, 1193 and 1245
 import { addressOf } from '../../_shared/letters.ts';
 import type { PagePurpose } from './page_layouts.ts';
 
@@ -149,7 +149,7 @@ export function landSavedPage(settings: { blocks?: unknown; pages?: unknown; nav
   const blocks = regenerateBlockIds(swapName(swapIds(formsForCopy(payload.blocks), opts.map), payload.from_name, opts.toName), taken);
   const page = { slug, title, blocks };
   const navIn = Array.isArray(settings.nav) ? settings.nav : [];
-  const nav = navIn.length > 0 && navIn.length < 12 ? [...navIn, { label: title.slice(0, 40), href: `/${slug}/` }] : null;
+  const nav = navIn.length > 0 && navIn.length < NAV_MAX ? [...navIn, { label: title.slice(0, 40), href: `/${slug}/` }] : null;
   return { pages: [...pages, page], nav, page };
 }
 

@@ -46,7 +46,7 @@ export async function unfinishedSectionsOf(site: SiteRow): Promise<number | null
   // builder item 914: with the stops Publish adds to the template's checks (lib/publish_stops.ts, loaded only to count).
   // Settling one is a change like any other, so it empties the count too
   const { addPublishStops } = await import('./publish_stops.ts');
-  const checked: ReturnType<typeof validateSnapshot> & { loose?: true } = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest));
+  const checked: ReturnType<typeof validateSnapshot> & { loose?: true } = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest), [], site.template_slug);
   const n = unfinishedOf(t.manifest, snapshot, checked);
   // builder item 1205: a reply or a to-do list isn't the draft, so changing one empties nothing: with copied ones left (or
   // not read just now) the count is worked out each time

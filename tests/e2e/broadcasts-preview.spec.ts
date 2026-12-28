@@ -73,7 +73,8 @@ test.describe('Send an update — the preview is what goes out (bug hunt C1)', (
     await box.pressSequentially(', we open at 9.');
     await expect(box).toHaveValue('Hi [First name], we open at 9.');
     await expect(page.locator('#bodyHl mark')).toHaveText(['[First name]']);   // drawn as a chip behind the words
-    const m = (await page.locator('#bodyHl mark').boundingBox())!, t = (await box.boundingBox())!;
+    // both read in one go: after End the page may still be gliding to the box, and between two reads it moved on
+    const [m, t] = await page.evaluate(() => ['#bodyHl mark', '#bodytx'].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
     expect(m.x > t.x + 12 && m.y > t.y && m.x + m.width < t.x + t.width && m.y + m.height < t.y + t.height).toBe(true);
     await expect(page.locator('#livePv')).toContainText('Hi there, we open at 9.');
     await pick(page);   // picking keeps what is typed

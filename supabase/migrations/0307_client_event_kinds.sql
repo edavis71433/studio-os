@@ -8,8 +8,8 @@
 --   uploads a file ('client_upload') or ticks their to-do ('task_done'). That row IS the studio's
 --   Inbox feed for it (routes/workspace.ts reads both kinds into the client's conversation row).
 --   presence_project_events' kind CHECK never listed either kind, so both inserts were refused,
---   retried and logged as "LOST an Inbox feed row". On production on Nov 29: 8 client uploads and
---   12 client to-dos ticked, 0 feed rows. The upload's email to the studio still went.
+--   retried and logged as "LOST an Inbox feed row". None of them
+--   reached the feed. The upload's email to the studio still went.
 --   The studio's own "standard steps added" history line ('checklist_steps_added',
 --   routes/projects.ts) was refused the same way, so it is allowed too.
 --
@@ -19,7 +19,7 @@
 --   either order and neither takes away the other's kinds.
 --
 -- NOT DONE
---   No backfill. The 8 uploads and 12 ticks are not written in after the fact: as new rows they
+--   No backfill. Earlier uploads and ticks are not written in after the fact: as new rows they
 --   would show in the studio's Inbox as activity waiting on it, weeks late.
 
 do $$

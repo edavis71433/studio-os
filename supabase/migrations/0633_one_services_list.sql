@@ -16,7 +16,6 @@ create unique index if not exists presence_appointment_types_offering_uidx
 -- service of its own (never published, never flagged), so nothing a client's site shows appears or disappears. A hidden
 -- one is filed under the site's own word for its services, the section most of its shown services are in (a restaurant's
 -- "Menu"), else "Services", and says why it is there (review of PR 720, S3).
--- Production on Dec 13: 9 booking services on 5 sites; 5 would link, 4 would become hidden services, none match twice.
 do $$
 declare t record; o uuid;
 begin

@@ -768,7 +768,7 @@ async function mountBrandKitCard(known) {   // known: the kit an Undo or a Redo 
   card.appendChild(el("div", "hint", "Set your logo and colour once. Buttons, links and forms follow."));
   // logo
   const logoRow = el("div"); logoRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:8px";
-  const logoWrap = el("span"); const paintLogo = () => { logoWrap.textContent = ""; if (st.logo_media_id) logoWrap.appendChild(mediaThumb(st.logo_media_id)); };
+  const logoWrap = el("span"); const paintLogo = () => { logoWrap.textContent = ""; if (st.logo_media_id) logoWrap.appendChild(mediaThumb(st.logo_media_id, true)); };
   paintLogo();
   const logoBtn = el("button", null, st.logo_media_id ? "Change logo" : "Choose logo"); logoBtn.type = "button"; logoBtn.style.cssText = miniBtn;
   const showLogo = () => { paintLogo(); logoBtn.textContent = st.logo_media_id ? "Change logo" : "Choose logo"; };
@@ -1329,7 +1329,11 @@ async function mountDevCssCard() {
     } catch (err) { toast(nice(err), true); }
     finally { save.disabled = false; }
   });
-  wrap.appendChild(save); wrap.appendChild(note);
+  // builder item 1005: a block of HTML, which a Developer or a saved template left on every page, could be seen nowhere here
+  const more = el("p", "hint", "A block of your own HTML, and every setting by name, are in "), door = el("a", null, "Developer tools"); more.style.marginTop = "8px";
+  door.id = "devToolsDoor"; door.href = withClient("/developer.html"); door.style.color = "var(--plum-deep,#3a2470)"; more.append(door, ".");
+  door.addEventListener("click", (e) => { if (ta.value !== stored) { e.preventDefault(); toast("Save your custom CSS first, then open Developer tools."); } });
+  wrap.append(save, note, more);
   host.appendChild(wrap);
 }
 // ── FD-T-LIB: the "Add a section" library — purpose-grouped, with familiar-name
@@ -1435,11 +1439,11 @@ async function setSiteIcon(id, after) {
     if (after) after();
   } catch (err) { toast(nice(err), true); }
 }
-function mediaThumb(id) {
+function mediaThumb(id, whole) {   // whole: a logo, seen from edge to edge (builder item 1264)
   const m = (S.media || []).find((x) => x.id === id);
   const wrap = el("span"); wrap.style.cssText = "display:inline-block;width:52px;height:52px;border-radius:8px;overflow:hidden;background:var(--wash,#eee);vertical-align:middle";
   if (isFileOnly(m)) { wrap.insertAdjacentHTML("beforeend", FILE_ICON); wrap.firstChild.style.cssText = "width:26px;height:26px;margin:13px;display:block;color:var(--ink-2)"; }
-  else if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block"; wrap.appendChild(img); }
+  else if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;display:block;object-fit:" + (whole ? "contain" : "cover"); wrap.appendChild(img); }
   return wrap;
 }
 let BLOCK_SUGGEST = null;   // FD-T4: { blocks:[type…], note } from the server (no client-side preset map)
@@ -2017,7 +2021,11 @@ async function dcSavePageToStudio(slug) {
 async function dcSaveNav(nav) {
   try {
     const clean = dcCleanNav(nav);
-    await settingsPut({ nav: clean });
+    if (!clean.length && !(await dcSavePendingEdits())) return;   // the pages below are the saved ones
+    await settingsPut(() => {   // builder item 1245: the automatic menu has every page in it again
+      const off = clean.length ? [] : pgOffMenu();
+      return { nav: clean, ...(off.length ? { pages: dcPagesArr().map((p) => (off.includes(p) ? { ...p, hideNav: undefined } : p)) } : {}) };
+    });
     refreshDesignPreview();
     toast(clean.length ? "Menu saved — publish to update your live site" : "Menu reset to automatic");
   } catch (err) { toast(nice(err), true); }
@@ -2074,7 +2082,7 @@ async function dcTogglePageNav(slug) {
     if (pgHasCustomNav()) {
       const href = "/" + slug + "/", hide = !!(pages.find((x) => x.slug === slug) || {}).hideNav, m = pgModel(), e = pgEntry(m, { href });
       if (hide && e && e.it) { const item = pgLift(m, e); (item.children || []).forEach((k) => m.nav.push(k)); }
-      if (!hide && e && !e.it) m.nav.push({ label: pgLabelFor(e.pg), href });
+      if (!hide && e && !e.it) { if (m.nav.length >= PG_NAV_MAX) throw new Error(PG_NAV_FULL); m.nav.push({ label: pgLabelFor(e.pg), href }); }
       const clean = dcCleanNav(m.nav); if (clean.length) body.nav = clean;
     }
     return body;
@@ -4319,6 +4327,16 @@ function ffRuleFocus(fi, ri, sel, left = 20, was = document.activeElement) {
   n.focus();
   if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1, was));
 }
+// Builder item 1242: the publish list's Fix lands in the question it names. The card may still be on its way: asked again
+// at each drawing, two seconds at most.
+function ffQuestionFocus(id, q, left = 120) {
+  const box = [...document.querySelectorAll("#formsCard [data-form]")].find((x) => x.dataset.form === id), row = box && box.querySelectorAll(".ff-q")[q];
+  const n = row && row.querySelector(row.querySelector("input").value ? "textarea" : "input");
+  if (n && n.offsetParent) { n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); }
+  if (left && (!n || document.activeElement !== n)) requestAnimationFrame(() => ffQuestionFocus(id, q, left - 1));
+}
+// Builder item 1242: a question the page leaves out, and what it waits for (lib/forms.ts heldFor)
+const ffHeld = (f) => (!(f.label || "").trim() ? "words" : FF_CHOICE.includes(f.type) && !(f.choices || []).some((c) => String(c).trim()) ? "choices" : "");
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
@@ -4338,7 +4356,7 @@ function renderFormsCard() {
 
   FORMS_WORK.forEach((form, fi) => {
     form.fields = form.fields || []; form.rules = form.rules || [];
-    const panel = el("div"); panel.style.cssText = "border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:12px 14px;margin-top:12px";
+    const panel = el("div"); panel.dataset.form = form.id; panel.style.cssText = "border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:12px 14px;margin-top:12px";
     const head = el("div"); head.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px";
     const nm = el("div", null, form.title || "Form"); nm.style.cssText = "flex:1;font-weight:600;font-size:13px";
     const rm = el("button", null, "Remove form"); rm.type = "button"; rm.style.cssText = FF_BTN;
@@ -4360,10 +4378,11 @@ function renderFormsCard() {
 
     // fields
     form.fields.forEach((fld, xi) => {
-      const row = el("div"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
+      const row = el("div", "ff-q"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
+      const wait = el("div", "hint"), held = () => { const w = ffHeld(FORMS_WORK[fi].fields[xi]); wait.hidden = !w; wait.textContent = w ? "Visitors don’t see this question until it has " + w + "." : ""; }; wait.setAttribute("role", "status");
       const top = el("div"); top.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
       const lab = el("input"); lab.type = "text"; lab.placeholder = "Question / label"; lab.value = fld.label || ""; lab.style.cssText = FF_IN + ";flex:1;min-width:150px;margin:0"; capOn("form", { "fields.0.label": lab }, { under: top });
-      lab.addEventListener("change", () => commitField(fi, xi, { label: lab.value.trim() }));
+      lab.addEventListener("change", () => { commitField(fi, xi, { label: lab.value.trim() }); held(); });
       const typeSel = ffSel(FF_TYPES, fld.type || "text", (v) => { commitField(fi, xi, { type: v }); renderFormsCard(); });
       top.append(lab, typeSel);
       const up = icoBtn("up", "Move this field up", null, 14), dn = icoBtn("down", "Move this field down", null, 14), del = icoBtn("x", "Remove this field", null, 14);
@@ -4372,7 +4391,7 @@ function renderFormsCard() {
       up.addEventListener("click", () => { const fs = FORMS_WORK[fi].fields; [fs[xi - 1], fs[xi]] = [fs[xi], fs[xi - 1]]; renderFormsCard(); });
       dn.addEventListener("click", () => { const fs = FORMS_WORK[fi].fields; [fs[xi + 1], fs[xi]] = [fs[xi], fs[xi + 1]]; renderFormsCard(); });
       del.addEventListener("click", () => { FORMS_WORK[fi].fields.splice(xi, 1); renderFormsCard(); });
-      top.append(up, dn, del); row.appendChild(top);
+      top.append(up, dn, del); row.append(top, wait); held();
 
       // per-field options
       const opts = el("div"); opts.style.cssText = "margin-top:7px;display:flex;flex-direction:column;gap:5px";
@@ -4382,7 +4401,7 @@ function renderFormsCard() {
       reqL.append(req, document.createTextNode("Required")); opts.appendChild(reqL);
       if (FF_CHOICE.includes(fld.type)) {
         const ch = el("textarea"); ch.placeholder = "One choice per line"; ch.value = (fld.choices || []).join("\n"); ch.rows = Math.max(2, (fld.choices || []).length); ch.style.cssText = FF_IN + ";margin:0"; capOn("form", { "fields.0.choices.0": ch }, { lines: true });
-        ch.addEventListener("change", () => commitField(fi, xi, { choices: ch.value.split("\n").map((s) => s.trim()).filter(Boolean) }));
+        ch.addEventListener("change", () => { commitField(fi, xi, { choices: ch.value.split("\n").map((s) => s.trim()).filter(Boolean) }); held(); });
         opts.appendChild(ch);
         if (fld.type === "checkbox") {
           const mL = el("label"); mL.style.cssText = reqL.style.cssText; const m = el("input"); m.type = "checkbox"; m.checked = !!fld.multiple; m.style.cssText = "width:auto;margin:0";
@@ -4997,6 +5016,7 @@ function renderHFCard(which) {
       try { await settingsPut({ nav_style: v }); toast("Header: " + ({ centered: "Centered", button: "With your main button", over: "Over the welcome photo" }[v] || "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
       catch (err) { toast(nice(err), true); }
     });
+    if (S.settings && S.settings.nav_style === "centered") host.appendChild(el("p", "hint", "Where the menu is behind a Menu button, as on a phone or with many links, Centered looks the same as Standard."));   // builder item 1248
     if (DESIGN_DEV) {
       // item 296: the logo and the name, the logo alone, or the name alone; and the logo's height
       const T = DESIGN_TOKENS || {};
@@ -5011,9 +5031,10 @@ function renderHFCard(which) {
         const lab = el("label", null, "Logo size"); lab.htmlFor = "hfLogoSize";
         const rg = el("input"); rg.type = "range"; rg.id = "hfLogoSize"; rg.min = "24"; rg.max = "80"; rg.step = "2"; rg.value = String(T.logo_height || 34);
         const out = el("output", null, rg.value + " px"); out.htmlFor = "hfLogoSize";
-        rg.addEventListener("input", () => { out.textContent = rg.value + " px"; try { const d = $("designPreview").contentDocument; d.querySelectorAll(".brand").forEach((a) => a.style.setProperty("--logo-h", rg.value + "px")); } catch (_) {} });
+        const cap = el("p", "hint", "Where the menu is behind a Menu button, as on a phone, a logo is never taller than 44 px."); cap.id = "hfLogoCap"; cap.hidden = Number(rg.value) <= 44;   // builder item 1264
+        rg.addEventListener("input", () => { cap.hidden = Number(rg.value) <= 44; out.textContent = rg.value + " px"; try { const d = $("designPreview").contentDocument; d.querySelectorAll(".brand").forEach((a) => a.style.setProperty("--logo-h", rg.value + "px")); } catch (_) {} });
         rg.addEventListener("change", async () => { await saveTokens({ logo_height: rg.value === "34" ? "" : rg.value }, "Logo size: " + rg.value + " px"); refreshDesignPreview(); });
-        sr.append(lab, rg, out); host.appendChild(sr);
+        sr.append(lab, rg, out); host.append(sr, cap);
       }
       // item 295: the search box can be left out
       const sw = el("label", "pg-sw"); const st = el("span", null, "Show a search box in the header"); const cb = el("input"); cb.type = "checkbox"; cb.checked = T.site_search !== "off";
@@ -5115,7 +5136,7 @@ function dcHFMark(which) {
 }
 const PANEL_TITLES = { styles: "Look", sections: "All sections", forms: "Forms", header: "Header", footer: "Footer" };   // builder item 800: the menu calls it Look
 const PANEL_SUBS = { styles: "Changes show as you pick", sections: "Ready-made layouts and saved sections", forms: "Forms on this page", header: "On every page", footer: "On every page" };
-function openSettingsPanel(mode, title) {
+function openSettingsPanel(mode, title, at) {
   const p = $("settingsPanel"), sc = $("dcScrim"); if (!p) return;
   const m = PANEL_TITLES[mode] || mode === "section" || mode === "core" ? mode : "styles";
   if (PANEL_MODE === "section" && m !== "section") BLOCK_SOLO = null;
@@ -5145,6 +5166,7 @@ function openSettingsPanel(mode, title) {
   if (m === "header" || m === "footer") renderHFCard(m);
   dcHFMark(m === "header" || m === "footer" ? m : null);
   dcColourAids();
+  if (at && at.q != null) ffQuestionFocus(at.form, at.q);
   setTimeout(() => { try {
     // already in a field in this panel: leave them there, or the words go nowhere
     const ae = document.activeElement;

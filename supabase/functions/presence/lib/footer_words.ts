@@ -171,6 +171,30 @@ export function sitePaths(c: {
   return out;
 }
 
+/** Builder item 1244: the addresses on this site that a text names (the owner's text for AI tools) and that not everyone
+ *  can open: a page that is gone, private or behind a password, or that has no address of its own. In the order they
+ *  stand, once each. A link to another website, a file, a post, an old address that is forwarded: left in peace. Pure. */
+export function closedLinks(text: unknown, c: Parameters<typeof sitePaths>[0], offeringPath: string, hosts: Array<string | null | undefined> = []): string[] {
+  const open = sitePaths(c, offeringPath, hosts), out = new Set<string>();
+  for (const p of c.settings?.pages || []) if (p?.access === 'password') open.delete(`/${p.slug}/`);
+  if (privacyAway(c.settings?.privacy, hosts)) open.add('/privacy/');   // it forwards to the owner's own page elsewhere
+  const forwarded = (c.redirects || []).map((r) => String(r?.from_path || '')).filter((f) => f.endsWith('*')).map((f) => f.slice(0, -1));
+  for (const m of String(text || '').matchAll(/\]\(\s*(\/(?!\/)[^\s)]*)|https?:\/\/[^\s<>()[\]"'`]+/gi)) {
+    let at = m[1] || '';
+    if (!at) { const url = m[0].replace(/[.,;:!?*_]+$/, ''); if (!onSite(url, hosts)) continue; at = new URL(url).pathname; }
+    const path = at.replace(/[?#].*$/, '').replace(/\/?$/, '/'), low = path.toLowerCase();
+    if (open.has(low) || /\.[a-z0-9]+\/?$/i.test(path) || /^\/(?:thanks|not-sent)\/$/.test(low) || (open.has('/updates/') && /^\/updates\/(?:category|page)\//.test(low)) || forwarded.some((f) => low.startsWith(f))) continue;
+    out.add(path);
+  }
+  return [...out];
+}
+/** What is said about them, after "This text" or "Your text for AI tools"; '' with none. Pure. */
+export function closedLinkWords(list: string[]): string {
+  if (!list.length) return '';
+  const named = list.length > 5 ? [...list.slice(0, 4), `${list.length - 4} more`] : list;
+  return `links to ${named.length > 1 ? `${named.slice(0, -1).join(', ')} and ` : ''}${named[named.length - 1]}, which ${list.length > 1 ? 'aren’t pages' : 'isn’t a page'} anyone can open.`;
+}
+
 /** The links the footer draws: those with words and an address the site can use, and a page of this
  *  site only while the site has it. Pure. */
 export function drawnFooterLinks(links: FooterLink[] | null | undefined, paths: ReadonlySet<string>): FooterLink[] {

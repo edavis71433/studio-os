@@ -254,8 +254,8 @@ async function draftOf(id) {
   // publish list, the publish gate and the content map (so Health too) all call
   const room = read('supabase/functions/presence/routes/room.ts'), pub = read('supabase/functions/presence/routes/publish.ts'), stops = read('supabase/functions/presence/lib/publish_stops.ts');
   // (each passes the site's own addresses, which builder item 529's check of an own privacy page needs)
-  const wired = (src) => /await addPublishStops\(site\.id, snapshot\.content, mediaManifest, v, siteHosts\(site\)\);/.test(src);
-  ok('publish list and publish gate both ask, so the editor\'s "things to finish" and a refused publish agree', wired(room) && wired(pub) && /addPublishStops\(site\.id, snapshot\.content, mediaManifest, validateSnapshot\(snapshot, t\.manifest\), siteHosts\(site\)\)/.test(room) && /const copied = await copiedBlockerFor\(siteId, content as never, mediaManifest as never\);\s*if \(copied\.stop\) \{ v\.blockers\.push\(copied\.stop\); v\.ok = false; \}/.test(stops) && /const \[\{ snapshot, mediaManifest \}, lastLiveQ, lastAnyQ\]/.test(room));
+  const wired = (src) => /await addPublishStops\(site\.id, snapshot\.content, mediaManifest, v, siteHosts\(site\), site\.template_slug\);/.test(src);
+  ok('publish list and publish gate both ask, so the editor\'s "things to finish" and a refused publish agree', wired(room) && wired(pub) && /addPublishStops\(site\.id, snapshot\.content, mediaManifest, validateSnapshot\(snapshot, t\.manifest\), siteHosts\(site\), site\.template_slug\)/.test(room) && /const copied = await copiedBlockerFor\(siteId, content as never, mediaManifest as never\);\s*if \(copied\.stop\) \{ v\.blockers\.push\(copied\.stop\); v\.ok = false; \}/.test(stops) && /const \[\{ snapshot, mediaManifest \}, lastLiveQ, lastAnyQ\]/.test(room));
   ok('a reserved name, so the templates list never shows the record', RESERVED_NAMES.copiedFrom === '__copied_from__');
   const kits = read('supabase/functions/presence/lib/kits.ts');
   ok('the kits law says why a template is the one kit that carries words and photos', /Builder list item 145 adds one exception to law 1, on purpose/.test(kits));

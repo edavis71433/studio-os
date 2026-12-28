@@ -7,6 +7,7 @@ import { forwardShape, folderHolds } from './redirect_import.ts';   // builder i
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { Snapshot, TemplateManifest } from './render_types.ts';
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
+import type { HeldQuestion } from './forms.ts';
 import { sectionIdsFor } from './site_blocks.ts';
 import { jumpTarget, sectionLinks } from './section_links.ts';
 import { sampleWordWarnings, layoutLineBlockers } from './sample_words_check.ts';
@@ -18,7 +19,7 @@ import { overLimitWarnings } from './site_limits.ts';   // builder item 527: a l
 export interface ValidationResult {
   ok: boolean;
   blockers: Array<{ field: string; message: string; at?: { page: string; index: number } }>;
-  warnings: Array<{ field: string; message: string; at?: { page: string; index: number } }>;
+  warnings: Array<{ field: string; message: string; at?: { page: string; index: number; q?: number }; held?: true }>;
 }
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -128,6 +129,19 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
   };
   cutWarn('', 'Home', c.settings?.blocks as Array<{ type: string; title?: string }> | undefined, c.settings?.blocks_src, c.settings?.blocks_cut);
   for (const p of c.settings?.pages || []) cutWarn(p.slug, p.title || p.slug, p.blocks as Array<{ type: string; title?: string }>, p.blocks_src, p.blocks_cut);
+  // builder item 1242: a form's question with no words, or a list with no choices, is left out by itself; it is
+  // named here with its place (`q`, from 0), so Fix opens it. `held`: it is on no visitor's page, published or not
+  const heldWarn = (page: string, pageTitle: string, held: Array<HeldQuestion & { at: number }> | undefined) => {
+    const on = page ? `the ${pageTitle} page` : 'your home page';
+    for (const h of held || []) {
+      const it = h.label ? `“${h.label}”` : `Question ${h.q + 1}`, mute = h.mute ? ', and without it nobody can send the form' : '';
+      const message = h.none ? `“${h.form}” on ${on} has no finished question yet, so visitors don’t see the form. Finish a question, or remove the form.`
+        : `${it} in “${h.form}” on ${on} has no ${h.label ? 'choices' : 'words'} yet, so visitors don’t see it${mute}. ${h.label ? 'Add the choices' : 'Write it'}, or remove it.`;
+      w.push({ field: page ? `page:${page}.blocks.${h.at}` : `blocks.${h.at}`, message, at: { page, index: h.at, q: h.q }, held: true });
+    }
+  };
+  heldWarn('', 'Home', c.settings?.blocks_held);
+  for (const p of c.settings?.pages || []) heldWarn(p.slug, p.title || p.slug, p.blocks_held);
   // builder item 439: a note for the owner in square brackets never goes live, wherever it is
   for (const n of ownerNotes(c, { template: snapshot.template_slug })) b.push({ field: n.field, message: n.message, ...(n.at ? { at: n.at } : {}) });
   // item 332: a first draft opens with a stand-in picture until a real photo is swapped in (a warning, never a block)

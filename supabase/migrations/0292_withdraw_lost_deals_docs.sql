@@ -6,7 +6,6 @@
 -- 'withdrawn' and a sent (so unsigned) agreement 'voided', each with withdrawn_at now() and
 -- withdrawn_why 'not_a_fit'. A signed agreement is never touched. Safe to run twice: the second
 -- run finds nothing still sent and changes nothing. It reports what it changed.
--- Production on Nov 23 2026: 2 sent proposals on 2 lost deals; no sent estimates or agreements.
 with p as (
   update public.presence_proposals x
      set status = 'withdrawn', withdrawn_at = now(), withdrawn_why = 'not_a_fit'

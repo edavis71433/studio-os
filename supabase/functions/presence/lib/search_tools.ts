@@ -50,7 +50,7 @@ export function draftLlmsTxt(f: LlmsFacts): string {
   const name = clean(f.name) || 'Our business';
   const where = [clean(f.city), clean(f.region)].filter(Boolean).join(', ');
   const lines = [`# ${name}`, ''];
-  const summary = clean(f.description) || (where ? `${name} in ${where}.` : `${name}.`);
+  const words = clean(f.description), summary = (words.length > 1000 ? words.slice(0, 999).replace(/\s+\S*$/, '') + '…' : words) || (where ? `${name} in ${where}.` : `${name}.`);
   lines.push(`> ${summary}`, '');
   const contact = [
     clean(f.phone) && `- Phone: ${clean(f.phone)}`,
@@ -59,8 +59,16 @@ export function draftLlmsTxt(f: LlmsFacts): string {
   ].filter(Boolean) as string[];
   if (contact.length) lines.push('## Contact', ...contact, '');
   const origin = String(f.origin || '').replace(/\/$/, '');
-  const pages = (f.pages || []).filter((p) => clean(p.title) && /^\/[a-z0-9/_-]*$/i.test(p.path)).slice(0, 30);
-  if (origin && pages.length) lines.push('## Pages', ...pages.map((p) => `- [${clean(p.title)}](${origin}${p.path})`), '');
+  const pages = (f.pages || []).filter((p) => clean(p.title) && /^\/[a-z0-9/_-]*$/i.test(p.path)).map((p) => `- [${clean(p.title)}](${origin}${p.path})`);
+  // builder item 1244: as many whole lines as fit, and a line that counts the rest: never a list that ends in the middle
+  // of an address, or just stops
+  if (origin && pages.length) {
+    lines.push('## Pages');
+    const list = (n: number) => { const left = pages.length - n; return [...lines, ...pages.slice(0, n), ...(left ? [`- ${left} more ${left === 1 ? 'page is' : 'pages are'} in the site’s own list: ${origin}/sitemap.xml`] : [])]; };
+    let n = pages.length;
+    while (n && list(n).join('\n').length > LLMS_TXT_MAX) n--;
+    return list(n).join('\n').slice(0, LLMS_TXT_MAX);
+  }
   return lines.join('\n').trim().slice(0, LLMS_TXT_MAX);
 }
 

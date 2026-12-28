@@ -58,7 +58,7 @@ for (const [kind, payload, landed] of [
   ['edit_identity', { identity: { description: 'A neighbourhood cafe with a bakery in the back.' } }, () => db.tables.presence_identity[0].description === 'A neighbourhood cafe with a bakery in the back.'],
   ['faqs', { faqs: [{ question: 'Do you take bookings?', answer: 'For six or more.' }] }, () => db.tables.presence_faqs.some((f) => f.question === 'Do you take bookings?' && f.is_visible)],
   ['edit_faq', { faqs_edit: [{ id: FAQ, question: 'Is there parking?', answer: 'Yes, behind the building.' }] }, () => db.tables.presence_faqs.find((f) => f.id === FAQ)?.answer === 'Yes, behind the building.'],
-  ['post', { post: { title: 'Winter hours', body_md: 'We open an hour later from December.' } }, () => db.tables.presence_posts.some((p) => p.title === 'Winter hours' && p.status === 'published')],
+  ['post', { post: { title: 'Winter hours', body_md: 'We open an hour later from December.' } }, () => db.tables.presence_posts.some((p) => p.title === 'Winter hours' && p.status === 'draft')],
 ]) {
   world(kind, payload);
   const r = await acceptDraft(site, PROPOSAL, 0, null, owner);

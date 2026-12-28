@@ -53,7 +53,7 @@ same destination, everywhere.
 │   │   └─ Growth Partnership · 1  $400/mo — contradicted at depth 2 ($850/mo)
 │   ├─ Industries ············· 1
 │   │   └─ 5 landers ·········· 1  NO _redirects rules — the only family riding implicit .html
-│   ├─ Results (work) ········· 1  zero published work; Bacchus case-study assets orphaned in dist
+│   ├─ Results (work) ········· 1  zero published work; case-study assets orphaned in dist
 │   ├─ About ·················· 1
 │   ├─ Free site review ······· 1  audit.html: also the UNLABELED $99–$899 paid-audit price page;
 │   │                              never links back to /contact in-body — one-way funnel exit
@@ -93,7 +93,7 @@ same destination, everywhere.
 │   ├─ About ·················· 1
 │   ├─ [Client login → /portal]   [Book a free call → /contact] · 1
 │
-├─ Results ···················· 1 or footer — P3 decides (Bacchus published vs demoted-until-real)
+├─ Results ···················· 1 or footer — P3 decides (a case study published vs demoted-until-real)
 └─ FOOTER — Free tools · Pricing · legal row (Privacy / Terms / Accessibility / AI disclaimer)
 ```
 
@@ -114,7 +114,7 @@ Depth `99` = orphan/unreachable. Disposition: keep · merge · retire · rebuild
 | how-we-work.html | Process narrative + pre-sale FAQ | 1→1 | on-brand | **merge-into** — becomes THE narrative page |
 | the-experience.html | Emotional twin of how-we-work | 1→— | on-brand | **retire** — 301 → /how-we-work (P1) |
 | about.html | Founder story + beliefs | 1→1 | on-brand | **keep** — trim the duplicated 4-card grid |
-| work.html | "Results" with zero published work | 1→1/footer | on-brand | **rebuild** — Bacchus study or footer demotion (P3) |
+| work.html | "Results" with zero published work | 1→1/footer | on-brand | **rebuild** — a case study or footer demotion (P3) |
 | contact.html | Conversion endpoint (form/Calendly) | 1→1 | on-brand | **keep** — resolve its lone dark mode (P4), add price anchor |
 
 **Services & money**
@@ -278,8 +278,8 @@ The direct answer to "the tools pages look like a whole different site."
    maintenance weight ever bites.
 
 ### MS6 — Proof: the Results page — **S–M** — depends on P3 + MS4 (claim fix)
-- **If Bacchus permission lands (recommended):** publish the case study from the
-  orphaned, already-shipping 7-shot jpg+webp set (case-studies/bacchus/) using
+- **If a client's permission lands (recommended):** publish the case study from the
+  orphaned, already-shipping 7-shot jpg+webp set (case-studies/) using
   work.html's own 4-beat template; the four apology sections shrink to zero;
   Results earns its nav slot; the five landers' proof links get a real target. **M**
 - **If not:** Results demoted to footer (already wired in MS1's nav per P3);
@@ -319,8 +319,8 @@ from /pricing), ROI retires into it as a module; (c) keep both standalone,
 corrected — cheapest, keeps two overlapping surfaces to maintain.
 
 **P3 — The Results nav slot (MS1/MS6).** Today a top-level slot apologizes for
-being empty while a complete Bacchus image set ships unused. (a) **Recommend:**
-ask Bacchus, publish, keep the slot; (b) demote Results to footer until the first
+being empty while a complete image set ships unused. (a) **Recommend:**
+ask the client, publish, keep the slot; (b) demote Results to footer until the first
 real study exists — ship (b) in MS1 if permission is slow, flip later.
 
 **P4 — Dark mode (MS1/MS3).** contact.html (plus tools/buy-audit recipes) is the
@@ -353,7 +353,7 @@ remove from marketing IA only. Either way, marketing owns the phrase "get starte
   actually lives and sells is a separate product decision.
 - **Backend & edge functions** (Supabase CRM intake, clever-api, PSI, Stripe):
   funnels are re-pointed at the link level only — no API changes.
-- **Case-study production** beyond assembling the Bacchus page: permission,
+- **Case-study production** beyond assembling the first page: permission,
   photography, and future studies are Eric's workflow, not a slice.
 - **A real sitewide dark mode:** P4 only picks one consistent system today; dark
   as a feature is its own future approved effort.

@@ -145,6 +145,8 @@ export interface SnapshotContent {
     blocks_cut?: number[];
     /** Builder item 857: the stored sections that draw nothing as the site stands, by kind and heading. */
     blocks_off?: Array<{ type: string; title?: string }>;
+    /** Builder item 1242: the forms' unfinished questions, left out by themselves; `at` is the stored section's place. */
+    blocks_held?: Array<HeldQuestion & { at: number }>;
     /** Multi-page: owner-created pages, each with its own validated blocks. Rendered
      *  as /{slug}/index.html by the template, sharing its header/nav/footer. Absent
      *  or empty = single-page (byte-identical to before). Slugs are safe + unique and
@@ -154,7 +156,7 @@ export interface SnapshotContent {
      *  password page is sealed with, and noHeader / noFooter leave out the site's header or
      *  footer on that page. Item 121: `notFound` makes the page the one a broken link shows,
      *  and lockTitle / lockNote are the heading and message on its password box. */
-    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; blocks_cut?: number[]; blocks_off?: Array<{ type: string; title?: string }>; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' | 'about' | 'contact' }>;
+    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; blocks_cut?: number[]; blocks_off?: Array<{ type: string; title?: string }>; blocks_held?: Array<HeldQuestion & { at: number }>; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' | 'about' | 'contact' }>;
     /** Editable GLOBAL top navigation. When present + non-empty the template renders
      *  THIS header nav on every page (the header/footer are global — one edit changes
      *  all pages) instead of its built-in default. Each item links to an internal path
@@ -349,7 +351,7 @@ export interface SiteBlockSpotlight { type: 'spotlight'; title: string; eyebrow?
 export type { FormDefinition as SiteBlockForm } from './forms.ts';
 import type { PopupSettings } from './popup.ts';
 import type { MessageBubble } from './message_bubble.ts';
-import type { FormDefinition } from './forms.ts';
+import type { FormDefinition, HeldQuestion } from './forms.ts';
 // ── Phase T-STYLE: curated per-section style options (owner picks from an enumerated
 // set; never raw CSS). Optional + orthogonal to a block's content, so a block with no
 // `look` renders byte-identically to before. Each field maps to ONE emitted CSS class

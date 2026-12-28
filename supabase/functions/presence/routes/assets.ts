@@ -25,7 +25,7 @@ import { json } from '../../_shared/http.ts';
 import { mustRows, svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage, readMediaSettings, STILL_OPENS } from '../lib/media.ts';
-import { filePlaces, movePlaces, placesFor, OFF_WEBSITE } from '../lib/file_places.ts';   // builder item 1010
+import { filePlaces, movePlaces, placesFor, OFF_WEBSITE, readMap, mapUse } from '../lib/file_places.ts';   // builder items 1010 and 1280
 import { readAll } from '../lib/db.ts';
 import { postImageIds, swapPostImage } from '../lib/blog.ts';   // builder item 927
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
@@ -172,10 +172,13 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
   return { map, complete: settingsR.ok && offs.ok && posts.ok && inWords.ok && dels.ok && libR.ok, library, offeringLabel, settings };
 }
 /** Ids used ON THE WEBSITE — the "On your site" column, health's "not on your
- *  site", and whether a Replace touches the live site. */
-function siteRefs(map: Map<string, UsageRef[]>): Set<string> {
-  return new Set([...map].filter(([, refs]) => refs.some((r) => r.site !== false)).map(([id]) => id));
+ *  site", and whether a Replace touches the live site. Builder item 1280: with the map drawn of the address (mapOf), which
+ *  is never in `map` itself: what is there can't be deleted, and the sweep would put a deleted one back (draftUses). */
+function siteRefs(map: Map<string, UsageRef[]>, drawn?: ReturnType<typeof mapUse>): Set<string> {
+  return new Set([...[...map].filter(([, refs]) => refs.some((r) => r.site !== false)).map(([id]) => id), ...(drawn ? [drawn.id] : [])]);
 }
+/** The map drawn of the address where a page shows it, null when none does, undefined when that couldn't be read. */
+const mapOf = async (site: Pick<SiteRow, 'id'>, uses: Promise<Refs>) => { const [read, u] = await Promise.all([readMap(site.id), uses]); return read ? mapUse(read, u.settings, u.library) : undefined; };
 
 /** The media ids actually on the CURRENT live site — the live snapshot's manifest.
  *  Lets "where used" distinguish live vs pending-next-publish. */
@@ -343,9 +346,10 @@ function present(a: Asset, opts: { in_use?: boolean; thumb?: string | null; clie
 // ── the library ──────────────────────────────────────────────────────────────
 export async function handleAssetsList(req: Request, site: SiteRow, cors: Record<string, string>) {
   const url = new URL(req.url);
-  const [assets, refInfo, live, byClient, trash] = await Promise.all([loadAssets(site.id), referencedRefs(site), liveMediaIds(site), clientByMedia(site),
-    svcCount(`presence_media?site_id=eq.${site.id}&trashed_at=not.is.null`)]);   // item 218: the Trash chip's count; null before 0225
-  const refs = siteRefs(refInfo.map);
+  const uses = referencedRefs(site);
+  const [assets, refInfo, live, byClient, trash, drawn] = await Promise.all([loadAssets(site.id), uses, liveMediaIds(site), clientByMedia(site),
+    svcCount(`presence_media?site_id=eq.${site.id}&trashed_at=not.is.null`), mapOf(site, uses)]);   // item 218: the Trash chip's count; null before 0225
+  const refs = siteRefs(refInfo.map, drawn);
   const rows = searchAssets(assets, {
     collection: url.searchParams.get('collection') || undefined,
     tag: url.searchParams.get('tag') || undefined,
@@ -389,8 +393,9 @@ export async function handleAssetsCollections(site: SiteRow, cors: Record<string
 export async function handleAssetsHealth(site: SiteRow, cors: Record<string, string>) {
   // builder item 776: "need a description" is the photo words screen's own count (was: words under three
   // letters, which the database refuses, so it never showed); one that couldn't be made is left out
-  const [assets, refInfo, needWords] = await Promise.all([loadAssets(site.id), referencedRefs(site), photosNeedingWords(site.id)]);
-  return json({ data: { findings: assetHealth(assets, siteRefs(refInfo.map), needWords) } }, 200, cors);
+  const uses = referencedRefs(site);
+  const [assets, refInfo, needWords, drawn] = await Promise.all([loadAssets(site.id), uses, photosNeedingWords(site.id), mapOf(site, uses)]);
+  return json({ data: { findings: assetHealth(assets, siteRefs(refInfo.map, drawn), needWords) } }, 200, cors);
 }
 
 // ── item 115: is this file already here? ─────────────────────────────────────
@@ -610,10 +615,11 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
   const asset = await loadAsset(site.id, id);
   if (!asset) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   const probe: RepeatProbe = { hash: asset.content_hash || null, bytes: asset.bytes, width: asset.width, height: asset.height };
-  const [refInfo, live, byClient, thumb, thumbFallback, download, twins, places] = await Promise.all([
+  const uses = referencedRefs(site);
+  const [refInfo, live, byClient, thumb, thumbFallback, download, twins, places, drawn] = await Promise.all([
     // builder item 596: whose file it is. Without it the panel took a client's photo for the studio's own: no name, no
     // "private" switch, and buttons that set the studio's own website's share picture and icon
-    referencedRefs(site), liveMediaIds(site), clientByMedia(site, asset.id),
+    uses, liveMediaIds(site), clientByMedia(site, asset.id),
     signThumb(asset.storage_path, asset.mime || ''),
     // the untransformed original, so the panel's big preview has somewhere honest
     // to go when the transformed one won't load (see lib/media.ts signOriginal)
@@ -621,10 +627,11 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
     signDownload(asset.storage_path, `${fileName(asset)}`),
     sameContentRows(site.id, probe),
     filePlaces(site.id, id).catch(() => null),   // builder item 1010: the email, the portal, the proposal, the receipt, the messages
+    mapOf(site, uses),
   ]);
   // `live` is the file's own fact (it's in the live snapshot), so it only speaks
   // for its places ON the website — never the Brand Kit or a project file
-  const usage = [...(refInfo.map.get(id) || []).map((r) => ({ ...r, live: r.site !== false && live.has(id) })),
+  const usage = [...[...(refInfo.map.get(id) || []), ...(drawn?.id === id ? [{ surface: 'map', label: drawn.label, live: false, holds: false } as UsageRef] : [])].map((r) => ({ ...r, live: r.site !== false && live.has(id) })),
     ...placesFor((places || []).filter((p) => p.holds && !p.hidden), websiteSeat).map((p) => ({ surface: p.surface, label: p.label, live: false, site: false, ...(p.sent ? { sent: true } : {}), ...(p.at ? { at: p.at } : {}) }))];
   // item 115: the same photo stored more than once — named, so the owner can keep one
   const repeats = findRepeats(twins, probe, id).slice(0, 3).map((x) => ({ id: x.asset.id, name: fileName(x.asset), exact: x.match === 'exact', archived: x.asset.asset_status === 'archived' }));
@@ -638,7 +645,7 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
   const supersededBy = typeof meta.replaced_by === 'string' ? String(meta.replaced_by) : null;
   return json({ data: {
     asset: present(asset, { in_use: usage.some((u) => u.site !== false), thumb, client: byClient.get(asset.id) }),
-    usage, summary: usageSummary(usage), usage_complete: refInfo.complete && !!places, repeats,
+    usage, summary: usageSummary(usage), usage_complete: refInfo.complete && !!places && drawn !== undefined, repeats,
     on_live: live.has(id),   // item 218: Delete says the live site keeps it until the next publish
     versions: { prior, superseded_by: supersededBy, has_history: !!prior },
     thumb_fallback: thumbFallback,
@@ -1058,17 +1065,19 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   // broke the project's download at once (project_delivery.ts reads live rows only),
   // and storage cleanup removed the file itself a week later. Round eight (L11 #17):
   // asked about this one file too, and a check that can't be read stops the replace.
-  const [refInfo, deliveredQ, newMeta] = await Promise.all([
-    referencedRefs(site),
+  const uses = referencedRefs(site);
+  const [refInfo, deliveredQ, newMeta, drawn] = await Promise.all([
+    uses,
     svc(`presence_deliverables?site_id=eq.${site.id}&media_id=eq.${id}&deleted_at=is.null&select=id&limit=1`),
     withOriginalOwners(site.id, carried),
+    mapOf(site, uses),
   ]);
   if (!refInfo.complete || !deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was replaced. Try again in a moment.' }, 502, cors);
   if (deliveredQ.json.length || (refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
     return json({ error: 'in_project', message: 'This file was delivered in a project, so it stays as it is. Upload the new version to the project instead.' }, 409, cors);
   }
   // ── DAM-2: does this replacement need approval before it can go live? ──
-  const inUse = siteRefs(refInfo.map).has(id);
+  const inUse = siteRefs(refInfo.map, drawn).has(id);
   const policy = await policyFor(site);
   if (replaceNeedsApproval(policy, inUse, b.submit_for_approval === true)) {
     // STAGED: the old (approved) version stays live; the new one waits as pending.

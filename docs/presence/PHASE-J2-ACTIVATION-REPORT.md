@@ -21,7 +21,7 @@ With cron live, the platform now runs itself: observation cycles, scheduled publ
 
 ## Operational verification (Step 3) — evidence per system
 
-Billing/plans: prod `/commerce/plans` 200 with support tiers ✓ (Phase P smoke). Lifecycle: sweep ran on prod (0 due — correct; no trials exist) ✓. Scheduled publishing: engine verified live earlier (staging pipeline 30/30) + cron now fires it ✓. Rollback/restore/exports/forms/CRM/Moments: live room 38/38 + pipeline 30/30 on the deployed function ✓. Monitoring: `/system/health` is the platform's own monitor; **external alerting remains owner** (FD-S2). Email delivery: RESEND_KEY present + `email: true`; **deliverability depends on the domain verification below**.
+Billing/plans: prod `/commerce/plans` 200 with support tiers ✓ (Phase P smoke). Lifecycle: sweep ran on prod ✓. Scheduled publishing: engine verified live earlier (staging pipeline 30/30) + cron now fires it ✓. Rollback/restore/exports/forms/CRM/Moments: live room 38/38 + pipeline 30/30 on the deployed function ✓. Monitoring: `/system/health` is the platform's own monitor; **external alerting remains owner** (FD-S2). Email delivery: RESEND_KEY present + `email: true`; **deliverability depends on the domain verification below**.
 
 ## Failure testing (Step 4)
 

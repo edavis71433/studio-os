@@ -63,7 +63,7 @@ async function seedFacts(siteId: string, deal: any): Promise<SeedInput & { conta
   try { dateWords = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: zone }); } catch { dateWords = ''; }
   return {
     contact: contact ? { name: String(contact.name || ''), email: String(contact.email || ''), company: String(contact.company || '') } : null,
-    dealTitle: String(deal?.title || ''), dealValueCents: Number(deal?.expected_value_cents) || 0,
+    dealValueCents: Number(deal?.expected_value_cents) || 0,
     client: contact ? { name: String(contact.name || ''), business: String(contact.company || '') } : null,
     studio: { name: studio, person: '' }, dateWords,
   };

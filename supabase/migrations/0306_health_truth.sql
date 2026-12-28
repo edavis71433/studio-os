@@ -5,9 +5,9 @@
 -- WHY
 --   449: with the email service refusing, an invoice showed as sent while it waited in the outbox for
 --   up to a day, and Health stayed green: its verdict had no email part.
---   460: Health said "Errors OK" and "Stock photos OK" beside a list of stock photo crashes, counted 2
---   live sites where Sites counted 1 (an archived site still counted), and its crash alarm waited for
---   more than 5 crashes in an hour, so the first three photo crashes left it green.
+--   460: Health said "Errors OK" and "Stock photos OK" beside a list of stock photo crashes, counted more
+--   live sites than Sites did (an archived site still counted), and its crash alarm waited for
+--   more than 5 crashes in an hour, so the first photo crashes left it green.
 --
 -- WHAT CHANGES
 --   presence_health_counts() (0268's) answers four more counts in the same one trip, and counts live

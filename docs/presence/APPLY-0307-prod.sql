@@ -9,7 +9,7 @@
 --
 --  Why: a client's upload ('client_upload') and a client's ticked to-do ('task_done') are written
 --  as project events, and that row is the studio's Inbox feed for them, but the kind CHECK never
---  listed either, so both were refused (Nov 29: 8 uploads and 12 ticks, 0 feed rows). The
+--  listed either, so both were refused. The
 --  studio's "standard steps added" history line ('checklist_steps_added') was refused the same way.
 --  This keeps every kind there and adds the three. It writes no rows: nothing is backfilled.
 --

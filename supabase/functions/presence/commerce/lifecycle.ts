@@ -59,6 +59,7 @@ import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, r
 import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking_words.ts';
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
+import { ownWords } from '../lib/form_answers.ts';   // builder item 1277
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 import { cutAtWord } from '../lib/cut_words.ts';   // sales item 482
 import { theTrash, leaveOut } from '../lib/trash_quiet.ts';   // builder item 750: nothing scheduled writes to a client in the Trash
@@ -982,7 +983,7 @@ export async function runEnquiryFollowups(limit = 20): Promise<{ sent: number; f
         loadEmailBrand(sub.site_id),
       ]);
       const business = String(ident.json?.[0]?.business_name || '').trim() || brand.name;
-      const mail = followupEmail(step, { name: sub.name, business, words: cfg.words[step - 1], message: sub.message });
+      const mail = followupEmail(step, { name: sub.name, business, words: cfg.words[step - 1], message: ownWords(sub.message, sub.fields) });
       // a follow-up is an ask, not a receipt: not critical, so it carries the unsubscribe and an unsubscribe stops it
       ok = await sendEmail(String(sub.email), mail.subject, mail.html, brand, { asBusiness: true, siteId: sub.site_id, result, key: `enqfollow-${sub.id}-${step}` });
     } catch { /* it never got as far as the email service */ }
@@ -2239,14 +2240,14 @@ export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): 
   return out;
 }
 interface PlanPart { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown; stripe_url?: string | null; updated_at?: string | null }
-/** It went: its sent date, which reminders count from (sales item 118), one line in the deal's history, and what was said about it
- *  before comes down. Whoever writes the date writes the line, so there is one of each. */
+/** It went: one line in the deal's history, its sent date, which reminders count from (sales item 118), and what was said about it
+ *  before comes down. The line has one number (firstLineId), so there is one of it, also when Send wrote the date first (sales item 536). */
 async function partWent(inv: PlanPart, clientId: string, at: string, byItself: boolean, quiet = false): Promise<void> {
-  const { stampFirstSent } = await import('../lib/pay_link.ts');
-  if (!(await stampFirstSent(inv.id, inv.site_id, at))) return;   // somebody else did, or it couldn't be saved and the next run does
+  const { stampFirstSent, firstLineId } = await import('../lib/pay_link.ts');
   const said = await svc(`presence_deal_events?deal_id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&kind=eq.invoice_sent&detail->>invoice_id=eq.${inv.id}&select=id&limit=1`).catch(() => null);
   const S = await import('../routes/sales.ts');
-  if (inv.deal_id && !quiet && !(said?.ok && Array.isArray(said.json) && said.json.length)) await S.dealEvent(inv.site_id, String(inv.deal_id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents) || 0, purpose: inv.purpose || 'service', ...(byItself ? { by_itself: true } : {}) } });
+  if (inv.deal_id && !quiet && !(said?.ok && Array.isArray(said.json) && said.json.length)) await S.dealEvent(inv.site_id, String(inv.deal_id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { id: await firstLineId(inv.id), detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents) || 0, purpose: inv.purpose || 'service', ...(byItself ? { by_itself: true } : {}) } });
+  if (!(await stampFirstSent(inv.id, inv.site_id, at))) return;   // somebody else did, or it couldn't be saved and the next run does
   if (!clientId) return;
   const { clearNoticePrefix } = await import('../lib/notice.ts');
   for (const line of ['draft:', 'byitself']) await clearNoticePrefix(clientId, 'deal_followup', `invremind:${inv.id}:${line}`).catch(() => {});   // "Send it?" from before the switch was on, and why it couldn't go

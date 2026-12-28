@@ -23,8 +23,8 @@ Pages in scope (public): index · services · web-design · seo-strategy · mont
 - **Weak:** steps 03 ("in the loop") and 04 ("never left guessing") overlap — the middle loses momentum. No typical **timeline/duration**, no **guarantee** stated outright, no "what I need from you." Talks about the portal but shows **no screenshot** of it. Contains the *"I built a proper client portal"* phrasing (secrecy soft spot — "built" implies engineering software).
 
 ### `about.html` — founder story
-- **Strong:** the emotional core, very well written — specific, credible, differentiating (first-gen, former foster youth, M.S. Business Analytics CSUN, values with real consequences). The signature line is the best sentence on the site.
-- **Weak:** proves **character** and reliability thoroughly but under-proves **web/SEO craft** — the experience cited is call-centers/reception/claims, not the discipline being bought. Needs one calm sentence establishing craft credibility. No proof/testimonial about the reliability the page is entirely about.
+- **Strong:** the emotional core, very well written — specific, credible, differentiating (real values with real consequences). The signature line is the best sentence on the site.
+- **Weak:** proves **character** and reliability thoroughly but under-proves **web/SEO craft** — the experience cited is not the discipline being bought. Needs one calm sentence establishing craft credibility. No proof/testimonial about the reliability the page is entirely about.
 
 ### `work.html` — "proof of judgment, not volume"
 - **Strong:** the "four decisions I make on every project" are the most *capability-revealing* content on the site; the no-portfolio disclosure is a graceful way to own the current gap. Commented-in case-study template shows the right instinct.

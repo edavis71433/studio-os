@@ -155,7 +155,7 @@ const settingsOf = (id) => T.presence_settings.find((s) => s.site_id === id);
   ok('landing: ids are made new, past every id on the site', page.blocks.find((b) => b.type === 'form').id !== 'book' && page.blocks.find((b) => b.type === 'form').id !== 'book_2' && page.blocks.find((b) => b.type === 'cards').id === 'svc_2');
   eq('landing: the menu of its own gains the page', landed.nav, [{ label: 'Home', href: '/' }, { label: 'Salon services', href: '/salon-services/' }]);
   ok('landing: a site on the automatic menu keeps it', L.landSavedPage({ pages: [], nav: [] }, p, { title: 'A', slug: '', map: {}, toName: '' }).nav === null);
-  ok('landing: a full menu keeps its twelve', L.landSavedPage({ pages: [], nav: Array.from({ length: 12 }, (_, i) => ({ label: 'x' + i, href: '/' })) }, p, { title: 'A', slug: '', map: {}, toName: '' }).nav === null);
+  ok('landing: a full menu stays as it is', L.landSavedPage({ pages: [], nav: Array.from({ length: 60 }, (_, i) => ({ label: 'x' + i, href: '/' })) }, p, { title: 'A', slug: '', map: {}, toName: '' }).nav === null);
   // builder item 527: a site holds 40 pages of its own (it was 20), and says so in a sentence
   const atForty = L.landSavedPage({ pages: Array.from({ length: 40 }, (_, i) => ({ slug: 'p' + i, title: 'P', blocks: [] })) }, p, { title: 'A', slug: '', map: {}, toName: '' });
   ok('landing: a site with 40 pages of its own says so', atForty.error === 'page_limit' && atForty.message === 'Your site holds up to 40 pages of its own. Remove one before adding another.');

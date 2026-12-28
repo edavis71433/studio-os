@@ -119,9 +119,7 @@ suite):
   Studio", slug `dds`) — REQUIRED: `memberships.tenant_id` FKs to `tenants`, so
   nothing membership-based works until tenant #1 exists. Production already has
   this row; staging (schema-only baseline) needed it seeded.
-- One auth user `staging-staff@studio-os.test` + a `memberships` row at role
-  `staff`. Test-only; password held outside the repo. Fine on staging (demo
-  data only). Rotate/remove before staging is ever exposed publicly.
+- A made-up account with a `memberships` row at role `staff`. For tests only.
 
 ## E. Deploys
 

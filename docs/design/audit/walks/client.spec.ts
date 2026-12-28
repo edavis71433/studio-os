@@ -3,7 +3,7 @@ import { installApp } from '../../../../tests/e2e/helpers/app';
 import { CLIENT_API, PID, SIGNUP_API, PRESENCE_API } from './fixtures';
 import { Walk, quiet } from './walk';
 
-const SESSION = { access_token: 'e2e-token', token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r', user: { id: 'e2e-client', email: 'claud@example.com', aud: 'authenticated', role: 'authenticated' } };
+const SESSION = { access_token: 'e2e-token', token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r', user: { id: 'e2e-client', email: 'marlow@example.com', aud: 'authenticated', role: 'authenticated' } };
 
 test('C1 client signs in', async ({ page }) => {
   await quiet(page);
@@ -23,7 +23,7 @@ test('C1 client signs in', async ({ page }) => {
   w.note('arrives from the "Client login" link on the marketing site or an email');
   await w.start('/portal.html');
   await w.shot('1-door');
-  await w.type(page.locator('#em'), 'claud@example.com', 'email');
+  await w.type(page.locator('#em'), 'marlow@example.com', 'email');
   await w.click(page.locator('#sendGo'), 'Email me a sign-in link');
   await w.shot('2-code');
   w.note('— switches to the mail app; either taps the magic link (1 click, lands signed in) or copies the 6-digit code back —');

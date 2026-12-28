@@ -8,7 +8,7 @@
 --   (presence_change_events_immutable, 0015) stops every update and delete of its rows. The log
 --   hangs off its site with "delete with the site", and the site off its customer record the same
 --   way. A delete that cascades fires that trigger too, so deleting a site, or a customer record
---   that owns one, was refused whole. 17 of production's 18 sites have a log row within seconds of
+--   that owns one, was refused whole. Nearly every site has a log row within seconds of
 --   being made, so this bit from the start: no site was ever deleted. Five undo steps count on that
 --   delete when a half-finished step is taken back (+ New site, Create website for a customer, a new
 --   customer account rolled back three ways). Each failed without a word, and left the site, its

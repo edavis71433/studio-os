@@ -15,8 +15,8 @@
 --  website on another host, makes it an ordinary site again. No grants change:
 --  presence_agency_clients stays service-role only.
 --  It also writes data once: an active workspace with no website here, no domain and no address of a
---  website elsewhere is marked. On production on Dec 6 2026 that is none: the four such workspaces
---  are in the Trash, and rows in the Trash are left exactly as they are.
+--  website elsewhere is marked. Rows in the Trash
+--  are left exactly as they are.
 --
 --  Covers: supabase/migrations/0394_portal_only_workspaces.sql
 -- ===========================================================================
@@ -34,7 +34,7 @@ update public.presence_agency_clients ac
    and not exists (select 1 from public.presence_monitor_connections c
                     where c.site_id = ac.site_id and coalesce(nullif(trim(c.domain), ''), nullif(trim(c.url), '')) is not null);
 
--- Verify (expect 1 column, no grant to anon or authenticated, the marked rows, and the four in the
+-- Verify (expect 1 column, no grant to anon or authenticated, the marked rows, and those in the
 -- Trash still there and unmarked):
 select (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'presence_agency_clients' and column_name = 'portal_only') as portal_only_column,
        (select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name = 'presence_agency_clients' and grantee in ('anon', 'authenticated')) as open_grants,

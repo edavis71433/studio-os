@@ -77,7 +77,7 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
 
   const v = validateSnapshot(snapshot, t.manifest);
   // items 145 and 196: Publish's two stops beyond the template's checks (lib/publish_stops.ts)
-  await addPublishStops(site.id, snapshot.content, mediaManifest, v, siteHosts(site));
+  await addPublishStops(site.id, snapshot.content, mediaManifest, v, siteHosts(site), site.template_slug);
   // builder item 515: a site with no email of its own hears about nothing it is sent; the publish
   // check's list says so while it lasts (a warning: it never stops a publish)
   try {
@@ -292,7 +292,7 @@ export async function siteContentTree(site: SiteRow): Promise<ReturnType<typeof 
 
   // builder item 680 (review L14 #7): the same stops Publish adds, so the map and Health never say
   // "ready" while Publish refuses
-  const validation = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest), siteHosts(site));
+  const validation = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest), siteHosts(site), site.template_slug);
   const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
 
   return buildContentTree({

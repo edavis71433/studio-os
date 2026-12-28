@@ -107,8 +107,8 @@ test.describe('307: the line editor names its number boxes, and Cancel closes it
     await form.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.locator('dialog[open]').getByRole('button', { name: 'Close without saving' }).click();
     await expect(form).toBeEmpty();
-    await add.click();   // opened again: the deal's own line, not the typing that was let go
-    await expect(form.getByLabel('Line item').first()).toHaveValue('Juniper Floral website');
+    await add.click();   // opened again: a new line, not the typing that was let go. Its name is "The work": the deal's own title is the studio's, and a client reads this line (sales item 537)
+    await expect(form.getByLabel('Line item').first()).toHaveValue('The work');
   });
 
   test('typing kept from an earlier visit counts as a change, so Cancel asks', async ({ page }) => {

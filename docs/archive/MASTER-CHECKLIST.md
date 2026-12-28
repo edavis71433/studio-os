@@ -1,25 +1,20 @@
 # Davis Digital Studio — Master Improvement Checklist
 
-Everything still open to make the BUSINESS feel as solid as the website already looks.
-Ordered by priority. The code is in good shape now; this is the operations layer, which
-is the part clients actually judge you on.
+An early to-do list for the operations side of the studio, kept for the record.
 
 Legend: [code] needs a code/repo change · [setup] something only you can do ·
 [doc] a template/checklist (most are now written in this pack).
 
 ---
 
-## DO THIS WEEK (prevents the most damage)
+## DO THIS WEEK
 
 - [ ] [code] Commit your DEPLOYED clever-api function into your repo, and confirm the
       repo's portal + admin panel are byte-for-byte what's live. This is the single
       highest-value item. Every hard bug this month came from the repo file not matching
       the deployed reality. Make the repo the source of truth and this whole class of
       problem disappears.
-- [ ] [setup] File the LLC + DBA. Protects your personal assets. (Runbook #1)
-- [ ] [setup] Get E&O / general liability insurance quotes and bind a policy. (Runbook #2)
-- [ ] [setup] Create your Google Business Profile. You sell Google visibility; you need
-      your own. (Runbook #3)
+- [ ] [setup] Create the studio's Google Business Profile. (Runbook #3)
 
 ## BEFORE THE NEXT CLIENT LAUNCHES
 
@@ -54,25 +49,13 @@ Use the template pack in order:
       dashboard before you did.
 - [ ] [code] Improve portal error handling so a failed data load shows "couldn't load,
       retry" instead of an empty section (original QA item #6).
-- [ ] [doc] Publish the Bacchus case study (assets are already in the repo).
+- [ ] [doc] Publish the first case study (assets are already in the repo).
 - [ ] [doc] Write a short SEO handoff template so SEO work is visible to clients.
-- [ ] [setup] Confirm CA sales-tax treatment for your service bundles with a tax pro.
 
-## NOT WORTH WORRYING ABOUT YET
+## LATER
 
-These are real at scale and a distraction at 2-5 clients. Revisit later.
 - A custom CRM (a Google Sheet pipeline is correct until ~15+ active leads)
-- A blog / content marketing engine (referrals + GBP matter far more first)
-- Team/multi-user accounts (you're solo)
+- A blog / content marketing engine (referrals + GBP first)
+- Team/multi-user accounts
 - Heavy automation (do each flow by hand a few times first, then automate the boring parts)
 - A second product line (lock in build + audit + retainer first)
-
----
-
-## The one habit that matters most
-
-You are the whole company. The reason to templatize ruthlessly now is so onboarding
-client #5 takes thirty minutes, not a lost weekend. Cap your active builds (2-3 at a
-time as a solo), protect the calendar, and keep the repo matching what's deployed. The
-website already looks professional. These systems are what make the business feel that
-way too.

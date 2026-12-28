@@ -6,7 +6,7 @@
 -- WHY
 --   The daily client reminders (lib/client_reminders.ts, item 336) counted a to-do's age from
 --   the day the row was made. A studio to-do made weeks ago and put to the client today got the
---   "last reminder" email the next morning. On Nov 23 the first run sent 12 "last reminder"
+--   "last reminder" email the next morning. The first run sent such
 --   emails about to-dos and questionnaires nobody had sent anyone a week before.
 --
 -- WHAT CHANGES
@@ -16,9 +16,8 @@
 --      reopened or brought back), a questionnaire that is open and shared. Every way in (the
 --      routes, a template, the checklist seed, the starter questionnaire) gets the same stamp.
 --   3. What is already out gets its stamp once: the latest time the studio flagged the to-do for
---      the client, else the day it was made. On Nov 29 that was 6 to-dos and 6 questionnaires,
---      all reminded on Nov 23. None is reminded again: the reminders now stop 14 days after the
---      ask, and these are older.
+--      the client, else the day it was made. None of those already
+--      reminded is reminded again: the reminders now stop 14 days after the ask.
 --   4. A project's history can record that a reminder went ('client_reminded').
 --   5. The partial indexes the daily step reads follow asked_at.
 

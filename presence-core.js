@@ -16,7 +16,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=18","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","social":"/social-links.js?v=1","tools":"/presence-tools.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=20","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","social":"/social-links.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -2829,9 +2829,10 @@ const postState = (p) => (p.status === "published" ? "live" : p.status === "sche
 const siteIsLive = () => (S.live && typeof S.live.published === "boolean") ? S.live.published : !!(S.site && S.site.status === "live");
 // builder item 921: a post put back after a publish went without it, or brought by an older version, is on the site from the
 // next publish. The server says so as it comes back (on_live), the publish list from then on. One dated after the last
-// publish is on its way there
+// publish is on its way there for a quarter of an hour; one still not on the site after that waits too (item 1243: a post
+// kept from the writing help came in as published, and its card said Live)
 const postNew = (p) => ((S.changes && S.changes.changes) || []).some((c) => c.new_post && c.entity_id === p.id);
-const postWaits = (p) => p.status === "published" && p.on_live !== true && (p.on_live === false || (postNew(p) && Date.parse(p.published_at) < Date.parse(S.site && S.site.last_published_at)));
+const postWaits = (p) => p.status === "published" && p.on_live !== true && (p.on_live === false || (postNew(p) && Date.parse(p.published_at) < Math.max(Date.parse(S.site && S.site.last_published_at) || 0, Date.now() - 9e5)));
 const postOnSite = (p) => p.status === "published" && siteIsLive() && !postWaits(p);
 function paintBlogFilters() {
   const host = $("blFilters"); if (!host) return;
@@ -5796,8 +5797,13 @@ function hbOpenPage(pg) {
 // their order), so nothing changes on the site until someone moves a row or renames a label.
 // A row is named by { href, parent }, never held across a wait, since the lists are rebuilt
 // from the saved settings once any pending edit has landed.
-const PG_NAV_MAX = 12, PG_KIDS_MAX = 8;
-async function pgResetNav() { if (await askYes("Remove your custom menu and let the site build it automatically from your pages?", { ok: "Use the automatic menu", danger: true })) { await dcSaveNav(null); renderPagesBar(); } }
+// Builder item 1245: a menu is never cut. It holds what the server takes (NAV_MAX in lib/site_limits.ts), more than the
+// automatic one ever has; a page more is refused in words.
+const PG_NAV_MAX = 60, PG_KIDS_MAX = 8;
+const PG_NAV_FULL = "The menu holds " + PG_NAV_MAX + " items. Take one off first.";
+// the pages the automatic menu gets back: not a private one, the page for a wrong address, or About's and Contact's sections
+const pgOffMenu = () => dcPagesArr().filter((p) => p.hideNav && !p.serves && !p.notFound && p.access !== "private");
+async function pgResetNav() { const n = pgOffMenu().length; if (await askYes("Remove your custom menu and let the site build it automatically from your pages?" + (n ? " " + (n === 1 ? "The page that is" : n + " pages that are") + " off the menu now will be in it too." : ""), { ok: "Use the automatic menu", danger: true })) { await dcSaveNav(null); renderPagesBar(); } }
 function pgHasCustomNav() { return Array.isArray(S.settings && S.settings.nav) && S.settings.nav.length > 0; }
 function pgAutoNav() {
   const v = (typeof VOCAB === "object" && VOCAB) || {};
@@ -5844,9 +5850,8 @@ function pgFlat(nav) { const out = []; nav.forEach((it) => { out.push(it.href); 
 // The one write: the menu, with the pages' own "in the menu" flag and order following it, so
 // the page tabs in Edit mode match and Reset to automatic keeps what was hidden.
 async function pgWriteMenu(nav, okMsg, focusRef) {
-  const clean = dcCleanNav(nav);
-  if (!clean.length) { toast("Keep at least one page in the menu.", true); renderPagesList(); return false; }
-  const dropped = nav.length - clean.length;
+  const clean = dcCleanNav(nav), no = !clean.length ? "Keep at least one page in the menu." : clean.length > PG_NAV_MAX ? PG_NAV_FULL : "";
+  if (no) { toast(no, true); renderPagesList(); return false; }
   const order = pgFlat(clean), at = (p) => { const i = order.indexOf("/" + p.slug + "/"); return i < 0 ? Infinity : i; };
   const build = () => {
     const cur = dcPagesArr();
@@ -5862,7 +5867,7 @@ async function pgWriteMenu(nav, okMsg, focusRef) {
   try {
     await settingsPut(build);
     renderPagesBar(); refreshDesignPreview(); scheduleChangesRefresh();
-    toast(dropped > 0 ? "The menu holds " + PG_NAV_MAX + " items, so the last " + dropped + " moved to Not linked." : okMsg || "Menu updated. Publish to put it live.");
+    toast(okMsg || "Menu updated. Publish to put it live.");
     if (focusRef) pgFocusGrab(focusRef);
     return true;
   } catch (err) { toast(nice(err), true); renderPagesList(); return false; }
@@ -6611,7 +6616,7 @@ function pgOpenLink(startRef) {
         pgTurn(async () => {
           if (!(await dcSavePendingEdits())) return;
           const fresh = pgModel();
-          if (fresh.nav.length >= PG_NAV_MAX) return bad("The menu holds " + PG_NAV_MAX + " items. Take one off first.");
+          if (fresh.nav.length >= PG_NAV_MAX) return bad(PG_NAV_FULL);
           fresh.nav.push({ label, href });
           if (await pgWriteMenu(fresh.nav)) close();
         });
@@ -6683,7 +6688,7 @@ function pgOpenFolder(startRef) {
         pgTurn(async () => {
           if (!(await dcSavePendingEdits())) return;
           const fresh = pgModel();
-          if (fresh.nav.length >= PG_NAV_MAX) return bad("The menu holds " + PG_NAV_MAX + " items. Take one off first.");
+          if (fresh.nav.length >= PG_NAV_MAX) return bad(PG_NAV_FULL);
           fresh.nav.push({ label, href: "#f-" + Math.random().toString(36).slice(2, 8), folder: true });
           if (await pgWriteMenu(fresh.nav, "Folder added. Drag pages into it.")) close();
         });
@@ -7779,13 +7784,13 @@ function ddsRebuildSidMap() {
   DDS_SIDMAP = map;
 }
 // ── actions (all REUSE the existing editor logic) ──
-function eeEditBlock(bi, tab) {                  // open this one section's editor, on one of its tabs
+function eeEditBlock(bi, tab, q) {               // open this one section's editor, on one of its tabs, or a form at one of its questions
   if (typeof bi === "number" && bi < 0) return;   // item 314: nothing was added (a built-in page)
   STK_ITEM = null;   // item 57: the section's card, not one of its blocks'
   closePreview(); go("design");
   if (!$("blocksCard")) mountBlocksCard();
   const blk = BLOCKS_WORK && BLOCKS_WORK[bi];
-  if (blk && blk.type === "form") { openSettingsPanel("forms"); return; }   // forms have their own builder
+  if (blk && blk.type === "form") { openSettingsPanel("forms", null, { form: blk.id, q }); return; }   // forms have their own builder
   const def = blk && BLOCK_DEFS.find((d) => d.type === blk.type);
   BLOCK_SOLO = bi;
   INS_TAB = (tab === "style" || tab === "layout" || tab === "when") ? tab : "content";
@@ -7976,7 +7981,7 @@ function blockerOpen(b) {
     Promise.resolve(slug === DC_PAGE || dcSwitchPage(slug)).then((ok) => {
       if (!ok) return;
       if (!BLOCKS_WORK) BLOCKS_WORK = currentBlocks();   // Edit opened just now: its list, as the section card would load it
-      if (BLOCKS_WORK[i]) eeEditBlock(i);
+      if (BLOCKS_WORK[i]) eeEditBlock(i, null, b.at.q);
     });
     return true;
   }
@@ -8015,6 +8020,7 @@ function noteOpen(f) {
   if (head === "nav" || head === "announcement") { closeRitual(); go("design"); setTimeout(() => openSettingsPanel("header"), 80); return true; }
   if (head === "popup" || head === "links") { closeRitual(); go("design"); return true; }
   if (head === "page_seo") { closeRitual(); go("search"); return true; }
+  if (f === "settings.llms_txt") { closeRitual(); go("search"); setTimeout(() => svOpenTool("llms"), 300); return true; }   // item 1244
   if (head === "settings" && id === "cover") { closeRitual(); go("design"); setTimeout(() => chooseCoverPhoto(), 300); return true; }   // item 454: the chooser for the opening photo
   return false;
 }
@@ -8023,13 +8029,13 @@ function noteOpen(f) {
 // page's starter lines too), the stand-in photo, a link to a part that is gone, a site no email
 // reaches. The gentle notes (no search title yet, no booking link, nothing on a page yet) stay off.
 const RIT_QUIET = new Set(["sample_words", "identity.seo_title", "identity.booking_url", "offerings", "faqs"]);
-function renderWorthALook(list) {
+function renderWorthALook(list, held) {
   const box = $("ritBlockers"); if (!box) return;
-  const rows = (Array.isArray(list) ? list : []).filter((w) => w && w.message && !RIT_QUIET.has(String(w.field || "")));
+  const rows = (Array.isArray(list) ? list : []).filter((w) => w && w.message && !RIT_QUIET.has(String(w.field || "")) && (!held || w.held));
   const seen = new Set(), uniq = rows.filter((w) => { if (seen.has(w.message)) return false; seen.add(w.message); return true; });
   if (!uniq.length) return;
   const shown = uniq.slice(0, 8);
-  box.appendChild(el("p", "blockprose rit-worth", uniq.length === 1 ? "One thing worth a look before visitors see it. It can publish as it is:" : uniq.length + " things worth a look before visitors see them. They can publish as they are:"));
+  box.appendChild(el("p", "blockprose rit-worth", held ? "Not finished yet, so not on the website:" : uniq.length === 1 ? "One thing worth a look before visitors see it. It can publish as it is:" : uniq.length + " things worth a look before visitors see them. They can publish as they are:"));
   const ul = el("ul", "blocklist rit-warn"); ul.id = "ritWorth";
   shown.forEach((w) => {
     const li = el("li");
@@ -8175,7 +8181,7 @@ async function loadRitual(toSchedule) {
       const promise = el("p", null, "Publishing replaces your live site all at once — never partially, never halfway. Every version is kept, and any of them can come back.");
       promise.style.cssText = "font-family:var(--serif);font-style:italic;font-size:12.5px;color:var(--ink-2);text-align:center;margin-top:22px;line-height:1.7";
       acts.appendChild(promise);
-    }
+    } else renderWorthALook(c.warning_list, true);   // builder item 1242: nothing waits, but a question still without its words is no change
     // G5: pending scheduled changes (+ "publish later" when publishable)
     renderRitualSchedule(acts, c.blockers === 0 && (c.count > 0 || c.first_publish), toSchedule === true);
   } catch (err) {
@@ -10753,21 +10759,25 @@ function svOpenTool(k) {
     const ta = el("textarea"); ta.id = "svLlms"; ta.maxLength = (t.llms && t.llms.max) || 4000; ta.setAttribute("aria-label", "Your llms.txt"); ta.spellcheck = false;
     const cnt = el("div", "hint"); const paint = () => { cnt.textContent = `${(t.llms && t.llms.url) ? "Live at " + t.llms.url.replace(/^https?:\/\//, "") + " after you publish · " : ""}${svNum(ta.value.length)} of ${svNum(ta.maxLength)} characters`; };
     ta.addEventListener("input", paint);
-    d.body.append(ta, cnt);
+    const said = el("p", "hint"); said.setAttribute("role", "status");   // builder item 1244: a page the saved text names that not everyone can open
+    d.body.append(ta, cnt, said);
     const acts = el("div", "acts");
     const save = el("button", "pillbtn sm inked", "Save"); save.type = "button"; save.dataset.needs = "configure";
     const again = el("button", "pillbtn sm", "Start again from my details"); again.type = "button"; again.dataset.needs = "configure";
     acts.append(save, again);
     if (S.settings && S.settings.llms_txt) { const off = el("button", "pillbtn sm", "Take it down"); off.type = "button"; off.dataset.needs = "configure"; off.addEventListener("click", async () => { try { await settingsPut({ llms_txt: null }); toast("Taken down. It leaves the site when you publish."); scheduleChangesRefresh(); d.close(); loadSearch(); } catch (err) { toast(nice(err), true); } }); acts.appendChild(off); }
     d.body.appendChild(acts);
-    const draft = async () => { try { const r = await api("GET", "/visibility/llms-draft"); ta.value = (r.data && r.data.text) || ""; paint(); } catch (err) { toast(nice(err), true); } };
+    const draft = async () => { try { const r = await api("GET", "/visibility/llms-draft"); ta.value = (r.data && r.data.text) || ""; said.textContent = ""; paint(); } catch (err) { toast(nice(err), true); } };
     again.addEventListener("click", draft);
     save.addEventListener("click", async () => {
       save.disabled = true;
       try { await settingsPut({ llms_txt: ta.value.trim() || null }); toast("Saved. It goes live when you publish."); scheduleChangesRefresh(); d.close(); loadSearch(); }
       catch (err) { toast(nice(err), true); } finally { save.disabled = false; }
     });
-    if (S.settings && S.settings.llms_txt) { ta.value = S.settings.llms_txt; paint(); } else draft();
+    if (S.settings && S.settings.llms_txt) {
+      ta.value = S.settings.llms_txt; paint(); const kept = ta.value;
+      api("GET", "/visibility/llms-draft").then((r) => { if (ta.value === kept) said.textContent = (r.data && r.data.note) || ""; }).catch(() => {});
+    } else draft();
     setTimeout(() => ta.focus(), 30);
     return;
   }
@@ -11702,7 +11712,7 @@ function dcCleanNav(nav) {
     const kids = (Array.isArray(it.children) ? it.children : []).map((k) => ({ label: String(k.label || "").trim().slice(0, 40), href: String(k.href || "").trim() })).filter((k) => k.label && k.href && !k.folder).slice(0, 8);
     if (kids.length) o.children = kids;
     return o;
-  }).filter((it) => it.label && it.href).slice(0, 12) : [];
+  }).filter((it) => it.label && it.href) : [];
 }
 // Blocks that can't render until the owner picks a file — added EMPTY (a validator
 // would drop a placeholder with no media), so the add flow opens their editor/picker

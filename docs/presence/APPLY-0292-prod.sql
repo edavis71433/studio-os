@@ -7,7 +7,7 @@
 --
 --  Why: item 182 for deals closed as Not a fit before the Nov 23 release. Their open documents
 --  are withdrawn now the way the close does it (same statuses, withdrawn_at, withdrawn_why
---  'not_a_fit'). Expect on Nov 23: proposals_withdrawn 2, estimates 0, agreements 0.
+--  'not_a_fit'). It answers how many of each it changed.
 --
 --  Covers: supabase/migrations/0292_withdraw_lost_deals_docs.sql
 -- ===========================================================================

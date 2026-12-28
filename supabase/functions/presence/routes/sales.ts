@@ -22,7 +22,7 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../l
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, raiseNoticeAgain, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
-import { CHANGED_WHILE_SENDING, keepPayLink, payWords, sameLink, stampFirstSent } from '../lib/pay_link.ts';
+import { CHANGED_WHILE_SENDING, firstLineId, keepPayLink, payWords, sameLink, stampFirstSent } from '../lib/pay_link.ts';
 import { typedNote } from '../lib/invoice_note.ts';   // sales item 438
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { wroteJustNow } from '../lib/reminder_once.ts';
@@ -2489,17 +2489,30 @@ async function emailSalesFlow(siteId: string, dealId: string, url: string | null
 
 /** What Send and + Invoice mail (sales item 423). An invoice's first email goes one time only: of two presses at the same moment, or a
  *  press and the job that sends the monthly ones, the second sends nothing (`again`, as for a double tap). `went`: it went at that time,
- *  and nobody wrote it down. One whose first email was refused goes anew. */
-async function mailOnce(siteId: string, inv: any, title: string, url: string, justTouched: boolean): Promise<{ emailed: boolean; again: boolean; changed: boolean; went: string }> {
-  if (justTouched && inv.first_sent_at) return { emailed: false, again: true, changed: false, went: '' };
+ *  and nobody wrote it down. One whose first email was refused goes anew. `theirs`: somebody else's is on its way this very moment. */
+interface Mailed { emailed: boolean; again: boolean; changed: boolean; went: string; theirs: boolean }
+async function mailOnce(siteId: string, inv: any, title: string, url: string, justTouched: boolean): Promise<Mailed> {
+  if (justTouched && inv.first_sent_at) return { emailed: false, again: true, changed: false, went: '', theirs: false };
   const mail = async (once: boolean) => {
     const said: { changed?: boolean; once: boolean; result: SendResult } = { once, result: {} };
     const ok = await emailInvoice(siteId, inv.deal_id, title, url, Number(inv.amount_cents), inv.id, undefined, said);
-    return { ok, changed: !!said.changed, before: said.result.before || '', now: wroteJustNow(said.result) };
+    return { ok, changed: !!said.changed, before: said.result.before || '', now: wroteJustNow(said.result), state: said.result.state };
   };
   let m = await mail(!inv.first_sent_at);
   if (!m.ok && m.before) m = await mail(false);
-  return { emailed: m.ok && !m.before, again: m.ok && m.now, changed: m.changed, went: m.ok && !m.now ? m.before : '' };
+  return { emailed: m.ok && !m.before, again: m.ok && m.now, changed: m.changed, went: m.ok && !m.now ? m.before : '', theirs: m.ok && m.now && (m.state !== 'sent' || !!inv.recurring_id) };
+}
+/** The last time anybody touched it, or it first went out: the round that sends a payment part it had begun earlier writes only that date. */
+const touchedAt = (inv: any): number => Math.max(...[inv.updated_at || inv.created_at, inv.first_sent_at].map((d) => Date.parse(String(d || '')) || 0));
+/** After it: the line in the deal's history, and the first sent date, which reminders count from (sales item 118). The first real send
+ *  writes the line, or a link repair; a plain resend doesn't spam it. Of two that find the first email gone each writes the line, under
+ *  one number, so it is there once (sales item 536). While somebody else's is on its way both are theirs: it may still be refused. And a
+ *  recurring invoice's are its schedule's, which says for which month, and comes back to one it hasn't finished. */
+async function wroteSent(siteId: string, dealId: string, inv: any, m: Mailed, repaired: boolean, principal: Principal, purpose: unknown): Promise<void> {
+  if (m.theirs) return;
+  const first = !inv.first_sent_at;
+  if (dealId && (first || (repaired && !m.again))) await dealEvent(siteId, dealId, 'invoice_sent', principal, { ...(first ? { id: await firstLineId(inv.id) } : {}), detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose } });
+  await stampFirstSent(inv.id, siteId, m.went || nowIso());
 }
 const wentAlready = async (siteId: string, at: string): Promise<string> => `This already went out ${(await import('../agency/needs_you.ts')).publishTimeWords(at, await studioZone(siteId).catch(() => ''), nowIso())}, so nothing more was sent. Press Send again if they need another copy.`;
 
@@ -2821,14 +2834,13 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   }
   // Email throttle: a reuse within 2 minutes of the last touch is a double-tap,
   // not a deliberate resend — don't send the client two identical emails.
-  const lastTouch = Date.parse(String(inv.updated_at || inv.created_at || '')) || 0;
+  const lastTouch = touchedAt(inv);
   const m = await mailOnce(site.id, inv, String(inv.title || title), payUrl, reused && !repaired && (Date.now() - lastTouch) < 120000), { emailed, again: doubleTap } = m;
   if (m.changed) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 394
   if (!doubleTap && !m.went) await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
-  const stamped = await stampFirstSent(inv.id, site.id, m.went || nowIso());   // sales item 118: reminders count from the day it first went out
   // `repaired` = the FIRST attempt's link failed before its event could be
   // recorded — the retry that completes it must write the history line.
-  if ((!reused || repaired || !inv.first_sent_at) && !doubleTap && (!m.went || stamped)) await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose } });
+  await wroteSent(site.id, dealId, inv, m, repaired, principal, purpose);
   if (m.went) return json({ error: 'already_sent', message: await wentAlready(site.id, m.went) }, 409, cors);
   // double_tap: the server held the email back (sent under two minutes ago), so the page can say so (item 107)
   // sales item 166: the first send with reminders off asks "Remind them if it isn't paid?" once
@@ -2912,7 +2924,7 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
       first.stripe_url = link.url; linked = true;
       emailed = await emailInvoice(site.id, dealId, String(first.title), link.url, Number(first.amount_cents), first.id, undefined, { once: true });
       await stampFirstSent(first.id, site.id, nowIso());
-      await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: first.id, amount_cents: Number(first.amount_cents), purpose: first.purpose, schedule: true } });
+      await dealEvent(site.id, dealId, 'invoice_sent', principal, { id: await firstLineId(first.id), detail: { invoice_id: first.id, amount_cents: Number(first.amount_cents), purpose: first.purpose, schedule: true } });
     } catch { /* the plan is saved; the first stage's link can be generated later via Send */ }
   }
   const view = created.map((c) => ({ id: c.id, label: c.title, amount_cents: Number(c.amount_cents), due_date: c.due_date || null, purpose: c.purpose, status: c.status, stripe_url: c.stripe_url || null, send_on_due: c.send_on_due === true }));
@@ -2948,13 +2960,11 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
   }
   // A resend within 2 minutes of the last touch is a double-tap, not a deliberate
   // resend — don't send the client two identical emails.
-  const lastTouch = Date.parse(String(inv.updated_at || inv.created_at || '')) || 0;
+  const lastTouch = touchedAt(inv);
   const m = await mailOnce(site.id, inv, String(inv.title || 'Invoice'), payUrl!, hadLink && !repaired && (Date.now() - lastTouch) < 120000), { emailed, again: doubleTap } = m;
   if (m.changed) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 394
   if (!doubleTap && !m.went) await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
-  const stamped = await stampFirstSent(inv.id, site.id, m.went || nowIso());   // a plan stage sent weeks after the plan was made counts from today (sales item 118)
-  // First real send (or a link repair) writes the history line; a plain resend doesn't spam it.
-  if ((repaired || !inv.first_sent_at) && !doubleTap && (!m.went || stamped) && inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_sent', principal, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: inv.purpose } });
+  await wroteSent(site.id, inv.deal_id, inv, m, repaired, principal, inv.purpose);   // a plan stage sent weeks after the plan was made counts from today
   if (m.went) return json({ error: 'already_sent', message: await wentAlready(site.id, m.went) }, 409, cors);
   const askReminders = emailed ? await shouldAskReminders(site.id) : false;   // sales item 166
   return json({ data: { ...inv, stripe_url: payUrl }, url: payUrl, emailed, resent: hadLink && !repaired, double_tap: doubleTap, ask_reminders: askReminders }, 200, cors);
