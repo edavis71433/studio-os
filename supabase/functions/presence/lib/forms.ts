@@ -621,7 +621,11 @@ const inlineScript = (js: string): string => `<script>${js.replace(/<\//g, '<\\/
  *  JS off the whole form is a single scrollable page the server still validates). This
  *  scoped, first-party inline script (same zero-external-origin posture as the rule
  *  enhancer) reveals one step at a time, adds a progress bar + Back/Next, validates the
- *  current step before advancing, and hides the submit until the last step. */
+ *  current step before advancing, and hides the submit until the last step.
+ *  Builder item 1234: Enter in a step is its Next button, and only the last step sends. Enter used to send the whole form
+ *  from its first step. It is read at the box (Safari presses no hidden button), except in a long text box, on a button,
+ *  on a file box and on a list, where Enter has its own work; a press held down goes one step on and no further. What a
+ *  browser sends by itself before the last step is Next as well. */
 function stepScript(dom: string, multi: boolean): string {
   if (!multi) return '';
   const js =
@@ -641,9 +645,12 @@ function stepScript(dom: string, multi: boolean): string {
     `function show(i,f){cur=Math.max(0,Math.min(total-1,i));for(var k=0;k<total;k++)steps[k].hidden=(k!==cur);` +
     `back.style.display=cur===0?'none':'';var last=cur===total-1;next.style.display=last?'none':'';if(submit)submit.style.display=last?'':'none';` +
     `prog.textContent='Step '+(cur+1)+' of '+total;barIn.style.width=Math.round(((cur+1)/total)*100)+'%';` +
-    `if(f){var g=steps[cur].querySelector('input,select,textarea');if(g&&g.focus){try{g.focus();}catch(_){}}}}` +
+    `if(f){var g=[].slice.call(steps[cur].querySelectorAll('input,select,textarea')).filter(function(e){return e.offsetParent;})[0]||(last?submit:next);if(g)g.focus();}}` +
+    `function go(){if(valid(cur))show(cur+1,true);}` +
     `back.addEventListener('click',function(){show(cur-1,true);});` +
-    `next.addEventListener('click',function(){if(valid(cur))show(cur+1,true);});` +
+    `next.addEventListener('click',go);` +
+    `F.addEventListener('keydown',function(e){var t=e.target;if(e.key!=='Enter'||e.isComposing||e.keyCode===229||t.tagName!=='INPUT'||t.type==='file'||(cur===total-1&&!e.repeat))return;e.preventDefault();if(!e.repeat)go();});` +
+    `F.addEventListener('submit',function(e){if(cur<total-1){e.preventDefault();e.stopPropagation();go();}},true);` +
     `show(0,false);})();`;
   return inlineScript(js);
 }
