@@ -6304,8 +6304,11 @@ function trayOpenHeroLayouts() {
 function trayOpenBusiness(headId, firstSel) {
   eeEditCore("business");
   const h = $(headId); if (!h) return;
-  h.scrollIntoView({ block: "start" });
+  const to = () => h.scrollIntoView({ block: "start" }), panel = h.closest(".dc-panel-scroll"); to();
   const f = h.parentNode && h.parentNode.querySelector(firstSel); if (f) f.focus({ preventScroll: true });
+  // The Social links boxes above it (item 1191) are drawn a moment after this, and can leave the heading behind the
+  // panel's top edge: back to it once they are in, unless the owner has scrolled on.
+  if (panel && !ddsPartIn("social") && !$("bizSocial").hidden) ddsPart("social").then(() => requestAnimationFrame(() => { if (Math.abs(h.getBoundingClientRect().top - panel.getBoundingClientRect().top) < 100) to(); }), () => {});
 }
 
 // ── Slice C (AC-2): the Files tab — a compact asset browser IN the panel ───────
