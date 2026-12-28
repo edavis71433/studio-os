@@ -125,8 +125,8 @@ RESET ALL;
 `;
 const ROW_TEXT = ['ROW-TEXT', 'sam.rivera', 'Larkspur'];
 const LIST = '-- rows\t"auth"."users"\t1\n-- rows\t"public"."presence_sites"\t3\n-- rows\t"public"."presence_empty"\t0\n-- rows\t"public"."odd""name"\t2\n-- end of the copy: 4 tables, 6 rows\n';
-async function fixtures({ data = DATA } = {}) {
-  await Deno.writeTextFile(`${fix}/roles.sql`, ROLES);
+async function fixtures({ data = DATA, roles = ROLES } = {}) {
+  await Deno.writeTextFile(`${fix}/roles.sql`, roles);
   await Deno.writeTextFile(`${fix}/schema.sql`, SCHEMA);
   await Deno.writeTextFile(`${fix}/data.sql`, data);
 }
@@ -226,7 +226,8 @@ await fixtures();
 // ── The drill loads it (scripts/restore-drill.sh, a stand-in drill database) ─────
 // The stand-in psql logs each call, keeps what a load sends (its own "database"), and answers
 // the drill's reads from it. STUB_LOAD_ERROR answers a load with an error as wordy as psql can
-// be, quoting a row, to prove the drill passes on only the line and the code.
+// be, quoting a row, to prove the drill passes on only the line, the code and the table's name. Of Supabase's
+// own tables it has the three below, as a new project does, whatever the copy holds.
 const db = `${dir}/drill-db`;
 await Deno.mkdir(db);
 await Deno.writeTextFile(`${bin}/psql`, `#!/usr/bin/env python3
@@ -234,10 +235,11 @@ import os, re, sys
 args = sys.argv[1:]
 with open(os.environ['STUB_CALLS'], 'a') as f: f.write('psql ' + ' '.join(args) + '\\n')
 db = os.environ['STUB_DB']
+THEIRS = [('"auth"."users"', ['"id"', '"email"'], 1), ('"storage"."buckets"', ['"id"'], 1), ('"storage"."buckets_vectors"', ['"id"'], 0)]
 def counts():
-    c, name = {}, None
+    c, name = {t: 0 for t, _, _ in THEIRS}, None
     try: lines = open(os.path.join(db, 'loaded.sql'), encoding='utf-8').read().split('\\n')
-    except FileNotFoundError: return {}
+    except FileNotFoundError: return c
     for line in lines:
         if name is not None:
             if line == '\\\\.': name = None
@@ -252,6 +254,10 @@ if '-f' in args and args[args.index('-f') + 1] == '-':
     if at:
         sys.stderr.write('psql:<stdin>:' + at + ': ERROR:  23505\\nDETAIL:  Key (email)=(sam.rivera@example.com) already exists.\\nCONTEXT:  COPY users, line 1: "u1 sam.rivera@example.com"\\n')
         sys.exit(3)
+    sys.exit(0)
+if '-f' in args and args[args.index('-f') + 1].endswith('its-own.sql'):
+    for t, cols, may in THEIRS:
+        for col in cols: print('\\t'.join([t, col, 'taken', str(may)]))
     sys.exit(0)
 if '-f' in args:
     c, drop = counts(), os.environ.get('STUB_DROP', '')
@@ -290,8 +296,10 @@ ok('…talking only to the drill database: never production, never the Supabase 
 ok('…and no readable row reaches its log or any file it writes', !ROW_TEXT.some((w) => d.log.includes(w)) && !holdsRows(allFiles(d.tmp)).length, holdsRows(allFiles(d.tmp)).join());
 const lines = opened.body.split('\n').length - 1;
 d = await drill({ STUB_LOAD_ERROR: '12' });
-ok('a load that fails says the line and the error code, never the row or the message', d.code === 1 && d.log.includes(`stopped at line 12 of ${lines + 1} (error code 23505). Nothing was kept: it loads in one go.`) && !ROW_TEXT.some((w) => d.log.includes(w)) && !d.log.includes('already exists') && !holdsRows(allFiles(d.tmp)).length, d.log.slice(-300));
+ok('a load that fails says the line, the error code and the last name the structure gave, never the row or the message', d.code === 1 && d.log.includes(`stopped at line 12 of ${lines + 1} (error code 23505), in the structure, at or after "public"."odd""name". Nothing was kept: it loads in one go.`) && !ROW_TEXT.some((w) => d.log.includes(w)) && !d.log.includes('already exists') && !holdsRows(allFiles(d.tmp)).length, d.log.slice(-300));
 ok('…and stops there, before counting anything', !d.calls.some((c) => / -f \S*count\.sql/.test(c)));
+d = await drill({ STUB_LOAD_ERROR: String(opened.body.split('\n').findIndex((l) => l.startsWith('s1\t')) + 2) });
+ok('…and one that fails in a table\'s rows names the table', d.code === 1 && d.log.includes('(error code 23505), in the rows of public.presence_sites. Nothing was kept') && !ROW_TEXT.some((w) => d.log.includes(w)), d.log.slice(-300));
 d = await drill({ STUB_LOAD_ERROR: String(lines + 4) });
 ok('if the scheduled jobs can\'t be switched off, nothing is kept and it says so', d.code === 1 && d.log.includes('its scheduled jobs couldn\'t be switched off in the drill project (error code 23505), so nothing was kept'));
 d = await drill({ STUB_DROP: '"public"."presence_sites"' });
@@ -320,7 +328,27 @@ const vOpened = v.failedAt === null ? await open(`${v.work}/${file}`, FAKE.BACKU
 d = await drill({ archive: `${v.work}/${file}` });
 ok('952: a table of Supabase\'s own that the copy holds no rows for is left out of the load, and nothing else is', vOpened.body.includes(THEIRS) && d.loaded === `BEGIN;\n${vOpened.body.replace('COPY "storage"."buckets_vectors" ("id") FROM stdin;\n\\.\n', '\n\n')}RESET ALL;\n${OFF}\nCOMMIT;\n`
   && d.loaded.includes('COPY "storage"."buckets" ("id") FROM stdin;\npresence-media\n\\.\n') && d.loaded.includes('COPY "public"."presence_empty" ("id") FROM stdin;\n\\.\n'), (d.loaded ?? '').slice(0, 1500));
-ok('…so the lines of a load are still the copy\'s, and the table is still looked for after it', d.loaded?.split('\n').length === vOpened.body.split('\n').length + 4 && d.log.includes('opened: 6 tables, 7 rows.') && d.log.includes('Tables holding the rows the copy says: 5 of 6.') && d.log.includes('  differs: "storage"."buckets_vectors"'), d.log.slice(0, 900));
+ok('…so the lines of a load are still the copy\'s, and the table is still looked for after it', d.loaded?.split('\n').length === vOpened.body.split('\n').length + 4 && d.log.includes('opened: 6 tables, 7 rows.') && d.log.includes('Tables holding the rows the copy says: 6 of 6.\n'), d.log.slice(0, 900));
+
+// ── What production's newer Supabase has and the new project hasn't ──────────
+// Supabase moves each project on in its own time. A real restore goes on without what isn't there, says what it
+// was and whether the copy held something in it, and every other value comes back. The copy keeps the rest.
+const NEWER = 'COPY "auth"."newer_marks" ("id") FROM stdin;\nm1\nm2\n\\.\n\n\nCOPY "storage"."newer_list" ("id") FROM stdin;\n\\.\n\n\n';
+await fixtures({ data: DATA.replace('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\tsam.rivera@example.com\n', `${NEWER}COPY "auth"."users" ("id", "newer_note", "email", "newer_flag") FROM stdin;\nu1\tROW-TEXT note\tsam.rivera@example.com\t\\N\n`) });
+const w = await runCopy();
+d = await drill({ archive: `${w.work}/${file}` });
+ok('a project whose Supabase is behind production\'s: everything it can hold is loaded, and the drill goes on', d.loaded?.includes('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\tsam.rivera@example.com\n\\.\n') && !d.loaded.slice(0, d.loaded.indexOf('-- Studio OS database copy')).includes('newer_') && !d.loaded.includes('ROW-TEXT note')
+  && d.log.includes('Tables holding the rows the copy says: 4 of 4. The copy has 6: the others are named above.') && d.log.includes('── Opening the newest copy of the uploaded files ──'), d.log.slice(0, 1500));
+ok('…and it names each thing left out, with how many rows held something in it, and never what', ['Left out, because the drill project\'s Supabase doesn\'t have it: auth.users.newer_note (1 rows hold something in it). The copy still has it.', 'Not in the drill project\'s Supabase, and the copy holds nothing in it: auth.users.newer_flag.',
+  'Left out, because the drill project\'s Supabase doesn\'t have it: auth.newer_marks (2 rows hold something in it). The copy still has it.', 'Not in the drill project\'s Supabase, and the copy holds nothing in it: storage.newer_list.'].every((l) => d.log.split('\n').includes(l)) && !ROW_TEXT.some((x) => d.log.includes(x)), d.log.slice(0, 1500));
+ok('…its lines still the copy\'s', d.loaded?.split('\n').length === (await open(`${w.work}/${file}`, FAKE.BACKUP_PASSPHRASE)).body.split('\n').length + 4);
+// A right one of Supabase's own roles was given: a project's owner may give nobody one, so it is passed over and named. One of ours goes in as it is.
+const OURS = 'GRANT SET ON PARAMETER "log_min_messages" TO "studio_helper";\n', THEIR_RIGHT = 'GRANT SET ON PARAMETER "log_min_messages" TO "supabase_realtime_admin";\n';
+await fixtures({ roles: ROLES.replace('RESET ALL;', `${THEIR_RIGHT}${OURS}RESET ALL;`) });
+const withRights = await runCopy();
+d = await drill({ archive: `${withRights.work}/${file}` });
+ok('a right one of Supabase\'s own roles has is left out and named, and one of ours is not', d.loaded?.includes(`\n\n${OURS}RESET ALL;\n`) && !d.loaded.includes(THEIR_RIGHT)
+  && d.log.split('\n').includes('Left out, because every project\'s Supabase gives its own roles these itself: the right to change a setting, log_min_messages for supabase_realtime_admin.'), d.log.slice(0, 900));
 await fixtures();
 
 // ── Builder item 545: the copies of Google reviews are left out ──────────────

@@ -98,13 +98,13 @@ await Deno.remove(dir, { recursive: true });
 // anyway, tries a start once more. Its two functions run here for real.
 const HELPER = 'scripts/scratch-stack.sh';
 const HELPER_PATH = decodeURIComponent(new URL(HELPER, ROOT).pathname);
-const STACKS = ['scripts/isolation-scratch.sh', 'scripts/rehearse-changes.sh', 'scripts/publish-journey.sh', 'scripts/load-rehearsal.sh', 'scripts/restore-rehearsal.sh'];   // the last two: builder 793, by hand only; builder 952, weekly
+const STACKS = ['scripts/isolation-scratch.sh', 'scripts/rehearse-changes.sh', 'scripts/publish-journey.sh', 'scripts/load-rehearsal.sh', 'scripts/restore-rehearsal.sh', 'scripts/restore-rehearsal-check.sh'];   // the last three: builder 793, by hand only; builder 952, weekly, and its check before a merge
 const PORTS_CALL = 'scratch_ports "$WORK/supabase/config.toml" || fail';
 const START_CALL = 'scratch_start "$WORK/start.log"';
 const code = (p) => read(p).replace(/^\s*#.*$/gm, '');
 const starters = [...Deno.readDirSync(new URL('scripts/', ROOT))].map((e) => `scripts/${e.name}`)
   .filter((p) => p.endsWith('.sh') && p !== HELPER && /\bsupabase start\b/.test(code(p))).sort();
-ok('the scripts that start a scratch stack are these five', starters.join() === [...STACKS].sort().join(), starters.join(', '));
+ok('the scripts that start a scratch stack are these six', starters.join() === [...STACKS].sort().join(), starters.join(', '));
 for (const p of STACKS) {
   const s = code(p);
   const at = (needle) => s.indexOf(needle);

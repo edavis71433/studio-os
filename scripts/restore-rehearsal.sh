@@ -15,7 +15,13 @@
 # client's records. So nothing any program prints here reaches the log: it all goes to files in
 # the work folder, and only tell(), below, writes to the log. It says passed or failed, which
 # step, in words written in this file, and two numbers: how many tables, and how old the copy was.
-# Postgres's own error is turned into one of those fixed reasons (why_not), never repeated.
+# Postgres's own error is turned into one of those fixed reasons (why_not), never repeated. The one
+# thing more is the name of a table or a column, from the drill's own comparison and never from an
+# error, and only a name that is public already (names, below).
+#
+# Supabase moves its own tables on when it likes, in production before SUPABASE_CLI_VERSION starts
+# the same here. A table or a column of Supabase's own that isn't here yet is left out of the load,
+# and the run passes with a warning that names it. One of ours that is missing always fails.
 #
 # It can't reach production. The workflow gives it no address and no key but the copies'
 # passphrase, and it stops if it is given one anyway; `load` accepts this machine's own scratch
@@ -48,6 +54,35 @@ tell() { printf '%s\n' "$1" >&3; }
 in_summary() { [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
 # One number or one time out of what the drill's script noted, or nothing: never another kind of word.
 fact() { { sed -nE "s/^$1=($2)\$/\1/p" "$WORK/facts.txt" 2> /dev/null || true; } | tail -1; }
+# The tables and columns the drill noted under one word, by name. Supabase's own (auth, storage) are in Supabase's
+# public code. One of ours is said only when this public repository's own database changes hold it. Any other is counted.
+names() {
+  local name part all n=0 said=""
+  all=$(grep -c "^$1=" "$WORK/facts.txt" 2> /dev/null) || return 0
+  while IFS= read -r name; do
+    case "$name" in
+      auth.*|storage.*) ;;
+      *) for part in ${name//./ }; do [ "$part" = public ] || grep -rqwF -- "$part" "$REPO/supabase/migrations" || continue 2; done ;;
+    esac
+    n=$((n + 1)); said="$said${said:+, }$name"
+    [ "$n" -lt 20 ] || break
+  done < <(sed -nE "s/^$1=([a-z_][a-z0-9_]{0,62}(\.[a-z_][a-z0-9_]{0,62}){0,2})\$/\1/p" "$WORK/facts.txt")
+  if [ -n "$said" ] && [ "$n" -lt "$all" ]; then said="$said and $(( all - n )) more"; fi
+  echo "$said"
+}
+left_out() {   # what of Supabase's own didn't go in, and whether the copy held something in it; nothing when all of it did
+  local name line=""
+  name=$(names held);    [ -z "$name" ] || line="$line Not in the version started here, and the copy holds something in it: $name."
+  name=$(names empty);   [ -z "$name" ] || line="$line Not in the version started here, and the copy holds nothing in it: $name."
+  name=$(names shut);    [ -z "$name" ] || line="$line Supabase lets nobody write to it, and the copy holds something in it: $name."
+  name=$(names counter); [ -z "$name" ] || line="$line A counter that isn't here, or that Supabase lets nobody set: $name."
+  name=$(names worked);  [ -z "$name" ] || line="$line Worked out by the version started here, not taken from the copy: $name."
+  echo "$line"
+}
+rights() {   # how many rights of Supabase's own roles were passed over; nothing when there were none
+  local n; n=$(fact rights '[1-9][0-9]{0,3}')
+  case "$n" in '') ;; 1) echo " Left out: 1 right Supabase gives its own roles itself." ;; *) echo " Left out: $n rights Supabase gives its own roles itself." ;; esac
+}
 hours() {   # how old the copy is, in whole hours; nothing when it doesn't say, or names a time that hasn't come yet
   local made at now
   made=$(fact made '20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z')
@@ -87,7 +122,7 @@ done
 why_not() {
   case "$1" in
     42501) echo "The scratch database refused it a right it needs." ;;
-    42703|42P01) echo "The copy has a column or a table this version of Supabase doesn't make: production may have moved on to a newer one than SUPABASE_CLI_VERSION starts." ;;
+    42703|42P01) echo "The copy needs a column or a table that isn't there." ;;   # (one of Supabase's own that isn't here was left out before)
     3F000|42704|58P01|0A000) echo "The copy needs an extension, a role or a schema this version of Supabase doesn't have." ;;
     42710|42723|42P06|42P07) echo "Something the copy makes was already there." ;;
     22???|23???) echo "The scratch database refused a row." ;;
@@ -167,19 +202,30 @@ load)
     env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV bash "$REPO/scripts/restore-drill.sh" 3>&- || rc=$?
   tables() { local n; n=$(fact "$1" '[0-9]{1,5}'); case "$n" in '') echo "some tables" ;; 1) echo "1 table" ;; *) echo "$n tables" ;; esac; }
   absent=""
-  if [ -n "$(fact absent '[1-9][0-9]{0,4}')" ]; then absent=" Not there at all: $(tables absent). Production may have moved on to a newer Supabase than SUPABASE_CLI_VERSION starts."; fi
+  if [ -n "$(fact absent '[1-9][0-9]{0,4}')" ]; then absent=" Not there at all: $(tables absent)."; fi
+  differs=$(names differs); differs="${differs:+: $differs}"
+  # Where it stopped, by name.
+  spot=$(names rows); spot="${spot:+ It stopped in the rows of $spot.}"
+  if [ -n "$(names lacks)" ]; then spot="$spot They come with a column the copy's structure doesn't have, so the structure changed while the copy was made: $(names lacks). Try the next copy."; fi
+  if [ -z "$spot" ] && [ -n "$(names near)" ]; then spot=" It stopped in the structure, at or after $(names near)."; fi
+  if [ -z "$spot" ] && [ -n "$(fact stopped 'roles')" ]; then spot=" It stopped among the roles, before the first table."; fi
   case "$rc" in   # AT in scripts/restore-drill.sh
     0) ;;
     10) fail "the checks before loading" "The scratch database didn't answer, or wasn't empty." ;;
     11) fail "opening the copy" "The passphrase is wrong, or the copy isn't whole." ;;
-    12) fail "loading the copy" "$(why_not "$(fact code '[0-9A-Z]{5}')") Nothing was kept: it loads in one go." ;;
-    13) fail "counting every table" "The rows didn't come back as the copy says in $(tables wrong).$absent" ;;
-    14) fail "looking for anything more or less than the copy" "Something is there that the copy doesn't name, or is missing from it, in $(tables wrong)." ;;
+    12) [ -z "$(fact stopped 'compare')" ] || fail "comparing Supabase's own tables with the copy's" "They couldn't be read, so nothing was loaded."
+        [ -z "$(names needs)" ] || fail "comparing Supabase's own tables with the copy's" "Not there, or not to be written, and nothing works without them: $(names needs). Nothing was loaded."
+        [ -z "$(names wants)" ] || fail "comparing Supabase's own tables with the copy's" "The version started here wants a value the copy doesn't have, in $(names wants), so nothing was loaded."
+        fail "loading the copy" "$(why_not "$(fact code '[0-9A-Z]{5}')")$spot Nothing was kept: it loads in one go." ;;
+    13) fail "counting every table" "The rows didn't come back as the copy says in $(tables wrong)$differs.$absent" ;;
+    14) fail "looking for anything more or less than the copy" "Something is there that the copy doesn't name, or is missing from it, in $(tables wrong)$differs." ;;
     15) fail "the rules that keep studios apart" "They are off, or not all there, on $(tables wrong)." ;;
     16) fail "the copy's timers" "They couldn't be seen to be off." ;;
     *) fail "$NOW" "It stopped in a way this script doesn't know." ;;
   esac
-  tell "Loaded: every table came back with the rows the copy says and nothing more, and the rules that keep studios apart are on.$(about)"
+  apart=$(left_out); came="every table"
+  if [ -n "$apart" ]; then came="everything of ours"; apart=" Of Supabase's own, left out:$apart"; fi
+  tell "Loaded: $came came back with the rows the copy says and nothing more, and the rules that keep studios apart are on.$(about)$apart$(rights)"
   ;;
 
 # ── ask ──────────────────────────────────────────────────────────────────────────
@@ -227,9 +273,17 @@ ask)
     sleep "${REHEARSAL_WAIT_SECONDS:-10}"   # the database's own server may still be reading the new tables' shapes
   done
   [ -n "$answered" ] || fail "$NOW" "$why"
-  line="Passed. The daily copy of the database, $(age), was loaded into a scratch database: all $(fact tables '[0-9]{1,5}') tables came back whole, the rules that keep studios apart are on, and the app's server answered for one client."
+  apart=$(left_out)
+  if [ -z "$apart" ]; then came="all $(fact tables '[0-9]{1,5}') tables came back whole"; else came="everything of ours came back whole"; fi
+  line="Passed. The daily copy of the database, $(age), was loaded into a scratch database: $came, the rules that keep studios apart are on, and the app's server answered for one client.$(rights)"
   tell "$line"
   in_summary "Restore rehearsal: $line"
+  if [ -n "$apart" ]; then
+    line="Passed, but something of Supabase's own was left out."
+    if [ -n "$(names held)$(names empty)" ]; then line="Passed, but Supabase has moved on in production: raise SUPABASE_CLI_VERSION (docs/RUN-SHEET.md, \"Backups\")."; fi
+    tell "::warning title=Restore rehearsal::$line$apart"
+    in_summary "$line$apart"
+  fi
   # One is made every day, so two days without one is late, as Health counts it. A pass on an older copy says so where
   # the run's own page shows it first, beside the green mark.
   hours=$(hours)
