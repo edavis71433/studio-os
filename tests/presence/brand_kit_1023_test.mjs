@@ -47,7 +47,7 @@ const take = (file, name) => {
   const one = src.slice(at, src.indexOf('\n', at));
   return /\}\s*(\/\/.*)?$/.test(one) && (one.match(/\{/g) || []).length === (one.match(/\}/g) || []).length ? one : src.slice(at, src.indexOf('\n}', at) + 2) + (/^const/.test(one) ? ';' : '');
 };
-const PARTS = [...['el', 'nice', 'remountInPlace', 'normHexJs', 'styleBrandColour', 'stylePalette', 'fontFirst', 'fontFacesFor', 'TEMPLATE_LOOK', 'undoSays', 'undoClone', 'undoPick', 'undoRecWord', 'UNDO_FIELD_WORDS', 'undoPlan', 'undoPlanOf', 'undoCommit', 'undoRun', 'undoStep', 'undoSync', 'undoOnItsPage', 'dcUndo', 'dcRedo', 'dcFrameDoc'].map((n) => take('core', n)),
+const PARTS = [...['el', 'nice', 'remountInPlace', 'normHexJs', 'styleBrandColour', 'stylePalette', 'fontFirst', 'fontFacesFor', 'TEMPLATE_LOOK', 'undoSays', 'undoClone', 'undoPick', 'undoRecWord', 'UNDO_FIELD_WORDS', 'undoPlan', 'undoPlanOf', 'undoCommit', 'counted', 'undoRun', 'UNDO_NEWER', 'undoSince', 'undoBase', 'CARD_SOON', 'undoLate', 'undoThere', 'undoStep', 'undoSync', 'undoOnItsPage', 'STEPS_OUT', 'asStep', 'pressed', 'stepAt', 'stepIn', 'stepsDue', 'stepFor', 'afterStep', 'dcUndo', 'dcRedo', 'dcFrameDoc'].map((n) => take('core', n)),
   ...['designCardRedraw', 'mountBrandKitCard', 'mountDesignCard', 'designCardIn', 'stab', 'dcSiteColours', 'dcFontFaces', 'dcPatchTokens', 'lookPutBack', 'saveTokens'].map((n) => take('edit', n))].join('\n');
 const LOAD = (() => { const s = FILES.edit, at = s.indexOf('(function installDesignCanvas() {'); return s.slice(at, s.indexOf('\n})();', at) + 6); })();   // what the page does each time the canvas is drawn
 
@@ -66,14 +66,14 @@ const open = async ({ tokens = {}, kit = null, design = 'atelier', own = '#9a7b4
   /** The page as the server draws it: the design's color, the saved one over it in #presence-dev. */
   const page = (accent) => {
     let st = accent ? { textContent: `:root{--accent:${accent}}`, remove: () => { st = null; } } : null;
-    return { body: {}, head: { appendChild: (n) => { st = n; } }, documentElement: {}, getElementById: (id) => (id === 'presence-dev' ? st : null), createElement: () => ({ textContent: '', remove: () => { st = null; } }),
+    return { body: {}, querySelectorAll: () => [], head: { appendChild: (n) => { st = n; } }, documentElement: {}, getElementById: (id) => (id === 'presence-dev' ? st : null), createElement: () => ({ textContent: '', remove: () => { st = null; } }),
       defaultView: { getComputedStyle: () => ({ getPropertyValue: (v) => (v !== '--accent' ? '' : ' ' + ((st && (st.textContent.match(/--accent:([^;}]+)/) || [])[1]) || own)) }) } };
   };
   frame.contentDocument = { body: {}, documentElement: {}, defaultView: { getComputedStyle: () => ({ getPropertyValue: () => '' }) } };   // about:blank: no styles yet
   const nothing = () => {}, bit = (into) => { const n = new Bit(1, 'div', ''); into?.append?.(n); return n; };
   let E;
   const ctx = {
-    document: { createElement: (t) => new Bit(1, t, ''), createTextNode: (t) => new Bit(3, '', t), createComment: (t) => new Bit(8, '', t), get activeElement() { return doc.activeElement; } },
+    document: { querySelectorAll: () => [], createElement: (t) => new Bit(1, t, ''), createTextNode: (t) => new Bit(3, '', t), createComment: (t) => new Bit(8, '', t), get activeElement() { return doc.activeElement; } },
     window: {}, navigator: { onLine: true }, $: (id) => doc.body.below.find((n) => n.id === id) || null, S: { site: { id: SITE, template_slug: design }, settings: { logo_media_id: null, nav_style: '', hero_layout: '' }, identity: {}, location: {} },
     api: async (method, route, body) => {
       const step = E.undoPlan(method, route, body);
@@ -96,7 +96,7 @@ const open = async ({ tokens = {}, kit = null, design = 'atelier', own = '#9a7b4
     PALETTES: [], TYPE_PRESETS: [], SIZE_OPTS: [], CORNER_OPTS: [], BG_OPTS: [], DENSITY_OPTS: [], OPEN_NOW_OPTS: [], HERO_SIDES: {}, SUGGEST: {}, FIXED_COLOR_TEMPLATES: new Set(), DARK_LOOK_CLEAR: {}, LOOK_DRAWN: [], UNDO_LIST_FIELDS: {}, UNDO_ROW: {}, UNDO_RENDER: {},
   };
   E = new Function(...Object.keys(ctx), `let BRAND_KIT_FOLLOW = null, DESIGN_DEV = null, DESIGN_TOKENS = {}, DESIGN_FONTS = [], STYLE_LOOKS = [], LOOK_CLEAR = {}, TOKENS_SEQ = 0, EDIT_CARDS = true,
-      UNDO_QUIET = 0, UNDO_BEFORE = null, UNDO_CHAIN = Promise.resolve(), DC_UNDO = [], DC_REDO = [], DC_MODE = "edit", DC_PAGE = "", DP_PAINT_OPEN = 0, DC_PAGE_OPENS = 0, BLOCKS_SAVE_T = null, BLOCKS_WORK = [];
+      UNDO_QUIET = 0, UNDO_BEFORE = null, UNDO_CHAIN = Promise.resolve(), PRESSED = 0, UNDO_DUE = [], FAILED = new Set(), debounceFns = {}, SAVES_OUT = 0, DC_UNDO = [], DC_REDO = [], DC_MODE = "edit", DC_PAGE = "", DP_PAINT_OPEN = 0, DC_PAGE_OPENS = 0, BLOCKS_SAVE_T = null, BLOCKS_WORK = [];
     ${PARTS}\n${LOAD}\nreturn { undoPlan, undoCommit, mountDesignCard, dcUndo, dcRedo, saveTokens, dcSiteColours, steps: () => DC_UNDO, mode: (m) => { DC_MODE = m; } };`)(...Object.values(ctx));
   const card = () => ctx.$('brandKitCard'), box = () => card().querySelectorAll('input').find((i) => i.type === 'text'), swatch = () => card().querySelectorAll('input').find((i) => i.type === 'color');
   const button = (words) => card().querySelectorAll('button').find((b) => b.textContent.startsWith(words)), db1 = (t) => db.tables[t][0];

@@ -45,22 +45,28 @@
   const half = () => KEYS.some((k) => { const l = linkOf(k, box(k).value); return l && !fpHttps(l); });
   const both = (state) => { whisper("save-social", state); whisper("topWhisper", state); };
   let turn = Promise.resolve();   // one save at a time: each sends all of them
-  const save = () => (turn = turn.then(async () => {
-    const social = next(), was = saved();
-    if (KEYS.every((k) => (social[k] || "") === (was[k] || ""))) { whisper("save-social", half() ? "unsaved" : ""); return; }
+  // builder item 1171: what waits goes by the same names as every other box's (track, asSaved, fnFailed)
+  const same = () => { const now = next(), was = saved(); return KEYS.every((k) => (now[k] || "") === (was[k] || "")); };
+  const save = () => (turn = stepQueued(next, (as) => turn.then(async () => {
+    if (asSaved(KEY, same())) { whisper("save-social", half() ? "unsaved" : ""); return; }
+    const social = next();
     both("saving");
     try {
-      await api("PUT", "/identity", { social });
-      S.identity = { ...(S.identity || {}), social };
+      await track(KEY, asStep(as(), () => api("PUT", "/identity", { social })));
+      S.identity = { ...(S.identity || {}), social }; DRAWN = social;
       both("saved"); scheduleChangesRefresh();
       if (half()) whisper("save-social", "unsaved");
     } catch (err) {
       const no = err && err.status === 422 && err.body && Array.isArray(err.body.fields) ? err.body.fields : [];
       no.forEach((f) => { const k = String((f && f.field) || "").replace("social.", ""); if (NETS[k]) say(k, f.message, true); });
       both(no.length ? "notsent" : "failed"); toast(nice(err), true);
-      if (!no.length && !debounceFns[KEY]) debounceFns[KEY] = save;   // sent again by Try again, the connection coming back or the next save
+      if (!no.length) fnFailed(KEY, save, err);   // sent again by Try again, the connection coming back or the next save
+      return false;
     }
-  }));
+  })));
+  save.wid = "save-social"; save.same = same;
+  // drawn again, a box keeps what was typed in it since, unless its own link was saved, undone or changed by somebody else meanwhile
+  let DRAWN = {};
   window.ddsSocial = () => {
     const was = saved(), shut = !identityLoaded("social");
     $("socialHint").textContent = shut ? notLoadedWords() : S.settings && S.settings.footer_social === false
@@ -68,9 +74,10 @@
       : "Each one you fill in shows at the foot of every page, and tells Google that page is yours.";
     KEYS.forEach((k) => {
       const b = box(k); b.disabled = shut;
-      if (debounceFns[KEY] || document.activeElement === b || b.getAttribute("aria-invalid")) return;   // typed, and not saved yet
+      if ((was[k] || "") === (DRAWN[k] || "") || (newer(KEY) && linkOf(k, b.value) !== (DRAWN[k] || ""))) return;   // …or typed in while the Undo was on its way
       b.value = was[k] || ""; check(k);
     });
+    DRAWN = was;
   };
   KEYS.forEach((k) => {
     const row = el("div", "field"), lab = el("label", null, NETS[k][0]), b = el("input"), why = el("div", "field-err");

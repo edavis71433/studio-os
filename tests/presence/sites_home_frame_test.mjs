@@ -59,7 +59,7 @@ ok('A6: an open housekeeping form keeps its fields across a redraw', /const hkVa
 ok('A7: the bell’s repaint also sets the phone bar’s Inbox number', /paintMobileInboxDot\(\);\n  \}/.test(shell) && /a\[data-mbar="inbox"\] \.mlbl/.test(shell) && /<a data-mbar="inbox" href=/.test(shell));
 ok('A8: a failed people read is kept, with Try again', /var WHO_ERR = '';/.test(create) && /if \(!DATA && WHO_ERR\)/.test(create) && /class="cr-retry">Try again</.test(create));
 ok('A9: a save answers only the form that sent it', /var mine = S;/.test(create) && /var stillMine = function \(\) \{ return S === mine && dlg && dlg\.open; \};/.test(create) && /function finishDone\(/.test(create) && /function failForm\(/.test(create));
-ok('A10: Duplicate remembers the customer step and retries only the copy', /DUP_MADE=\{site_id:d\.site_id/.test(sites) && /id="dup-again">Try copying again</.test(sites) && /We lost the connection while copying the setup\./.test(sites));
+ok('A10: Duplicate remembers the customer step and retries only the copy', /DUP_MADE=\{site_id:d\.site_id/.test(sites) && /id="dup-again">'\+\(res\.part\?'Copy the rest':'Try copying again'\)/.test(sites) && /We lost the connection while copying, so /.test(sites));
 ok('A11: Switch site closes with the other layers', /closeDrawer\(\); closeShortcuts\(\);\n    if \(siteSwitchPop\(\)\) closeSiteSwitch\(false\);/.test(shell));
 ok('A12: the waiting tab knows when it saw only 100 deals, and dates in the viewer’s day', /DEALS_CUT=Array\.isArray\(deals\)&&deals\.length>=100/.test(agency) && /daysBetween\(localDayOf\(d\.updated_at\),today\)/.test(agency));
 ok('A13: a re-read no longer closes the opened list', !/^\s*NEEDS_EXPANDED=false;/m.test(agency.split('async function mountNeeds')[1] || ''));

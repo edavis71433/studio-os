@@ -237,8 +237,8 @@ const id = (n) => `99999999-0000-4000-8000-0000000009${String(n).padStart(2, '0'
 // none, so the words typed just before went with them, and the message named the section typed in. The editor's own Undo.
 {
   const whole = (name) => { const m = FILES.core.match(new RegExp(`^const ${name} = [\\s\\S]*?\\n};`, 'm')); if (!m) throw new Error(`no const ${name}`); return m[0]; };
-  const STEPS = [...['undoSectionsRec', 'undoSectionsSame', 'dcStepBase', 'dcStepPending', 'undoSays'].map((n) => constant('core', n)), whole('blockHeading'), whole('undoBlockName'),
-    ...['histSnap', 'dcStepCut', 'dcDiffWord', 'dcHistoryRecord', 'dcHistoryCommit', 'blocksDirty', 'dcApplyHistory', 'dcUndo'].map((n) => source('core', n))].join('\n');
+  const STEPS = [...['undoSectionsRec', 'undoSectionsSame', 'dcStepBase', 'dcStepPending', 'undoSays', 'STEPS_OUT', 'asStep', 'stepAt', 'UNDO_NEWER'].map((n) => constant('core', n)), whole('blockHeading'), whole('undoBlockName'),
+    ...['histSnap', 'dcStepCut', 'dcDiffWord', 'dcHistoryRecord', 'dcHistoryCommit', 'blocksDirty', 'dcApplyHistory', 'pressed', 'stepIn', 'stepsDue', 'stepFor', 'afterStep', 'dcUndo'].map((n) => source('core', n))].join('\n');
   const open = (tab, site, work) => {
     const did = { said: [] }, nothing = () => {};
     const ctx = {
@@ -247,7 +247,8 @@ const id = (n) => `99999999-0000-4000-8000-0000000009${String(n).padStart(2, '0'
       ...Object.fromEntries(['dcSoloEnd', 'dcCanvasSlot', 'dcCaptureScroll', 'dcComposeSrcMap', 'dcShiftIndex', 'renderBlocksCard', 'dcCanvasAdded', 'dcCanvasEl', 'dcCanvasDrop', 'updateUndoButtons'].map((n) => [n, nothing])),
     };
     const run = new Function(...Object.keys(ctx), 'WORK', `let BLOCKS_WORK = WORK, DC_PAGE = '', BLOCK_FOCUS = null, DC_FOCUS_BI = null, BLOCKS_SAVE_T = null;
-      let DC_UNDO = [], DC_REDO = [], DC_HIST_LAST = JSON.stringify(WORK), DC_HIST_SILENT = false, DC_STEP_BASE = null, DC_STEP_WORD = null, DC_SAVES_LANDED = 0;
+      let DC_UNDO = [], DC_REDO = [], DC_HIST_LAST = JSON.stringify(WORK), DC_HIST_SILENT = false, DC_STEP_BASE = null, DC_STEP_WORD = null, DC_STEP_AT = 0, DC_SAVES_LANDED = 0, PRESSED = 0; const debounceFns = {}, document = { querySelectorAll: () => [] };
+      const LOST = new Map();   // no save without an answer (builder item 1171)
       const saveBlocks = async () => { dcHistoryRecord(); DC_SAVES_LANDED++; dcHistoryCommit(); return true; };
       ${PARTS}\n${STEPS}
       return { type: (i, words) => { BLOCKS_WORK[i] = { ...BLOCKS_WORK[i], ...words }; }, copy: dcCopyBlock, cut: dcCutBlock, paste: dcPasteAt, undo: dcUndo, list: () => BLOCKS_WORK };`)(...Object.values(ctx), structuredClone(work));

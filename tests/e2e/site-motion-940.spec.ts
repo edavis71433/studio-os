@@ -157,6 +157,7 @@ test.describe('motion: what must stay true (builder item 940)', () => {
 
 test.describe('motion: the end of the page (builder item 940)', () => {
   test('a last section of one line shows once the end is reached, on every height of screen @layout', async ({ page }) => {
+    test.slow();   // four pages, each scrolled to its end on several heights of screen
     const width = page.viewportSize()!.width;
     const line = (id: string) => `<section class="tight" id="${id}"><p>Call us any time.</p></section>`;
     for (const style of ['gentle', 'scale'] as const) for (const [name, last] of [['one line', ['last']], ['three short ones', ['last-a', 'last-b', 'last']]] as const) {

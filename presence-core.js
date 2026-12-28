@@ -4,9 +4,12 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
+//   presence-coming-soon.js: the sheet of the Coming soon page, the first time it's opened (item 1171).
 //   presence-import.js: the box that brings in an old website, the first time it's opened (item 878).
+//   presence-old-addresses.js: the sheet of an old website's addresses, the first time it's opened (item 1171).
 //   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
 //     it as that card opens and reaches it only through window.ddsPageBoxes.
+//   presence-search-setup.js: the search setup sheet's three questions, the first time it's opened (item 1171).
 //   presence-tools.js: an Outside tool section's options (items 554 and 290), for presence-edit.js, which loads it as it
 //     draws the sections of a page that has one.
 // The first two share one global scope, as when they were one script. A function of Edit mode's that
@@ -16,7 +19,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=20","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","social":"/social-links.js?v=1","tools":"/presence-tools.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=21","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","old":"/presence-old-addresses.js?v=1","pages":"/presence-pages.js?v=1","setup":"/presence-search-setup.js?v=1","social":"/social-links.js?v=2","soon":"/presence-coming-soon.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -38,10 +41,12 @@ function ddsPart(name) {
   at.catch(() => { delete DDS_PART_AT[name]; });
   return at;
 }
+// A tab from before a release asks for a file that is gone, and trying again won’t bring it
+function ddsNoPart() { toast("Part of the editor didn’t load. Check your connection and try again, or refresh the page.", true); }
 // Run now if the part is in; otherwise once it is (a failed load says so once).
 function ddsWith(name, fn) {
   if (ddsPartIn(name)) { fn(); return; }
-  ddsPart(name).then(fn, () => toast("Part of the editor didn’t load. Check your connection and try again.", true));
+  ddsPart(name).then(fn, ddsNoPart);
 }
 // A stand-in's call: the part's own function once it is in; before that a door loads it first,
 // and anything else does nothing.
@@ -53,7 +58,7 @@ function ddsStub(part, name, args, door) {
     const g = window[name];
     if (DDS_STANDINS.has(g)) throw new Error("The editor's " + part + " part has no " + name);
     return g(...args);
-  }, (err) => { toast("Part of the editor didn’t load. Check your connection and try again.", true); throw err; });
+  }, (err) => { ddsNoPart(); throw err; });
 }
 // ┌ the stand-ins, until presence-edit.js replaces them (tests/presence/editor_source.mjs leaves
 //   them out: the suites read the code as it was, one function to a name)
@@ -86,16 +91,34 @@ function dcClipSet(...a) { return ddsStub("edit", "dcClipSet", a, false); }
 // Edit part) tells the core here: pending() says whether something is still waiting or failed
 // (the close-tab warning asks), retry() sends it again (`online`, the sign-in, Try again).
 const SAVE_PARTS = [];
-function partsPending() { return SAVE_PARTS.some((h) => { try { return !!h.pending(); } catch (_) { return false; } }); }
+function partsPending(no) { return SAVE_PARTS.some((h) => { try { return !!((no && h.failed) || h.pending)(); } catch (_) { return false; } }); }
 // Builder item 442: every other kind of save that can fail (a service, question or review typed
 // on the page or in its card, the hours, special dates, the switches, the announcement) waits
 // here under a name of its own, with what sends it again. Try again, the connection and the
 // sign-in coming back send them all; the close-tab warning counts them; a save that lands, or a
 // newer one of the same thing, takes the name off.
-const SAVE_WAITING = new Map();
-function saveWaits(name, retry) { SAVE_WAITING.set(name, retry); }
-function saveLanded(name) { SAVE_WAITING.delete(name); }
-function waitingPending() { return SAVE_WAITING.size > 0; }
+// Builder item 1171: Try again sends what stands in the box by then, once, and only while it differs from what is saved.
+// LOST: a save on its way, or one that got no answer. The server may have that one, so what is put back by hand goes once more.
+const SAVE_WAITING = new Map(), LOST = new Map(), CARDS = new Map();
+const unsure = (err) => !(err && (err.offline || err.noSession || (err.status >= 400 && err.status < 500)));
+function saveWaits(name, retry, card) { whisper.had = true; SAVE_WAITING.delete(name); SAVE_WAITING.set(name, retry); if (card) CARDS.set(name, card); }   // the newest last: the last one sent is the one that stays
+function saveLanded(name) { SAVE_WAITING.delete(name); if (!CARD_SOON.has(name)) CARDS.delete(name); if ((LOST.get(name) || {}).lost) LOST.delete(name); }
+// same: what stands there is what is saved. True when so nothing of it is left to send
+function asSaved(name, same) { if (!same || LOST.has(name)) return false; saveLanded(name); return true; }
+const waits = (name, fn) => !(fn.same && asSaved(name, fn.same()));
+function waitingPending() { return [...SAVE_WAITING].filter(([name, fn]) => waits(name, fn)).length > 0; }
+function track(name, sent) {
+  const t = {}, was = LOST.get(name), last = () => LOST.get(name) === t;
+  SAVE_WAITING.delete(name); LOST.set(name, t);
+  return sent.then((r) => { if (last()) { LOST.delete(name); saveLanded(name); } return r; }, (err) => {
+    err.newer = LOST.has(name) && !last();
+    t.lost = unsure(err) || !!(was && was.lost);   // refused, the one before it may still be there
+    if (!err.newer) { if (t.lost) LOST.set(name, t); else LOST.delete(name); }
+    throw err;
+  });
+}
+// a row removed for good takes with it what waited of it, typed in its card ("editor:faqs/7") or on the page ("row:faqs/7/answer")
+function rowGone(col, id) { [...SAVE_WAITING.keys(), ...LOST.keys()].forEach((n) => { if ((n.slice(n.indexOf(":") + 1) + "/").startsWith(col + "/" + id + "/")) saveLanded(n); }); }
 // Before Edit mode's part is in, nothing on the canvas waits to be saved; what's typed on the
 // Business tab still goes first, as it always did.
 async function dcSavePendingEdits(keepSession) {
@@ -347,9 +370,9 @@ async function loadLatest() {
   STALE_TOAST = null;
   // Builder item 278: "your unsaved edit was set aside" used to mean dropped. The first section
   // that differs from the last save goes on the editor's clipboard, so it can be pasted back.
-  const kept = dcUnsavedBlock();
+  const kept = dcUnsavedBlock(), was = { ...S };
   try {
-    await refreshAll();
+    await refreshAll(); setAside(was);
     BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; dcResetHistory();
     // Builder item 443: the steps to undo were taken over the copy this page had before. Undone
     // now, one could save an older copy of a page over someone else's newer change, and the
@@ -362,6 +385,16 @@ async function loadLatest() {
     if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
     else toast("Loaded the latest version." + fresh);
   } catch (e2) { toast(nice(e2), true); }
+}
+// Builder item 1171: somebody else's words stay. What waited here of the same ones goes, and what stands in no box any more (a switch, a removal)
+function setAside(was) {
+  [...LOST.keys()].forEach((n) => { if (!/^(settings:|bk-)/.test(n)) LOST.delete(n); });   // all of that was read again
+  [...SAVE_WAITING.keys()].forEach((n) => {
+    if (/^(location:(sec|tem|tim|goe|hou|special_date\/)|settings:(ai_|privacy_u)|bookings:)/.test(n)) return saveLanded(n);
+    const [, col, id, field] = /^(?:editor|row):(\w+)\/([^/]+)\/?(.*)/.exec(n) || [], of = (s) => (s[col] || []).find((x) => x.id === id), a = col && of(was), b = a && of(S), ed = CARDS.get(n);
+    if (!a || !S[col].length) return;
+    if (!b) rowGone(col, id); else if (field) { if (a[field] !== b[field]) SAVE_WAITING.get(n).gone(); } else if (ed && !ed.isConnected) ed._fill(a, b, true);
+  });
 }
 // the first section on the page whose words differ from the last saved list (a deep copy, never locked)
 function dcUnsavedBlock() {
@@ -516,8 +549,13 @@ const lcWho = (lc) => {
 // ask (an AI draft) can't hold up a save, and /publish still names the version that was
 // reviewed. The server keeps the same list (lib/optimistic_lock.ts).
 const DRAFT_WRITE = /^\/(?:settings|identity|location|offerings|testimonials|faqs|posts|pages\/(?:duplicate|from-saved)|media|stock\/import|redirects|site\/template|content-library|dev\/customization|dev\/brand-kit|restore-to-draft)(?:[/?]|$)|^\/reviews\/[^/]+\/|^\/publishes\/checkpoints\/[^/]+\/restore$|^\/writer\/drafts\/[^/]+\/accept$|^\/pages\/deleted\/[^/]+\/restore$/;
-let DRAFT_LINE = Promise.resolve(), DRAFT_WRITES_OUT = 0;
+let DRAFT_LINE = Promise.resolve(), DRAFT_WRITES_OUT = 0, SAVES_OUT = 0;
+// Builder item 1171: every other PUT and PATCH, an Undo until its page is read, and a card's short wait
+const counted = (p) => { SAVES_OUT++; return p.finally(() => { SAVES_OUT--; }); };
 const SAVE_LIMIT_MS = 20000;   // builder item 252; window.DDS_SAVE_LIMIT_MS overrides it (tests)
+const TOO_LONG = "That took too long, so we stopped waiting. It may still have gone through: look before you try it again.", NO_ANSWER = "Studio OS didn’t answer just now. Check your connection and try again.";
+// Builder item 1171: a read that others wait behind ends as well
+const inTime = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(NO_ANSWER)), Number(window.DDS_SAVE_LIMIT_MS) || SAVE_LIMIT_MS))]);
 const SAVE_LIMIT_ROUTES = /^\/(?:settings|identity|location|offerings|testimonials|faqs|posts|redirects|dev\/customization)(?:[/?]|$)/;
 let WRITES_ANSWERED = 0;   // readChanges: has a write been answered since this read left?
 // Builder item 445: a save stopped at the time limit may still have landed. Then the next write
@@ -527,6 +565,11 @@ let WRITES_ANSWERED = 0;   // readChanges: has a write been answered since this 
 // save), it's theirs to take. Anyone else's change still refuses the write, as it should. A server
 // from before this says nothing about whose it is, and nothing is taken.
 let SAVE_TIMED_OUT = false;
+// Builder item 1171: the server checks the version these name, so one that lands proves nobody else wrote before it. Anything else this tab does (a photo,
+// a note) goes in over a change this page never loaded, and is the newest then: after one, “mine” proves no late save until the draft is seen where it stood
+const CHECKED_WRITE = /^\/(?:settings|identity|location|(?:offerings|testimonials|faqs|posts)(?:\/[^/?]+(?:\/restore)?)?)(?:\?|$)/;
+const LINE_READ = /^\/(?:export|domains\/shop\/mine)(?:\?|$)/;   // two reads leave a line as well
+let UNCHECKED_SENT = false;
 // Review Dec 13 (01 #7): "mine" meant the same person, not the same tab, so with the editor open on
 // a laptop and a phone, the laptop took the phone's change for its own late save and its next save
 // wrote its whole page list over it. Each tab now names itself on what it sends (x-dds-tab), and the
@@ -534,15 +577,17 @@ let SAVE_TIMED_OUT = false;
 // never send a header the server's door refuses, so the name goes only once a /changes answer has
 // said the server reads it (tabs: true); until then the server answers "mine" for the person, as before.
 const TAB_ID = (() => { try { return [...crypto.getRandomValues(new Uint32Array(2))].map((n) => n.toString(36)).join("").slice(0, 12); } catch (_) { return Math.random().toString(36).slice(2, 12); } })();
-let TAB_OK = false, LAST_TIMEOUT_AT = 0;
+let TAB_OK = false, LAST_TIMEOUT_AT = 0;   // TAB_OK: 0 when it was read and a dropped request took it off
 const tabHeard = (d) => { if (d && d.tabs === true) TAB_OK = true; };
 // The newest change to the draft, when it is this tab's own (a save that landed after it was
 // stopped at the time limit): its version becomes the one the next write names. True when taken.
-async function takeOwnLateSave() {
-  const j = await apiSend("GET", "/changes?who=1");
-  const d = (j && j.data) || {}, lc = d.last_change;
-  tabHeard(d);
-  if (!d.draft_hash || !lc || lc.mine !== true) return false;
+// Builder item 1171: only two answers that agree count: a dropped request leaves the tab's name off the first, and somebody else's change stands in the
+// draft a moment before its line does. tabs: only from a server that reads the tab's name
+async function takeOwnLateSave(tabs) {
+  const look = async () => { const d = ((await apiSend("GET", "/changes?who=1")) || {}).data || {}; tabHeard(d); return d; };
+  let d = await look(); const was = d.draft_hash;
+  if (TAB_OK) d = await look(); else if (tabs) return false;
+  if (UNCHECKED_SENT || !was || d.draft_hash !== was || (d.last_change || {}).mine !== true) return false;
   if (d.draft_hash !== S.draftHash) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
   return true;
 }
@@ -570,7 +615,7 @@ function autoRetryNow() {
   clearTimeout(AUTO_RETRY.t); AUTO_RETRY.t = 0;
   if (!navigator.onLine) return;   // the connection coming back sends it
   if (DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) { autoRetrySoon(); return; }   // a save is out: look again after it
-  if (!unsavedLeft()) { AUTO_RETRY.wait = 0; AUTO_RETRY.tries = 0; return; }
+  if (!barLeft(true)) { AUTO_RETRY.wait = 0; AUTO_RETRY.tries = 0; return; }
   AUTO_RETRY.tries++;
   retryFailedSaves({ quiet: true });
 }
@@ -587,11 +632,43 @@ async function api(method, route, body, named) {
   if (!navigator.onLine) { const e = new Error("This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
   if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   const send = () => apiSend(method, route, body, undoRec, named);
-  if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
+  if (method === "GET" || !DRAFT_WRITE.test(route)) return stepOut(undoRec, /^P[UA]/.test(method) ? counted(send()) : send());
   DRAFT_WRITES_OUT++;
   const turn = DRAFT_LINE.then(() => readAfterTimeout(named)).then(send).finally(() => { DRAFT_WRITES_OUT--; });
   DRAFT_LINE = turn.catch(() => {});
-  return turn;
+  return stepOut(undoRec, turn);
+}
+// Builder item 1267: a change is a step once it is saved: an Undo pressed before that waits for it, and one that was refused leaves nothing.
+// Each step has the number of its change, given as that is made. The Undo belongs to its press: what came after is newer, and stays
+const STEPS_OUT = [], STEPS_FELL = []; let STEP_NO = 0, STEP_OF = 0, PRESS = null, PRESSES = 0;
+const asStep = (no, go) => { STEP_OF = no; try { return go(); } finally { STEP_OF = 0; } };
+function stepOut(rec, save) {
+  if (rec) { const gone = () => { STEPS_OUT.splice(STEPS_OUT.indexOf(save), 1); }; save.rec = rec; STEPS_OUT.push(save); save.then(gone, () => { gone(); STEPS_FELL.push(rec); }); }
+  return save;
+}
+// A save that waits for the one before it is a step from the moment it waits. It sends what stands in the boxes by its turn: changed again
+// since, that is the later change (rec.as). `go` gets that number to send with, and answers false when it didn't save
+function stepQueued(read, go) {
+  const words = () => JSON.stringify(read()), rec = { no: ++STEP_NO, read, was: words() };
+  const as = () => { const last = STEPS_OUT.filter((s) => s.rec.read === read).at(-1).rec; return rec.as ||= last.was === words() ? last.no : ++STEP_NO; };
+  const at = go(as); stepOut(rec, at.then((ok) => { as(); if (ok === false) throw 0; })); return at;
+}
+function pressed(press, go) { PRESS = press; try { go(); } finally { PRESS = null; } }
+// typed just now, and still waiting for a pause: it goes as Undo is pressed, so it is the newest step
+function stepsDue() {
+  for (const k in debounceFns) if (k !== "changes" && !FAILED.has(k)) { const fn = debounceFns[k]; clearTimeout(debounces[k]); delete debounceFns[k]; fnGo(k, fn); }
+  document.querySelectorAll(".editor").forEach((n) => { if (n._soon) n._soon(); });
+}
+// the newest step a press is for. What an earlier press gave way for isn't the next one's: that was pressed for the one before it
+function stepFor(press) { let at = stepAt(press.no); while (at && DC_UNDO[at - 1].kept >= press.nth) at--; return at; }
+function afterStep(go, press = PRESS || { no: STEP_NO, nth: PRESSES }) {
+  const save = STEPS_OUT.reduce((a, s) => (s.rec.no <= press.no && s.rec.no > a.rec.no ? s : a), { rec: DC_UNDO[stepFor(press) - 1] || { no: 0 } }), rec = save.rec;
+  if (!save.then) return false;
+  press.form = rec.form; press.box ||= BK.cards && bkPress(); whisper("topWhisper", "saving");
+  save.finally(() => whisper("topWhisper", "")).then(() => {
+    if (rec.as > press.no && !rec.kept) { rec.kept = 1; toast(UNDO_NEWER); } else pressed(press, go);
+  }, () => {});
+  return true;
 }
 async function apiSend(method, route, body, undoRec, named, lateLooked) {
   const { data } = await sb.auth.getSession();
@@ -608,12 +685,14 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
   // cleared the "last edit by someone else" line.
   const mut = method !== "GET" && !READS_BY_POST.test(route);
   const version = named !== undefined ? named : S.draftHash;
+  const checked = !!version && CHECKED_WRITE.test(route), loose = (mut || LINE_READ.test(route)) && !checked && !/\/booking/.test(route);   // bookings leave no line there
+  if (loose) UNCHECKED_SENT = true;
   // Builder item 252: a save that stalls on a weak connection held up every save behind it
   // with no time limit (the browser ends a dead request after minutes). A quick save gets
   // about 20 seconds, then it's failed and the retry from item 250 takes over. Only the
-  // quick writes: a publish, a restore or a photo upload can honestly take longer. A timed-out
+  // quick writes, and an Undo, which others wait behind: a publish, a restore or a photo upload can honestly take longer. A timed-out
   // save may still have landed: the next write then hears "stale draft" and offers Load the latest.
-  const timed = mut && SAVE_LIMIT_ROUTES.test(route) && typeof AbortController === "function" ? new AbortController() : null;
+  const timed = mut && (SAVE_LIMIT_ROUTES.test(route) || (body && body.weekly) || undoRec === false) && typeof AbortController === "function" ? new AbortController() : null;
   const limitT = timed ? setTimeout(() => timed.abort(), Number(window.DDS_SAVE_LIMIT_MS) || SAVE_LIMIT_MS) : null;
   const r = await fetch(FN + route, {
     method,
@@ -623,13 +702,13 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
     // an add or a delete stopped at the limit isn't sent again by anything, and may have landed: it says so
-    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; LAST_TIMEOUT_AT = Date.now(); const change = method === "PUT" || method === "PATCH"; if (change) autoRetrySoon(); const e = new Error(change ? "That save took too long, so it was stopped. Nothing was lost, and it will be tried again in a moment." : "That took too long, so we stopped waiting. It may still have gone through: look before you try it again."); e.timeout = true; throw e; }
+    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; LAST_TIMEOUT_AT = Date.now(); const change = method === "PUT" || method === "PATCH"; if (change) autoRetrySoon(); const e = new Error(change ? "That save took too long, so it was stopped. Nothing was lost, and it will be tried again in a moment." : TOO_LONG); e.timeout = true; throw e; }
     // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
     // review of PR 698: a server rolled back to before tab names refuses the header at its door, which drops
     // every request; the name is left off until a /changes answer says the server reads it again
-    if (err && err.name === "TypeError") { if (TAB_OK) TAB_OK = false; if (mut) autoRetrySoon(); const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
+    if (err && err.name === "TypeError") { if (TAB_OK) TAB_OK = 0; if (mut) { LAST_TIMEOUT_AT = Date.now(); autoRetrySoon(); } const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : NO_ANSWER); e.dropped = true; throw e; }
     throw err;
-  }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
+  }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; if (loose) UNCHECKED_SENT = true; });
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch {}
   if (!r.ok) {
@@ -637,10 +716,11 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
     // it, and then this write was refused as someone else's change, on the person's own laptop. When
     // a save timed out lately, the newest change is read once more: this tab's own, it's sent again.
     // (only with a server that reads tab names: a server's per-person "mine" could be the same person's phone)
-    if (r.status === 409 && j && j.error === "stale_draft" && mut && TAB_OK && !lateLooked && named === undefined && Date.now() - LAST_TIMEOUT_AT < 120000) {
-      let own = false; try { own = await takeOwnLateSave(); } catch (_) { own = false; }
-      if (own) return apiSend(method, route, body, undoRec, named, true);
+    // Builder item 1171: one dropped on the way can have landed too
+    if (r.status === 409 && j && j.error === "stale_draft" && mut && TAB_OK !== false && !lateLooked && named === undefined && Date.now() - LAST_TIMEOUT_AT < 120000) {
+      if (await takeOwnLateSave(true).catch(() => 0)) return apiSend(method, route, body, undoRec, named, true);
     }
+    if (mut && r.status >= 500) LAST_TIMEOUT_AT = Date.now();   // it may have landed
     if (mut && (r.status >= 500 || r.status === 429)) autoRetrySoon();   // 01 #5: the server stumbled; it goes again by itself
     if (r.status === 409 && j && j.error === "stale_draft") {
       // someone else (or another tab) changed this site — say WHO when the server
@@ -671,7 +751,7 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
   if (mut) {
     AUTO_RETRY.wait = 0; AUTO_RETRY.tries = 0;   // 01 #5: a save landed; a later failure starts its wait and its count afresh
     const left = r.headers.get("X-Draft-Version");
-    if (left) { S.draftHash = left; DRAFT_SEED = false; }
+    if (left) { if (checked || left !== version) UNCHECKED_SENT = false; S.draftHash = left; DRAFT_SEED = false; }   // the same one back: the draft had moved on without this page
     else if (DRAFT_WRITE.test(route)) S.draftHash = null;
     S.lastChange = null;
   }
@@ -701,17 +781,18 @@ function settingsTurn(fn) {
 function settingsPut(build, landed, quiet) {
   const out = settingsPut.out ||= [];   // what is on its way there (cardHolds)
   out.push(build);
-  return settingsTurn(async () => {
+  const no = quiet ? 0 : ++STEP_NO;
+  return stepOut(no && { no, route: "/settings", after: typeof build === "function" ? {} : build }, settingsTurn(async () => {   // a step from here on, though its turn comes later
     const body = typeof build === "function" ? build() : build;
     if (!body) return null;
     if (quiet) UNDO_QUIET++;
-    const put = api("PUT", "/settings", body);
+    const put = asStep(no, () => api("PUT", "/settings", body));
     if (quiet) UNDO_QUIET--;
     const r = await put;
     S.settings = r.data || { ...S.settings, ...body };
     if (landed) landed();
     return r;
-  }).finally(() => { out.splice(out.indexOf(build), 1); });
+  }).finally(() => { out.splice(out.indexOf(build), 1); }));
 }
 async function apiHtml(route) {
   const { data } = await sb.auth.getSession();
@@ -758,17 +839,19 @@ function signInLapsed() {
 function signedInAgain() {
   if (LAPSE_DLG) { try { LAPSE_DLG.close(); } catch (_) {} LAPSE_DLG.remove(); LAPSE_DLG = null; }
   toast("Signed in — sending what was waiting.");
-  retryFailedSaves();
+  backAgain();
 }
 try { sb.auth.onAuthStateChange((_evt, session) => { if (session && session.access_token && LAPSE_DLG && LAPSE_DLG.open) signedInAgain(); }); } catch (_) {}
 // Builder item 250: what failed to save is sent again — when the connection returns, when the
 // sign-in is back, or when the "Not saved · Try again" line is pressed. Each kind of save keeps
 // its own "still waiting" state, so this only has to ask each to go now.
 let RETRY_RUN = Promise.resolve();   // the last pass of retryFailedSaves, settled once everything it sent has answered
+let TRYING = 0, TRY_MORE = false;   // builder item 1171: passes still out. Try again pressed meanwhile counts: what is left after them goes at once
 function retryFailedSaves(o) {
   const quiet = !!(o && o.quiet === true);   // 01 #5: a retry the page started by itself says nothing when there's nothing to send
   if (!navigator.onLine) { if (!quiet) toast("Still offline — it’ll go when the connection returns.", true); whisper("topWhisper", "failed"); return 0; }
-  const out = [];
+  if (!quiet && TRYING) TRY_MORE = true;
+  const out = [], had = barLeft() || whisper.had;
   const go = (fn) => { try { out.push(Promise.resolve(fn()).catch(() => {})); } catch (_) {} };
   // business details, the hours and the closed note (a failed one is put back in the waiting list)
   if (Object.keys(debounceFns).some((k) => k !== "changes")) go(() => debounceFlush(""));
@@ -778,26 +861,40 @@ function retryFailedSaves(o) {
   if (bs && bs.retry) { if (bs.dirty && bs.dirty()) go(() => bs.retry()); else bs.retry(); }
   // Builder item 442: each kind of save that failed sends itself again; one that fails again
   // puts its name back
-  [...SAVE_WAITING].forEach(([name, retry]) => { SAVE_WAITING.delete(name); go(retry); });
+  [...SAVE_WAITING].forEach(([name, retry]) => { SAVE_WAITING.delete(name); go(async () => { if ((await retry()) === "wait") SAVE_WAITING.set(name, retry); }); });   // "wait": a box there can't be sent yet, and says why
   RETRY_RUN = Promise.all(out);
   // Nothing was waiting (a photo that didn't upload, a look that didn't change): the bar said
   // "Saving…" for good. It says what's true, and how to get it saved. The same when what was
   // asked turned out to have nothing in it (the forms card's timer with no change behind it).
-  const nothing = () => { if (quiet) return; whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
-  if (!out.length) nothing();
-  else RETRY_RUN.then(() => {
+  const nothing = () => { if (had) return whisper("topWhisper", barSays()); if (quiet) return; whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
+  if (!out.length) { nothing(); return 0; }
+  TRYING++; if (had) whisper("topWhisper", "saving");
+  const end = () => {
     // Edit mode's line (dcWhisper) or the page's (topWhisper), whichever was pressed
     const saying = ["topWhisper", "dcWhisper"].some((id) => { const w = $(id); return !!w && w.dataset.state === "saving"; });
-    if (!saying || DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) return;   // an answer said, or a save is still out
-    if (unsavedLeft()) whisper("topWhisper", "failed"); else nothing();
+    if (!saying) return;   // an answer said
+    if (DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) { setTimeout(end, 900); return; }   // a save is still out
+    if (!barTell()) nothing();
+  };
+  RETRY_RUN.then(() => {
+    if (!--TRYING && TRY_MORE) { TRY_MORE = false; if (barLeft(true)) { retryFailedSaves({ quiet: true }); return; } }
+    end();
   });
   return out.length;
 }
 // Builder item 445: anything typed for the website that isn't on the server yet
-function unsavedLeft() {
-  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending() || waitingPending();
+function unsavedLeft(no) {   // no: only what failed, where a part can tell
+  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending(no) || waitingPending();
 }
-window.addEventListener("online", () => setTimeout(retryFailedSaves, 400));
+// Builder item 1171: what the bar must not call saved, and leaving asks about: that, the booking settings, and whatever waits or is on its way
+function barLeft(no) {
+  return unsavedLeft(no) || [...LOST.values()].some((t) => !no || t.lost) || bkLeft() || Object.keys(debounceFns).some((k) => k !== "changes" && (!no || FAILED.has(k)) && fnWaits(k))
+    || (!no && (SAVES_OUT + DRAFT_WRITES_OUT + SETTINGS_TURNS > 0 || pageLeft()));
+}
+const barSays = (no = true) => (!barLeft() ? "" : no && barLeft(true) ? "failed" : TRYING ? "saving" : "unsaved"), barTell = (no) => { const says = barSays(no); if (says) whisper("topWhisper", says); return says; };
+// The connection or the sign-in is back. With nothing waiting there is nothing to say of it: the bar said "Not saved"
+const backAgain = () => retryFailedSaves({ quiet: !barLeft() && $("topWhisper").dataset.state !== "failed" });
+window.addEventListener("online", () => setTimeout(backAgain, 400));
 
 /* ── gate ── */
 function showGate(title, msg, showBtn, retry) {
@@ -1158,47 +1255,65 @@ document.addEventListener("keydown", (e) => {
 
 /* ── whispers & autosave (identical PUTs) ── */
 const debounces = {}, debounceFns = {};
-function debounce(key, fn, ms) { clearTimeout(debounces[key]); debounceFns[key] = fn; debounces[key] = setTimeout(() => { delete debounceFns[key]; fn(); }, ms); }
+function debounce(key, fn, ms) { clearTimeout(debounces[key]); debounceFns[key] = fn; debounces[key] = setTimeout(() => { delete debounceFns[key]; fnGo(key, fn); }, ms); }
+// Builder item 1171: one that failed waits here again, and isn't sent once what stands there is what is saved
+const FAILED = new Set(), fnWaits = (key) => { const fn = debounceFns[key]; if (fn && waits(key, fn)) return true; if (fn && FAILED.has(key)) delete debounceFns[key]; return false; };
+function fnGo(key, fn) { if (FAILED.delete(key) && !waits(key, fn)) { whisper(fn.wid, ""); whisper("topWhisper", ""); return; } return fn(); }
+function fnFailed(key, fn, err) { if (err.newer) return; FAILED.add(key); if (!debounceFns[key]) debounceFns[key] = fn; whisper("topWhisper", fnWaits(key) ? "failed" : ""); }
+const fnGone = (key) => { clearTimeout(debounces[key]); delete debounceFns[key]; FAILED.delete(key); saveLanded(key); };
 // Run now whatever is waiting under keys that start with this, and wait for it to finish.
 function debounceFlush(prefix) {
   return Promise.all(Object.keys(debounceFns).filter((k) => k.startsWith(prefix)).map((k) => {
     clearTimeout(debounces[k]); const fn = debounceFns[k]; delete debounceFns[k];
-    return Promise.resolve().then(fn).catch(() => {});
+    return Promise.resolve().then(() => fnGo(k, fn)).catch(() => {});
   }));
 }
 // Item 78: the hours and the closed note wait 0.6s before saving too, so they count.
-const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|location):|^(hours|closednote)$/.test(k));
+const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|location):|^(hours|closednote)$/.test(k) && fnWaits(k));
 // An inline editor (a menu item, a question, a testimonial, an update) saves each
 // field as you leave it. Done just closes it, once anything pending has landed.
 // Builder item 442: a save that fails keeps the words in the card, and waits for Try again,
 // the connection or the sign-in coming back; once it lands, a card already closed shows it.
 let EDITOR_N = 0;
+const CARD_SOON = new Set();   // the cards with words that go in a moment
 // row: { col, id }, the list row the card saves; Edit mode's page shows its words (dcRowWords)
 function editorAutosave(ed, read, patch, close, row) {
-  let saved = JSON.stringify(read()), t = null, out = null;
-  const name = "editor:" + (++EDITOR_N);
-  const flush = async () => {
-    clearTimeout(t); t = null;
+  let saved = JSON.stringify(read()), t = null, out = null, no = {};   // no: the words that didn't save
+  const name = "editor:" + (row ? row.col + "/" + row.id : ++EDITOR_N), same = () => JSON.stringify(read()) === saved;
+  // only what was changed here, and what didn't save before: the rest may be newer by now
+  const typed = () => { const had = JSON.parse(saved); return Object.fromEntries(Object.entries(read()).filter(([k, v]) => v !== had[k] || k in no)); };
+  const onPage = (words, landed) => { if (row) dcRowWords(row.col, row.id, words, landed); };
+  const due = (on) => { SAVES_OUT += !!on - !!t; clearTimeout(t); t = on ? setTimeout(flush, 250) : null; CARD_SOON[on ? "add" : "delete"](name); if (on) CARDS.set(name, ed); };
+  // a list drawn again since (an Undo's answer does that) shows the words it was drawn with: once these are saved it is drawn from them
+  const shut = () => { if (!ed.isConnected && !(ed._bookHeld && ed._bookHeld())) close(); };
+  const flush = () => stepQueued(read, async (as) => {
+    due();
     if (out) await out.catch(() => {});   // one at a time: the next reads what that one left
-    const body = read(), sig = JSON.stringify(body);
-    if (sig === saved) { saveLanded(name); return true; }
+    const body = typed();
+    if (asSaved(name, same())) { if (Object.keys(no).length) onPage(body); no = {}; return true; }
     whisper("topWhisper", "saving");
-    const go = out = Promise.resolve().then(() => patch(body));
-    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); if (row) dcRowWords(row.col, row.id, null); return true; }
-    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
+    CARDS.set(name, ed);   // till it has landed: the list drawn again meanwhile, its row opens this card, not one with the words of before
+    const go = out = track(name, Promise.resolve().then(() => asStep(as(), () => patch(body))));
+    // only what went is saved by it: a box filled from the page meanwhile (_fill) isn't one changed here, and never goes over newer words
+    try { await go; saved = JSON.stringify({ ...JSON.parse(saved), ...body }); no = {}; whisper("topWhisper", "saved"); scheduleChangesRefresh(); onPage(body, true); if (!document.querySelector(".editor")) shut(); return true; }
+    catch (err) {
+      const gone = row && err.status === 404 && (err.body || {}).error === "not_found";   // taken away somewhere else: there is nothing to save it to. Not a site this sign-in has none of
+      no = body; if (gone) rowGone(row.col, row.id); else saveWaits(name, again, ed);
+      whisper("topWhisper", gone ? "" : "failed"); toast(nice(err), true); onPage(body); return false;
+    }
     finally { if (out === go) out = null; }
-  };
-  const again = async () => { if ((await flush()) && !ed.isConnected && !(ed._bookHeld && ed._bookHeld())) close(); };
-  ed._flush = flush; ed._close = close;
+  });
+  const again = async () => { if (await flush()) shut(); };
+  ed._flush = flush; ed._soon = () => { if (t) flush(); }; ed._close = close; again.same = same;
   // The row was read again. A box nobody has typed in since it was saved takes what changed there; one the server keeps a little
-  // differently from what was typed (a space less) is left alone
-  ed._fill = (was, now) => {
+  // differently from what was typed (a space less) is left alone. `over`: words typed there give way too (true, or the one box)
+  ed._fill = (was, now, over) => {
     const kept = JSON.parse(saved);
-    ed.querySelectorAll("[data-k]").forEach((i) => { const k = i.dataset.k, v = String(now[k] ?? ""); if (v !== String(was[k] ?? "") && i.value === kept[k]) i.value = kept[k] = v; });
-    saved = JSON.stringify(kept);
+    ed.querySelectorAll("[data-k]").forEach((i) => { const k = i.dataset.k, v = String(now[k] ?? ""); if (v === String(was[k] ?? "")) return; if (over === true || over === k || i.value === kept[k]) i.value = v; kept[k] = v; });
+    saved = JSON.stringify(kept); if (over === true) onPage(typed());
   };
-  ed._gone = () => { clearTimeout(t); ed.remove(); saveLanded(name); if (!unsavedLeft()) whisper("topWhisper", ""); };   // its row was removed for good: nothing in it waits any more
-  ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
+  ed._gone = () => { due(); ed.remove(); saveLanded(name); if (row) rowGone(row.col, row.id); if (!unsavedLeft()) whisper("topWhisper", ""); };   // its row was removed for good: nothing in it waits any more
+  ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) due(true); });
   ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await ed._flush()) close(); });   // the card's own: a service's asks its booking's save too
 }
 // Builder item 442: Escape closed every inline editor at once, before its last field had saved
@@ -1215,12 +1330,14 @@ async function closeEditorSaved(n) {
 // Item 81: "failed" stays until the next save ("Everything saved" after a failure was untrue),
 // and "unsaved" says a field holds words its save is still waiting on.
 function whisper(id, state) {
-  if (id === "topWhisper") whisper("dcWhisper", state);   // Edit mode shows the same one status
+  // Edit mode shows the same one status. Builder item 1310: what failed still waits: never a blink of "Saved just now", in which Try again did nothing
+  if (id === "topWhisper") { if (state === "saved" && whisper.no && barLeft(true)) state = "failed"; whisper("dcWhisper", state); }
   const w = $(id); if (!w) return;
   w.classList.toggle("ok", state === "saved");
   w.classList.toggle("bad", state === "failed" || state === "notsent");
   w.classList.toggle("idle", !state);   // the resting line can step aside when the bar is short of room
   const idle = id === "topWhisper" || id === "dcWhisper" ? "Everything saved" : "";
+  if (idle && state === "failed") whisper.no = true;
   // builder item 442: "notsent" is a failed change with nothing left to send again (make it again)
   w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "notsent" ? "Not saved" : state === "unsaved" ? "Unsaved changes" : state || idle;
   // Builder item 250: "Not saved" was plain words with nothing to press. While it's failed, the
@@ -1228,14 +1345,34 @@ function whisper(id, state) {
   w.dataset.state = state || "";
   if (state === "failed") { w.setAttribute("role", "button"); w.tabIndex = 0; w.title = "Send what didn’t save"; }
   else if (state === "notsent") { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.title = "Make that change again and it saves"; }
-  else { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.removeAttribute("title"); }
+  else if (state !== "saving" || !whisper.no) { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.removeAttribute("title"); }
   if (!w._retry) {
     w._retry = true;
-    const go = () => { if (w.dataset.state === "failed") { whisper(id, "saving"); retryFailedSaves(); } };
+    // builder item 1171: pressed as another save began, it said "Saving…", did nothing, and the keyboard lost it. What failed goes now
+    const go = () => { const st = w.dataset.state; if (st === "failed" || (st === "saving" && whisper.no && (TRYING || barLeft(true)))) { whisper(id, "saving"); retryFailedSaves(); } };
     w.addEventListener("click", go);
     w.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   }
-  if (state === "saved") setTimeout(() => { if (w.textContent === "Saved just now") { w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle"); } }, 2600);
+  // Builder item 1171: back to rest (a colour box left as it was, an Undo not taken), a change that failed still waits
+  // …and one still on its way isn't saved yet
+  if (idle && !state) setTimeout(() => w.dataset.state || barTell(!!whisper.no) || (whisper.no = false));
+  // What waits can be put back by hand, be refused or go with its card, and no save says so: the line looks again, and rests once nothing waits.
+  // `had`: something did, so it isn't a failure with nothing to send again (a colour that was refused), which stays said
+  if (id === "topWhisper" && (!state || state === "saved")) whisper.had = false;
+  if (id === "topWhisper" && (state === "failed" || state === "unsaved")) {
+    const stays = () => barLeft(state === "failed");
+    // `had` now, not at the first look: it can be put back before that
+    const look = (ms) => { if (stays()) whisper.had = true; clearTimeout(whisper.t); whisper.t = setTimeout(() => { if (w.dataset.state !== state) return; if (stays()) look(2600); else if (whisper.had) whisper("topWhisper", ""); }, ms); };
+    look(0);
+  }
+  if (state !== "saved") return;
+  // one still being typed isn't saved, and then the bar doesn't say so
+  const left = () => idle && w.textContent === "Saved just now" && barTell(!!whisper.no);
+  setTimeout(left); setTimeout(() => {
+    if (left() || w.textContent !== "Saved just now") return;
+    if (idle) whisper.no = false;
+    w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle");
+  }, 2600);
 }
 document.querySelectorAll("[data-sing]").forEach((inp) => {
   inp.addEventListener("input", () => {
@@ -1246,8 +1383,8 @@ document.querySelectorAll("[data-sing]").forEach((inp) => {
     const key = sing + ":" + field;
     const run = async () => {
       try {
-        await api("PUT", sing === "identity" ? "/identity" : "/location", { [field]: inp.value });
-        S[sing] = { ...(S[sing] || {}), [field]: inp.value };   // the next undo step needs what's saved now
+        const v = inp.value; await track(key, api("PUT", sing === "identity" ? "/identity" : "/location", { [field]: v }));
+        S[sing] = { ...(S[sing] || {}), [field]: v };   // the next undo step needs what's saved now
         fieldRefused(inp, field, "");
         whisper(wid, "saved"); whisper("topWhisper", "saved");
         scheduleChangesRefresh();
@@ -1256,13 +1393,14 @@ document.querySelectorAll("[data-sing]").forEach((inp) => {
         // marked. The box is marked and says why under it; a refusal isn't sent again by itself, it waits for new words
         const why = err && err.status === 422 && err.body && Array.isArray(err.body.fields) ? (err.body.fields.find((f) => f && f.field === field) || {}).message : "";
         if (why) { fieldRefused(inp, field, why); whisper(wid, ""); whisper("topWhisper", "notsent"); toast(refusedBoxName(inp) + ": " + why, true); return; }
-        whisper(wid, ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+        whisper(wid, ""); toast(nice(err), true);
         // Builder item 250: a failed details save was forgotten, so the close-tab warning stayed
         // quiet and nothing sent it later. It waits again (unless newer typing replaced it) for
         // Try again, `online` or the next flush.
-        if (!debounceFns[key]) debounceFns[key] = run;
+        fnFailed(key, run, err);
       }
     };
+    run.wid = wid; run.same = () => inp.value === String((S[sing] || {})[field] ?? "");
     debounce(key, run, 700);
   });
 });
@@ -1403,25 +1541,26 @@ function savePlace2() {
     if (!PLACE2 || !place2Ready(PLACE2)) return;   // removed, or emptied, since
     const body = { second_location: undoClone(PLACE2) };
     try {
-      await api("PUT", "/location", body);
+      await track(key, api("PUT", "/location", body));
       S.location = { ...(S.location || {}), second_location: body.second_location };   // the next undo step needs what's saved now
       whisper("save-location", "saved"); whisper("topWhisper", "saved");
       scheduleChangesRefresh();
     } catch (err) {
-      whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
-      if (!debounceFns[key]) debounceFns[key] = run;   // builder item 442: it waits again, as Business details do
+      whisper("save-location", ""); toast(nice(err), true);
+      fnFailed(key, run, err);   // builder item 442: it waits again, as Business details do
     }
   };
+  run.wid = "save-location"; run.same = () => JSON.stringify(PLACE2) === JSON.stringify((S.location || {}).second_location);
   debounce(key, run, 700);
 }
 async function removePlace2() {
   clearTimeout(debounces["location:second_location"]); delete debounceFns["location:second_location"];
   const had = S.location && S.location.second_location;
   PLACE2 = null; renderPlace2();
-  if (!had) return;
+  if (!had && asSaved("location:second_location", true)) return;
   whisper("save-location", "saving"); whisper("topWhisper", "saving");
   try {
-    await api("PUT", "/location", { second_location: null });
+    await track("location:second_location", api("PUT", "/location", { second_location: null }));
     S.location = { ...(S.location || {}), second_location: null };
     whisper("save-location", "saved"); whisper("topWhisper", "saved");
     scheduleChangesRefresh();
@@ -1433,7 +1572,8 @@ async function removePlace2() {
 }
 
 /* ── hours (identical PUT /location) ── */
-let HOURS_BEFORE = null;
+let HOURS_BEFORE = null, HOURS_KEPT;   // HOURS_KEPT: the week as it is saved
+function hoursKept(hours) { HOURS_KEPT = JSON.stringify(hours); if (hours === (S.location || {}).hours && !waits("hours", saveHoursNow)) { delete debounceFns.hours; HOURS_BEFORE = null; } }
 // The phone line (item 432): a day's name, with the short one ("Wed") a narrow card shows in its
 // place (presence.css); a screen reader hears the long one
 function dayLabel(name) {
@@ -1508,13 +1648,14 @@ function hoursDayRow(day, onSave) {
 async function saveHoursNow() {
   const before = HOURS_BEFORE;
   UNDO_BEFORE = HOURS_BEFORE; HOURS_BEFORE = null;
-  try { await api("PUT", "/location", { hours: S.location.hours }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  try { const { hours } = S.location; await track("hours", api("PUT", "/location", { hours })); hoursKept(hours); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
-    UNDO_BEFORE = null; whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    UNDO_BEFORE = null; whisper("save-hours", ""); toast(nice(err), true);
     if (!HOURS_BEFORE) HOURS_BEFORE = before;   // Undo still knows the week from before
-    if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+    fnFailed("hours", saveHoursNow, err);
   }
 }
+saveHoursNow.wid = "save-hours"; saveHoursNow.same = () => JSON.stringify((S.location || {}).hours) === HOURS_KEPT;
 function hoursFromState() {
   const loc = S.location || {};
   const map = new Map((loc.hours || []).map((d) => [d.day, d]));
@@ -1528,16 +1669,15 @@ async function useTypicalHours() {
   const before = { hours: undoClone((S.location || {}).hours) };
   UNDO_BEFORE = before;
   S.location = { ...(S.location || {}), hours };
-  try { await api("PUT", "/location", { hours }); renderHours(); toast("Typical hours set: Monday to Friday, 9 to 5. Change any day in Business details."); scheduleChangesRefresh(); return true; }
+  try { await api("PUT", "/location", { hours }); hoursKept(hours); renderHours(); toast("Typical hours set: Monday to Friday, 9 to 5. Change any day in Business details."); scheduleChangesRefresh(); return true; }
   catch (err) {
     // builder item 442: the week shows, marked not saved, and waits for Try again like any hours change
     UNDO_BEFORE = null; HOURS_BEFORE = HOURS_BEFORE || before; renderHours();
-    whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
-    if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+    whisper("save-hours", ""); toast(nice(err), true); fnFailed("hours", saveHoursNow, err);
     return false;
   }
 }
-function renderHours() {
+function renderHours(has) {
   const grid = $("hoursGrid"); grid.innerHTML = "";
   hoursFromState().forEach((day) => {
     // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens";
@@ -1560,7 +1700,7 @@ function renderHours() {
   }
   const sw = $("closedSwitch"), note = $("f-closednote");
   sw.checked = !!(S.location && S.location.temporarily_closed);
-  note.hidden = !sw.checked; note.value = (S.location && S.location.temporarily_closed_note) || "";
+  note.hidden = !sw.checked; if (!has || has("temporarily_closed_note", "closednote")) note.value = (S.location && S.location.temporarily_closed_note) || "";
   renderHoursBooking();
 }
 
@@ -1605,36 +1745,35 @@ function renderSpecialDates() {
     const ch = el("button", "sd-act", "Change"); ch.type = "button"; ch.setAttribute("aria-label", "Change " + sdWords(e.date));
     ch.addEventListener("click", () => sdOpenForm(e.date));
     const rm = el("button", "sd-act sd-rm", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + sdWords(e.date));
-    rm.addEventListener("click", async () => { if (await sdSave(specialFromState().filter((x) => x.date !== e.date))) { toast(sdWords(e.date) + " is off your special dates"); $("btnSdAdd").focus(); } });
+    rm.addEventListener("click", async () => { if (!$("sdForm").hidden && $("sdDate").value === e.date) sdCloseForm(); if (await sdSave(SD + "/" + e.date, () => specialFromState().filter((x) => x.date !== e.date))) { toast(sdWords(e.date) + " is off your special dates"); $("btnSdAdd").focus(); } });
     li.append(what, ch, rm);
     list.appendChild(li);
   });
   list.hidden = !rows.length;
 }
-async function sdSave(list) {
+// Builder item 1171: `build` makes the list as each save goes, so a date changed since then stays. The form's own save waits under SD, a Remove under its date
+const SD = "location:special_date";
+async function sdSave(name, build, again) {
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  const list = build();
   try {
-    const r = await api("PUT", "/location", { holiday_exceptions: list });
+    const r = await track(name, api("PUT", "/location", { holiday_exceptions: list }));
     const kept = r && r.data && Array.isArray(r.data.holiday_exceptions) ? r.data.holiday_exceptions : list;
     S.location = { ...(S.location || {}), holiday_exceptions: kept };   // after the write: Undo takes the list as it was
-    saveLanded("location:holiday_exceptions");   // this list is the newest
     whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
     renderSpecialDates();
     return true;
   } catch (err) {
     whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
-    // builder item 442: the list as it was meant to be waits for Try again (the form keeps what
-    // was typed), where before a failed date was forgotten and the bar said "Saving…" for good
-    saveWaits("location:holiday_exceptions", async () => {
-      if (!(await sdSave(list))) return;
-      const day = $("sdDate").value;
-      if (!$("sdForm").hidden && list.some((x) => x.date === day)) { sdCloseForm(); toast(sdWords(day) + " is on your special dates"); }
-    });
+    // builder item 442: it waits for Try again (the form keeps what was typed), where before a
+    // failed date was forgotten and the bar said "Saving…" for good
+    saveWaits(name, again || (() => sdSave(name, build)));
     return false;
   }
 }
 // The form, filled for a date (one already on the list comes with its hours and note), or empty
 function sdOpenForm(day) {
+  sdLetGo();
   const f = $("sdForm"), today = sdToday();
   const have = day ? specialFromState().find((x) => x.date === day) : null;
   $("sdDate").min = today; $("sdDate").max = sdPlus(today, SD_DAYS_AHEAD);
@@ -1708,16 +1847,19 @@ function sdFormState(fromTick, fromYear) {
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
   if (b.textContent !== words) b.textContent = words;   // left alone under a press: Safari drops the press of a button redrawn meanwhile
 }
-function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; }
-function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); }
+function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; sdLetGo(); }
+// what the form held is let go of. A save of it that got no answer may be there, so the list goes once more as it stands
+function sdLetGo() { if (!asSaved(SD, true)) sdSave(SD, specialFromState); }
+function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); return "wait"; }
+const sdEntry = () => { const closed = $("sdClosed").checked; return { date: $("sdDate").value, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : byOpening(sdIntervals()) }; };
 // A two-digit year is finished as the box is left, by the very press on Add or by Enter in the box. A day that turns out
 // to be on the list has only then brought in its hours and note: that press shows them, and never saves. A day picked from
 // the calendar shows them at once, so any press after it saves, one a screen reader sends with no finger or key too.
 let SD_FRESH = false;
 ["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
-  ev.preventDefault();
-  if (SD_FRESH) { SD_FRESH = false; return; }
+  if (ev) ev.preventDefault();   // none: from Try again
+  if (ev && SD_FRESH) { SD_FRESH = false; return; }
   const day = $("sdDate").value, today = sdToday(), closed = $("sdClosed").checked;
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
@@ -1726,16 +1868,17 @@ async function sdSubmit(ev) {
   if (!closed && bad >= 0) return sdSay("Set the times you open and close that day, or tick Closed all day.", bad ? sdMore().querySelectorAll(".sd-o")[bad - 1] : $("sdOpen"));
   const rest = specialFromState().filter((x) => x.date !== day);
   if (rest.length >= SD_MAX) return sdSay("You can keep up to " + SD_MAX + " special dates. Remove one first.");
-  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : byOpening(ivs) };
-  const had = rest.length !== specialFromState().length;
-  $("btnSdSave").disabled = true;
-  const done = await sdSave([...rest, entry].sort((a, b) => (a.date < b.date ? -1 : 1)));
+  const entry = sdEntry(), had = rest.length !== specialFromState().length;
+  $("btnSdSave").disabled = true; saveLanded(SD + "/" + day);
+  const done = await sdSave(SD, () => [...specialFromState().filter((x) => x.date !== day), entry].sort((a, b) => (a.date < b.date ? -1 : 1)), sdAgain);
   $("btnSdSave").disabled = false;
   if (!done) return;
   sdCloseForm();
   toast(sdWords(day) + (had ? " is changed" : " is on your special dates"));
-  const row = $("sdList").querySelector('[data-date="' + day + '"] .sd-act'); if (row) row.focus();
+  const row = ev && $("sdList").querySelector('[data-date="' + day + '"] .sd-act'); if (row) row.focus();
 }
+const sdAgain = () => sdSubmit();
+sdAgain.same = () => { const e = sdEntry(), h = specialFromState().find((x) => x.date === e.date); return !!h && sdHours(h) === sdHours(e) && (h.label || "") === e.label; };
 $("btnSdAdd").addEventListener("click", () => sdOpenForm(""));
 $("btnSdCancel").addEventListener("click", () => { sdCloseForm(); $("btnSdAdd").focus(); });
 $("sdForm").addEventListener("submit", sdSubmit);
@@ -1757,8 +1900,9 @@ async function saveClosedSwitch(now) {
   S.location = { ...(S.location || {}), temporarily_closed: now };
   $("closedSwitch").checked = now; $("f-closednote").hidden = !now; closedAgain();
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
-  try { await api("PUT", "/location", { temporarily_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  try { await track("location:temporarily_closed", api("PUT", "/location", { temporarily_closed: now })); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
+    if (err.newer) return;   // builder item 1171: pressed again since, and that is on its way
     // item 81: the switch goes back to what's saved, so it never shows a closure that didn't happen
     $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now; closedAgain();
     whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
@@ -1786,8 +1930,8 @@ async function saveClosedKeep(now) {
   UNDO_BEFORE = { keep_when_closed: !now };   // Undo reads the booking settings, which this card has read apart (HB_BOOK)
   const set = (v) => { $("closedKeep").checked = v; if (HB_BOOK) HB_BOOK.keep_when_closed = v; };
   set(now); whisper("save-hours", "saving"); whisper("topWhisper", "saving");
-  try { await api("PUT", "/bookings/settings", { keep_when_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); readHoursBooking(); }
-  catch (err) { set(!now); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("bookings:keep_when_closed", () => saveClosedKeep(now)); }
+  try { await track("bookings:keep_when_closed", api("PUT", "/bookings/settings", { keep_when_closed: now })); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); readHoursBooking(); }
+  catch (err) { if (err.newer) return; set(!now); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("bookings:keep_when_closed", () => saveClosedKeep(now)); }
 }
 $("closedKeep").addEventListener("change", () => saveClosedKeep($("closedKeep").checked));
 // Builder list item 334: "We go to our customers". A business with no shopfront shows the
@@ -1813,11 +1957,12 @@ function renderHoursMode() {
 async function saveHoursMode(mode) {
   const was = (S.location && S.location.hours_mode) || "";
   if (mode === was) return;
+  saveLanded("location:hours_mode");
   UNDO_BEFORE = { hours_mode: was };
   S.location = { ...(S.location || {}), hours_mode: mode }; renderHoursMode();
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
-  try { await api("PUT", "/location", { hours_mode: mode }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
-  catch (err) { S.location = { ...(S.location || {}), hours_mode: was }; renderHoursMode(); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+  try { await track("location:hours_mode", api("PUT", "/location", { hours_mode: mode })); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) { if (err.newer) return; S.location = { ...(S.location || {}), hours_mode: was }; renderHoursMode(); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("location:hours_mode", () => saveHoursMode(mode)); }
 }
 $("hoursMode").addEventListener("change", (e) => { if (e.target && e.target.name === "hoursMode") saveHoursMode(e.target.value); });
 const goesKnown = () => (S.locationFields || []).includes("goes_to_customers") || !!(S.location && "goes_to_customers" in S.location);
@@ -1845,8 +1990,9 @@ async function saveGoesSwitch(now, byHand) {
   paintGoes();
   if (byHand && now && !$("f-service_area").value.trim()) $("f-service_area").focus();
   whisper("save-location", "saving"); whisper("topWhisper", "saving");
-  try { await api("PUT", "/location", { goes_to_customers: now }); whisper("save-location", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  try { await track("location:goes_to_customers", api("PUT", "/location", { goes_to_customers: now })); whisper("save-location", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
+    if (err.newer) return;
     // the switch goes back to what's saved, the way the closed switch does (item 81)
     $("goesSwitch").checked = !now; S.location = { ...(S.location || {}), goes_to_customers: !now }; paintGoes();
     whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
@@ -1885,7 +2031,6 @@ $("visitSwitch").addEventListener("change", async () => {
 const FP_MAX = 3;
 const fpKnown = () => !!(S.settings && "footer_line" in S.settings);
 let FP_LINKS = null, FP_DIRTY = false, FP_OWN_OPEN = false;
-const FP_TIMERS = {};
 const fpOne = (v) => String(v || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
 const fpParas = (v) => String(v || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 // an address the site can link to: one of its pages, or https (the server's linkHref, which has the last word)
@@ -1915,14 +2060,13 @@ function fpPrivState() {
   const page = dcPagesArr().find((p) => p && p.serves === "privacy" && !p.access);
   return url ? { own: true, url } : page ? { own: true, slug: page.slug, title: page.title || page.slug } : { own: false };
 }
-function renderFootPrivacy() {
+function renderFootPrivacy(has) {
   const card = $("footPrivacy"); if (!card) return;
   card.hidden = !!(S.site && S.site.edition === "monitor") || !fpKnown();
   if (card.hidden) return;
   const s = S.settings || {};
-  if (document.activeElement !== $("f-footer_line")) $("f-footer_line").value = s.footer_line || "";
-  if (document.activeElement !== $("f-privacy_words")) $("f-privacy_words").value = s.privacy_words || "";
-  if (!FP_LINKS || !FP_DIRTY) FP_LINKS = (Array.isArray(s.footer_links) ? s.footer_links : []).map((l) => ({ label: String((l && l.label) || ""), href: String((l && l.href) || ""), other: false }));
+  ["footer_line", "privacy_words"].forEach((k) => { const n = $("f-" + k); if (document.activeElement !== n && (!has || has(k, "settings:" + k))) n.value = s[k] || ""; });
+  if (!FP_LINKS || !(FP_DIRTY || newer("settings:footer_links"))) FP_LINKS = (Array.isArray(s.footer_links) ? s.footer_links : []).map((l) => ({ label: String((l && l.label) || ""), href: String((l && l.href) || ""), other: false }));
   paintFpLinks(); paintFpPriv(); paintFpPreview();
 }
 function fpErr(id, msg) { const n = $(id); if (!n) return; n.textContent = msg || ""; n.hidden = !msg; }
@@ -1957,47 +2101,48 @@ function paintFpLinks() {
 // typing: a save from a pause in typing, which says nothing about an address not finished yet
 function fpLinksQueue(delay, typing) {
   FP_DIRTY = true; whisper("save-footpriv", "unsaved"); paintFpPreview();
-  clearTimeout(FP_TIMERS.links); FP_TIMERS.links = setTimeout(() => fpSaveLinks(typing), delay);
+  debounce("fp:links", () => fpSaveLinks(typing), delay);
 }
+const fpRows = () => FP_LINKS.map((l) => ({ label: fpOne(l.label), href: fpNorm(fpGuess(l.href)) }));
+const fpLinksSame = () => JSON.stringify(fpRows().filter((l) => l.label && l.href)) === JSON.stringify((Array.isArray(S.settings && S.settings.footer_links) ? S.settings.footer_links : []).map((l) => ({ label: l.label, href: l.href })));
 async function fpSaveLinks(typing) {
-  clearTimeout(FP_TIMERS.links);
-  const rows = FP_LINKS.map((l) => ({ label: fpOne(l.label), href: fpNorm(fpGuess(l.href)) }));
-  const done = rows.filter((l) => l.label && l.href);
+  fnGone("fp:links");
+  const rows = fpRows(), done = rows.filter((l) => l.label && l.href);
   // a row still being filled in waits for its words and its address; one going somewhere the site can't link says so
   const bad = done.find((l) => !fpLinkOk(l.href));
-  if (bad) { if (!typing) fpErr("fpLinksErr", "“" + bad.label + "” can’t go to that address. Pick one of your pages, or use an address that starts with https://."); whisper("save-footpriv", "unsaved"); return; }
+  if (bad) { if (!typing) fpErr("fpLinksErr", "“" + bad.label + "” can’t go to that address. Pick one of your pages, or use an address that starts with https://."); whisper("save-footpriv", "unsaved"); return "wait"; }
   fpErr("fpLinksErr", "");
-  const saved = Array.isArray(S.settings && S.settings.footer_links) ? S.settings.footer_links : [];
-  if (JSON.stringify(done) === JSON.stringify(saved.map((l) => ({ label: l.label, href: l.href })))) { FP_DIRTY = done.length !== rows.length; whisper("save-footpriv", FP_DIRTY ? "unsaved" : ""); return; }
-  saveLanded("settings:footer_links");
+  const name = "settings:footer_links";
+  if (asSaved(name, fpLinksSame())) { FP_DIRTY = done.length !== rows.length; whisper("save-footpriv", FP_DIRTY ? "unsaved" : ""); return; }
   whisper("save-footpriv", "saving"); whisper("topWhisper", "saving");
   try {
-    await settingsPut({ footer_links: done.length ? done : null });
-    FP_DIRTY = done.length !== rows.length;
+    await track(name, settingsPut({ footer_links: done.length ? done : null }));
+    FP_DIRTY = done.length !== rows.length || !fpLinksSame();   // typed in since, sent or not
     whisper("save-footpriv", FP_DIRTY ? "unsaved" : "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); paintFpPreview();
   } catch (err) {
     // builder item 442: a refusal has nothing to send again ("Not saved"); anything else waits for Try again
     const refused = !!(err && err.status === 422);
     whisper("save-footpriv", refused ? "notsent" : "failed"); whisper("topWhisper", refused ? "notsent" : "failed"); fpErr("fpLinksErr", nice(err));
-    if (!refused) saveWaits("settings:footer_links", () => fpSaveLinks(false));
+    const again = () => fpSaveLinks(false); again.same = fpLinksSame;
+    if (!refused) saveWaits(name, again);
   }
 }
 function fpTextQueue(field) {
   whisper("save-footpriv", "unsaved"); paintFpPreview();
-  clearTimeout(FP_TIMERS[field]); FP_TIMERS[field] = setTimeout(() => fpSaveText(field), 800);
+  debounce("fp:" + field, () => fpSaveText(field), 800);
 }
 async function fpSaveText(field) {
-  clearTimeout(FP_TIMERS[field]);
+  fnGone("fp:" + field);
   const box = $(field === "footer_line" ? "f-footer_line" : "f-privacy_words");
-  const v = field === "footer_line" ? fpOne(box.value) : fpParas(box.value);
-  if (v === String((S.settings && S.settings[field]) || "")) { whisper("save-footpriv", ""); return; }
-  saveLanded("settings:" + field);
+  const v = field === "footer_line" ? fpOne(box.value) : fpParas(box.value), name = "settings:" + field;
+  if (asSaved(name, v === String((S.settings && S.settings[field]) || ""))) { whisper("save-footpriv", ""); return; }
   whisper("save-footpriv", "saving"); whisper("topWhisper", "saving");
-  try { await settingsPut({ [field]: v }); whisper("save-footpriv", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); paintFpPreview(); }
+  try { await track(name, settingsPut({ [field]: v })); whisper("save-footpriv", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); paintFpPreview(); }
   catch (err) {
     const refused = !!(err && err.status === 422);   // builder item 442: a refusal has nothing to send again
     whisper("save-footpriv", refused ? "notsent" : "failed"); whisper("topWhisper", refused ? "notsent" : "failed"); toast(nice(err), true);
-    if (!refused) saveWaits("settings:" + field, () => fpSaveText(field));
+    const again = () => fpSaveText(field); again.same = () => box.value === String((S.settings && S.settings[field]) || "");   // an Undo fills the box again
+    if (!refused) saveWaits(name, again);
   }
 }
 $("f-footer_line").addEventListener("input", () => fpTextQueue("footer_line"));
@@ -2026,18 +2171,18 @@ function paintFpPriv() {
 }
 // One write: the page that stands in for /privacy/ (or none) and the address elsewhere (or none). A refusal
 // of an address is said under its box (the server's sentence: on this very website, say), anything else as a toast.
+const PRIV = "settings:privacy_url";
 function fpSetPrivacy(slug, url) {
   return pgTurn(async () => {
     if (!(await dcSavePendingEdits())) return false;
-    saveLanded("settings:privacy");
     whisper("save-footpriv", "saving"); whisper("topWhisper", "saving");
     try {
-      await settingsPut(() => {
+      await track(PRIV, settingsPut(() => {
         const body = { privacy_url: url || "" };
         const pages = dcPagesArr();
         if (pages.some((x) => (slug && x.slug === slug) ? x.serves !== "privacy" : x.serves === "privacy")) body.pages = pages.map((x) => { const nx = { ...x }; if (slug && x.slug === slug) nx.serves = "privacy"; else if (nx.serves === "privacy") delete nx.serves; return nx; });
         return body;
-      });
+      }));
       whisper("save-footpriv", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
       if (typeof renderPagesBar === "function") renderPagesBar();
       return true;
@@ -2045,7 +2190,7 @@ function fpSetPrivacy(slug, url) {
       const refused = !!(err && err.status === 422);   // builder item 442: a refusal has nothing to send again
       whisper("save-footpriv", refused ? "notsent" : "failed"); whisper("topWhisper", refused ? "notsent" : "failed");
       if (url && refused) fpErr("fpOwnErr", nice(err)); else toast(nice(err), true);
-      if (!refused) saveWaits("settings:privacy", () => fpSetPrivacy(slug, url));
+      if (!refused) saveWaits(PRIV, () => fpSetPrivacy(slug, url));
       return false;
     }
     finally { paintFpPriv(); paintFpPreview(); }
@@ -2056,7 +2201,7 @@ $("footPrivacy").addEventListener("change", (e) => {
   if (t && t.name === "fpPriv") {
     if (t.value === "own") { FP_OWN_OPEN = true; paintFpPriv(); paintFpPreview(); $("fpOwnPick").focus(); return; }
     FP_OWN_OPEN = false; $("fpOwnPick").dataset.want = ""; fpErr("fpOwnErr", "");
-    if (fpPrivState().own) fpSetPrivacy("", ""); else { paintFpPriv(); paintFpPreview(); }
+    if (fpPrivState().own || !asSaved(PRIV, true)) fpSetPrivacy("", ""); else { paintFpPriv(); paintFpPreview(); }
   }
 });
 $("fpOwnPick").addEventListener("change", () => {
@@ -2073,7 +2218,7 @@ async function fpSaveOwnUrl() {
   if (!g) { fpErr("fpOwnErr", ""); return; }
   if (!fpHttps(g)) { fpErr("fpOwnErr", "Your page’s address has to start with https://, like https://example.com/privacy."); return; }
   fpErr("fpOwnErr", "");
-  if (g === String((S.settings && S.settings.privacy_url) || "") && !fpPrivState().slug) return;
+  if (asSaved(PRIV, g === String((S.settings && S.settings.privacy_url) || "") && !fpPrivState().slug)) return;
   await fpSetPrivacy("", g);
 }
 $("fpOwnUrl").addEventListener("change", fpSaveOwnUrl);
@@ -2124,9 +2269,10 @@ async function saveAiCrawlSwitch(now) {
   $("aiCrawlSwitch").checked = now;
   whisper("topWhisper", "saving");
   try {
-    await settingsPut({ ai_crawlers: now });
+    await track("settings:ai_crawlers", settingsPut({ ai_crawlers: now }));
     whisper("topWhisper", "saved"); renderAiCrawlSwitch(); scheduleChangesRefresh();
   } catch (err) {
+    if (err.newer) return;
     whisper("topWhisper", "failed"); $("aiCrawlSwitch").checked = !now;
     toast(nice(err), true);
     saveWaits("settings:ai_crawlers", () => saveAiCrawlSwitch(now));   // builder item 442
@@ -2135,9 +2281,11 @@ async function saveAiCrawlSwitch(now) {
 $("aiCrawlSwitch").addEventListener("change", () => saveAiCrawlSwitch($("aiCrawlSwitch").checked));
 // builder item 442: a failed note waits again, as Business details do, for Try again and the close-tab warning
 async function saveClosedNote() {
-  try { await api("PUT", "/location", { temporarily_closed_note: $("f-closednote").value }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
-  catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns.closednote) debounceFns.closednote = saveClosedNote; }
+  const temporarily_closed_note = $("f-closednote").value;
+  try { await track("closednote", api("PUT", "/location", { temporarily_closed_note })); S.location = { ...(S.location || {}), temporarily_closed_note }; whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) { toast(nice(err), true); fnFailed("closednote", saveClosedNote, err); }
 }
+saveClosedNote.same = () => $("f-closednote").value === String((S.location || {}).temporarily_closed_note ?? "");
 $("f-closednote").addEventListener("input", () => { whisper("topWhisper", "saving"); debounce("closednote", saveClosedNote, 700); });
 
 /* ── the menu that edits itself (identical CRUD) ── */
@@ -2368,7 +2516,7 @@ function bkCardsFollow(moves, many) {
 const svcCardFollows = (o, was) => cardsOut(svcCardMoves(o, was));
 async function svcCardMoves(o, was) {
   if (!o || (was.name === o.name && was.price_text === o.price_text && svcHidden(was) === svcHidden(o)) || !bkHasCards()) return;
-  let types = null; try { types = (await api("GET", "/bookings/types")).data.types; } catch (_) { /* said below */ }
+  let types = null; try { types = (await inTime(api("GET", "/bookings/types"))).data.types; } catch (_) { /* said below */ }
   if (!Array.isArray(types)) { toast("The card on Book a visit may still say the old words. Look there before you publish.", true); return; }
   const t = types.find((x) => x && x.offering_id === o.id) || null, on = (x) => !!x && x.active !== false;
   // a booking service typed by hand under the same name: that card is its own, and Bookings keeps its name
@@ -2571,7 +2719,7 @@ function dishEditor(o) {
 // The cards with a booking change that hasn't saved; `send`: those that may be sent again, so not one whose price is marked
 // wrong. They wait like the other saves: the bar says so, Try again and the connection's return send them, leaving asks first.
 const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor"), ...SVC_AWAY].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
-SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
+SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, failed: () => svcHeld(true).some((n) => n._bookNo()), retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
 // Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
 // answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
 // 60 minutes and no price in its place.
@@ -2595,7 +2743,7 @@ function svcBookInto(ed, o) {
       s.out = null;
       if (ok) { booked = s.at; if (want && pb && s === sent) pb.defaultValue = s.price; whisper("topWhisper", "saved"); return ok; }
       if (ok === null) booked = null; else if (tick === true) bk.checked = !want;   // a tick that was refused goes back
-      if (svcHeld(true).includes(ed)) { s.no = true; whisper("topWhisper", "failed"); }   // a price marked wrong says it itself
+      if (s === sent && svcHeld(true).includes(ed)) { s.no = true; whisper("topWhisper", "failed"); }   // a price marked wrong says it itself, and a newer one for itself
       return ok;
     });
   };
@@ -2605,6 +2753,7 @@ function svcBookInto(ed, o) {
     return sent.out || true;
   };
   ed._bookHeld = () => !!sent.out || at() !== booked;
+  ed._bookNo = () => !!sent.no;
   ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
   bk.addEventListener("change", async () => { bk.disabled = true; await bookSave(true); more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
   [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
@@ -2709,7 +2858,8 @@ function armDelete(btn, fn, ask) {
 function artifactActs(entity, collection, rerender, words) {
   const acts = el("span", "aacts");
   const edit = el("button", "quietact", "edit");
-  edit.addEventListener("click", (e) => { e.stopPropagation(); const h = acts.closest(".artifact"); const open = h.querySelector(".editor"); if (open) open.remove(); else h.appendChild(simpleEditor(entity, collection, words.fields, rerender, words)); });
+  edit.addEventListener("click", (e) => { e.stopPropagation(); const h = acts.closest(".artifact"); const open = h.querySelector(".editor"); if (open) open.remove();
+    else h.appendChild(CARDS.get("editor:" + collection + "/" + entity.id) || simpleEditor(entity, collection, words.fields, rerender, words)); });   // its words didn't save, and the list was drawn again since: that card is back, with them
   acts.appendChild(edit);
   return acts;
 }
@@ -2732,7 +2882,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
     ed.querySelector(".eacts").insertBefore(improve, ed.querySelector(".spacer"));
   }
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender, { col: collection, id: entity.id });
+    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(S[collection].find((x) => x.id === entity.id) || entity, r.data); }, rerender, { col: collection, id: entity.id });
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
     try { const r = await api("PATCH", `/${collection}/${entity.id}`, { is_visible: entity.is_visible === false });
       Object.assign(entity, r.data); rerender(); scheduleChangesRefresh(); }
@@ -2740,7 +2890,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
   });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/${collection}/${entity.id}`);
-      S[collection] = S[collection].filter((x) => x.id !== entity.id); rerender(); removedSays(collection, entity.id); scheduleChangesRefresh(); }
+      S[collection] = S[collection].filter((x) => x.id !== entity.id); ed._gone(); rerender(); removedSays(collection, entity.id); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
@@ -4542,18 +4692,24 @@ const BK_TZ_WORDS = { "America/Los_Angeles": "Pacific time", "America/Denver": "
 const bkTzWords = (z) => BK_TZ_WORDS[z] || String(z || "").split("/").pop().replace(/_/g, " ") + " time";
 const BK_ICSS = "width:100%;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;box-sizing:border-box";
 const BK_BTN = "padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer";
-let BK = { settings: null, types: [] };
+let BK = { settings: null, types: [], sent: [], undone: [], boxes: [] };
+// one at a time, an Undo of theirs too, so the last one sent is the one that stays
+async function bkTurn(fn) { while (BK.out) await BK.out; const go = fn(); BK.out = go.catch(() => {}).then(() => { BK.out = null; }); return go; }
 const BK_NONE = () => [[], [], [], [], [], [], []];   // a booking week, Sunday first, with nothing open
 async function loadBookings(again) {
   const wrap = $("bookingsWrap"); if (!wrap) return;
   const up = again === true && wrap.querySelector(".card");   // builder item 969: read again, the page that is up stays until the new one is in
+  const had = BK.saved, turn = BK.turn;
   if (!up) wrap.innerHTML = '<div class="loadline"><div class="lq">Loading bookings…</div><div class="shimmer"></div></div>';
   try {
-    const [s, t, a] = await Promise.all([api("GET", "/bookings/settings"), api("GET", "/bookings/types"), api("GET", "/bookings/appointments")]);
+    const reads = Promise.all([api("GET", "/bookings/settings"), api("GET", "/bookings/types"), api("GET", "/bookings/appointments")]), [s, t, a] = await (again === true ? inTime(reads) : reads);
+    if (BK.saved !== had || BK.turn !== turn) return loadBookings(again);   // a change was saved while these were read, or undone, and they may be from before it
     BK.settings = s.data || {}; BK.types = (t.data && t.data.types) || [];
     wrap.innerHTML = "";
     renderBookings(wrap, (a.data && a.data.appointments) || [], (a.data && Number(a.data.more)) || 0);
   } catch (err) {
+    // builder item 1171: the cards are from before an Undo, and nothing of them goes until they are read again
+    if (up && BK.undone.length) { fnFailed("bk-settings", BK.save, err); autoRetrySoon(); }
     if (up) return toast(nice(err), true);
     wrap.innerHTML = "";
     const box = el("div", "card"); box.style.cssText = "padding:18px;border:1px solid var(--line,#eee);border-radius:12px";
@@ -4620,17 +4776,17 @@ async function saveZone(z) {
   const was = (S.location || {}).timezone, c = HB_BOOK && HB_BOOK.clock, no = !was || !c || c.zone !== was ? 1 : 0;
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
   try {
-    UNDO_QUIET += no; const call = api("PUT", "/location", { timezone: z }); UNDO_QUIET -= no;
+    UNDO_QUIET += no; const call = track("location:timezone", api("PUT", "/location", { timezone: z })); UNDO_QUIET -= no;
     const now = (await call).clock || {};
     S.location = { ...(S.location || {}), timezone: z }; TZ_SAID = [z, now.said, now.say]; if (HB_BOOK) HB_BOOK.clock = now;
     whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
     if ($("view-bookings").classList.contains("on")) { toast(now.said || now.say || "Saved"); await loadBookings(true); const b = $("bkClock"); if (b) bkLand(b.querySelector("button") || b); }
-  } catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("location:timezone", () => saveZone(z)); }
+  } catch (err) { if (err.newer) return; whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("location:timezone", () => saveZone(z)); }
   drawClock();
 }
 async function keepZone() {
   try { UNDO_QUIET++; const call = api("PUT", "/bookings/settings", { keep_zone: true }); UNDO_QUIET--; await call; readHoursBooking(); }
-  catch (err) { toast(nice(err), true); }
+  catch (err) { toast(err.timeout ? TOO_LONG : nice(err), true); }
 }
 $("bizTz").addEventListener("change", () => saveZone($("bizTz").value));
 function readHoursBooking() {
@@ -4700,8 +4856,34 @@ function bkStyleOnce() {
     + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}";
   document.head.appendChild(st);
 }
+// Builder item 1171: drawn again, the page is as the server has it, but for what was changed here and isn't saved: by its name, the hours by the day.
+// BK.saved: the settings as saved; BK.sent: what went without a yes; BK.undone: what an Undo moved, as the Undo left it unless changed after its press;
+// BK.cards: the two cards a save reads, off the page as well
+const bkNow = () => undoClone(bkGatherSettings({ querySelector: (q) => BK.cards[0].querySelector(q) || BK.cards[1].querySelector(q) }));
+// Bookings as it stands at a press of Undo. An earlier Undo that draws the page again meanwhile moves it along (bkStep), but for what was changed since the press
+const bkPress = () => { const box = bkNow(); BK.boxes.push(box); return box; };
+const bkWaits = () => LOST.has("bk-settings") || bkLeft();
+function bkLeft() { return fnWaits("bk-settings") || (!!(BK.next || BK.undone.length) && !!BK.saved && JSON.stringify(bkNow()) !== BK.saved); }
+const bkOwn = (p) => (p.hours_from ? p.hours_from === "own" : (p.weekly || []).some((d) => d.length));
+// What an Undo there sends: its own step, the hours by the day, in the form as it is saved by then
+function bkStep(to, from, at = BK.settings || {}) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), out = { ...to };
+  for (const k in to) if (k in at && same(to[k], from[k])) out[k] = at[k];
+  if (!same(to.weekly, from.weekly) && bkOwn(to) === bkOwn(from)) out.weekly = bkOwn(at) ? to.weekly.map((d, i) => (same(d, from.weekly[i]) ? at.weekly[i] : d)) : at.weekly;
+  return out;
+}
+function bkMine(read) {
+  if (!BK.saved || !(BK.out || bkWaits())) return {};
+  const was = JSON.parse(BK.saved), now = bkNow(), mine = {};
+  const differ = (a, b, of) => JSON.stringify(of(a)) !== JSON.stringify(of(b)), moved = (of) => !BK.undone.some((u) => differ(u.before, u.after, of) && !differ(now, u.box || now, of)) && [now, ...BK.sent].some((p) => differ(p, was, of));
+  for (const k in now) if (moved((p) => p[k])) mine[k] = now[k];
+  // a choice between the business hours and others is one thing, days and all, and so are hours changed here while another tab went back to the business's
+  if (bkOwn(now) !== bkOwn(was)) { if (moved(bkOwn)) mine.weekly = now.weekly; }
+  else if (bkOwn(now)) mine.weekly = bkOwn(read) || moved(bkOwn) ? now.weekly.map((d, i) => (moved((p) => [bkOwn(p), (p.weekly || [])[i]]) ? d : (read.weekly || [])[i] || [])) : read.weekly;
+  return mine;
+}
 function renderBookings(wrap, appts, more = 0) {
-  const s = BK.settings || {};
+  const read = BK.settings || {}, mine = bkMine(read), s = { ...read, ...mine }, was = BK.cards && bkNow();
   bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
   wrap.appendChild(askHours);
@@ -4785,21 +4967,34 @@ function renderBookings(wrap, appts, more = 0) {
   acWrap.append(ac, el("span", null, "Confirm bookings automatically (otherwise they wait for your OK)"));
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
+  BK.cards = [c1, c2]; BK.saved = JSON.stringify(Object.fromEntries(Object.entries(bkNow()).map(([k, v]) => [k, k in mine ? read[k] : v]))); BK.undone = []; BK.boxes.forEach((b) => Object.assign(b, bkStep(b, was, bkNow())));
   // Builder list item 149: your own calendar's busy times, and customers changing or canceling (booking-extras.js)
   loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice,
     call: (method, path, body) => api(method, path, body), ask: askYes, changed: (dz) => { BK.settings = { ...BK.settings, deposits: dz }; } })   // builder item 312: the Deposits card
     .forEach((c) => { c.dataset.needs = "configure"; })).catch(() => {});
   // Saved as you go, like everything else: the two settings cards, not the services below.
-  let bkSaved = JSON.stringify(bkGatherSettings(wrap));
-  const bkSaveNow = async () => {
-    const payload = bkGatherSettings(wrap), sig = JSON.stringify(payload);
-    if (sig === bkSaved) return;
+  const bkSaveNow = () => {
+    if (BK.out && !bkSaveNow.same()) whisper("topWhisper", "saving");   // its turn comes after the one that is out
+    if (BK.next) return BK.next;
+    const no = ++STEP_NO, wait = BK.out, go = bkTurn(() => send(no)); if (wait) BK.next = go;
+    stepOut({ no }, go.then(() => { if (FAILED.has("bk-settings")) throw 0; }));   // the newest step from here on, though its turn comes later; refused, none
+    return go;
+  }, send = async (no) => {
+    BK.next = null;
+    if (BK.undone.length) { await loadBookings(true); if (BK.undone.length) return; }
+    const payload = bkNow(), sig = JSON.stringify(payload), on = BK.cards;
+    if (asSaved("bk-settings", sig === BK.saved)) { if ($("topWhisper").dataset.state === "saving") whisper("topWhisper", ""); return; }   // said while it waited for its turn
     whisper("topWhisper", "saving");
-    try { const r = await api("PUT", "/bookings/settings", payload); const d = (r && r.data) || {}; BK.settings = { ...BK.settings, ...payload, weekly: d.weekly || payload.weekly, hours_note: d.hours_note, closed_note: d.closed_note }; HB_ASK++; bkSaid(BK.settings); bkSaved = sig; whisper("topWhisper", "saved"); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns["bk-settings"]) debounceFns["bk-settings"] = bkSaveNow; }   // builder item 442: it waits for Try again
+    BK.sent.push(payload);
+    try { const r = await track("bk-settings", asStep(no, () => api("PUT", "/bookings/settings", payload))), d = (r && r.data) || {}; BK.settings = { ...BK.settings, ...payload, weekly: d.weekly || payload.weekly, hours_note: d.hours_note, closed_note: d.closed_note }; HB_ASK++; bkSaid(BK.settings); BK.saved = sig; BK.turn = {}; BK.sent = []; whisper("topWhisper", "saved");
+      if (BK.cards !== on && !bkSaveNow.same()) bkSave(); }   // drawn again since, with what another tab saved: it went under this one, so what stands there goes
+    catch (err) { if (!unsure(err)) BK.sent.pop(); toast(nice(err), true); fnFailed("bk-settings", bkSaveNow, err); }   // builder item 442: it waits for Try again
   };
+  BK.save = bkSaveNow;
+  bkSaveNow.same = () => !BK.undone.length && JSON.stringify(bkNow()) === BK.saved;
   const bkSave = () => debounce("bk-settings", bkSaveNow, 500);
-  [c1, c2].forEach((c) => c.addEventListener("change", bkSave));
+  BK.cards.forEach((c) => c.addEventListener("change", bkSave));
+  if (!bkWaits() && !bkSaveNow.same()) bkSave();   // newer than an Undo that landed on it after it was saved
 
   // ── 3. Services ─────────────────────────────────────────────────────────────
   const c3 = bkCard("Services", "What customers can book, and how long each takes. Add a price if you like.");
@@ -7468,7 +7663,7 @@ async function readChanges() {
   const c = await api("GET", "/changes");
   tabHeard(c && c.data);   // 01 #7
   if (c.data && c.data.draft_hash && (DRAFT_SEED || !S.draftHash)) {
-    if (answered === WRITES_ANSWERED && !DRAFT_WRITES_OUT) { S.draftHash = c.data.draft_hash; DRAFT_SEED = false; }
+    if (answered === WRITES_ANSWERED && !DRAFT_WRITES_OUT) { if (DRAFT_SEED) UNCHECKED_SENT = false; S.draftHash = c.data.draft_hash; DRAFT_SEED = false; }
     else scheduleChangesRefresh();
   }
   return c;
@@ -8595,7 +8790,7 @@ let QR_LOAD = null;
 function loadQr() {
   if (window.DDSQR) return Promise.resolve(window.DDSQR);
   if (!QR_LOAD) QR_LOAD = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/qr.js?v=1";   // bump ?v= whenever qr.js changes
+    const s = document.createElement("script"); s.src = "/qr.js?v=2";   // bump ?v= whenever qr.js changes
     s.onload = () => window.DDSQR ? res(window.DDSQR) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -8615,49 +8810,7 @@ async function openOnPhone() {
   }
   PHONE_OPEN = true;
   const back = document.activeElement;
-  const dlg = el("dialog", "op-sheet"); dlg.setAttribute("aria-labelledby", "opTitle");
-  const head = el("div", "op-head"), hx = el("div"), h = el("h2", null, "Open it on your phone"); h.id = "opTitle";
-  hx.append(h, el("p", null, onAPhone() ? "Your draft, in your browser, the way a visitor would see it." : "Point your phone’s camera at the code."));
-  const x = el("button", "op-x"); x.type = "button"; x.setAttribute("aria-label", "Close"); x.innerHTML = uiIcon("x", 18);
-  head.append(hx, x);
-  const box = el("div", "op-code"); box.appendChild(el("p", "op-wait", "Making your link…"));
-  const what = el("p", "op-what", "Your draft opens on the phone the way a visitor would see it, as a page you can scroll and tap. After more changes, press On my phone here again and reload the page there.");
-  const note = el("p", "op-note"); note.hidden = true;
-  const acts = el("div", "op-acts");
-  const copy = el("button", "op-copy"); copy.type = "button"; copy.disabled = true; copy.innerHTML = uiIcon("copy", 16) + "<span>Copy the link</span>";
-  const done = el("button", "op-done", "Done"); done.type = "button";
-  acts.append(copy, done);
-  dlg.append(head, box, what, note, acts);
-  document.body.appendChild(dlg);
-  let shut = false;
-  const close = () => { if (shut) return; shut = true; PHONE_OPEN = false; try { dlg.close(); } catch (_) {} dlg.remove(); if (back && back.isConnected) { try { back.focus({ preventScroll: true }); } catch (_) {} } };
-  x.addEventListener("click", close); done.addEventListener("click", close);
-  dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
-  dlg.showModal(); done.focus();
-  const make = async () => {
-    box.textContent = ""; box.appendChild(el("p", "op-wait", "Making your link…")); copy.disabled = true;
-    try {
-      const [link, Q] = await Promise.all([mintDraftLink(), onAPhone() ? Promise.resolve(null) : loadQr()]);
-      if (shut) return;
-      box.textContent = "";
-      if (Q) box.innerHTML = Q.svg(link.url, "A code that opens your draft on a phone");
-      else { const a = el("a", "op-done op-open", "Open in my browser"); a.href = link.url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
-      note.textContent = `It’s a private link to your draft, not your live site: read-only, no sign-in, and it works until ${link.until}. Anyone with the link can see the draft.`;
-      note.hidden = false; copy.disabled = false;
-      copy.onclick = async () => {
-        try { await navigator.clipboard.writeText(link.url); toast("Link copied"); }
-        catch (_) { askText("Copy the link to your draft:", { value: link.url, ok: "Done" }); }
-      };
-    } catch (err) {
-      if (shut) return;
-      box.textContent = "";
-      const p = el("p", "op-err", nice(err)); p.setAttribute("role", "alert");
-      const again = el("button", "op-copy", "Try again"); again.type = "button"; again.addEventListener("click", make);
-      box.append(p, again);
-    }
-  };
-  make();
+  loadQr().then((Q) => Q.card(back, () => { PHONE_OPEN = false; }), () => { PHONE_OPEN = false; ddsNoPart(); });
 }
 (function onPhoneButton() {
   const b = $("btnOnPhone"); if (!b) return;
@@ -9601,35 +9754,35 @@ function socialCard() {
   if (($("bizSocial").hidden = !!(S.site && S.site.edition === "monitor"))) return;
   ddsPart("social").then(() => window.ddsSocial(), () => { $("socialHint").textContent = "Your social links couldn’t load just now. Open this tab again in a moment."; });
 }
-function fillSingles() {
-  const i = S.identity || {};
+const newer = (name) => { const t = LOST.get(name); return t ? !t.lost : debounceFns[name] && !FAILED.has(name); };
+// `only`: what an Undo put back. The other boxes, and one whose newer words are still to be saved, stay as they are typed
+function fillSingles(only) {
+  const i = S.identity || {}, has = (k, name) => !only || (k in only && !newer(name));
   [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-opening_more","opening_more"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-booking_label","booking_label"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
     .forEach(([id, k]) => {
-      const n = $(id); if (!n) return;
+      const n = $(id); if (!n || !has(k, "identity:" + k)) return;
       n.value = i[k] || "";
       const shut = !identityLoaded(k);   // item 559
       n.readOnly = shut; n.classList.toggle("not-loaded", shut);
       if (shut) n.setAttribute("aria-readonly", "true"); else n.removeAttribute("aria-readonly");
     });
   const kind = $("f-industry"), st = S.settings || {};
-  if (kind) { fillKinds(kind, st.kinds, S.settingsLost ? "" : st.industry_key || "generic"); kind.disabled = !!S.settingsLost; }
+  if (kind && has("industry_key")) { fillKinds(kind, st.kinds, S.settingsLost ? "" : st.industry_key || "generic"); kind.disabled = !!S.settingsLost; }
   industryHint();
   paintTradeFields();
-  if ($("f-gsv")) $("f-gsv").value = (S.settings && S.settings.google_site_verification) || "";
-  if ($("f-bsv")) $("f-bsv").value = (S.settings && S.settings.bing_site_verification) || "";
+  [["f-gsv", "google_site_verification"], ["f-bsv", "bing_site_verification"]].forEach(([id, k]) => { if ($(id) && has(k)) $(id).value = st[k] || ""; });
   renderVisitSwitch();
-  renderFootPrivacy();   // builder item 529
+  renderFootPrivacy(has);   // builder item 529
   if (window.ddsSocial) window.ddsSocial();
   renderAiCrawlSwitch();
   const l = S.location || {};
   [["f-address_line1","address_line1"],["f-city","city"],["f-region","region"],["f-postal_code","postal_code"],["f-locphone","phone"]]
-    .forEach(([id, k]) => { $(id).value = l[k] || ""; });
+    .forEach(([id, k]) => { if (has(k, "location:" + k)) $(id).value = l[k] || ""; });
   renderGoesSwitch();
-  renderHours();
+  renderHours(has);
   renderHoursMode();   // builder item 472
   renderSpecialDates();   // item 432
-  PLACE2 = undoClone(l.second_location) || null;
-  renderPlace2();
+  if (has("second_location", "location:second_location")) { PLACE2 = undoClone(l.second_location) || null; renderPlace2(); }
   paintBizShows();
   paintBizShort();
   renderSearchPreview();
@@ -9697,7 +9850,7 @@ async function refreshAll() {
   carryScopeOnLinks();
   applyVocab();
   readPublishLock(OPENED_LOCK);   // item 214: the bar's Publish says Locked while publishing is locked
-  fillSingles(); await loadToday(todayFirst);
+  hoursKept(S.location && S.location.hours); fillSingles(); await loadToday(todayFirst);
  
   renderOfferings(); renderFaqs(); renderTes(); renderPosts(); renderMediaGrid($("mediaGrid"), true);
   if (SVC_BOOK !== undefined) readSvcBook();   // what bookings say was read before, so it is read again too: an open card held an older price
@@ -9806,11 +9959,6 @@ function seoFieldsBox(key, label, showLabel) {
 // pinned 1:1 by tests/presence/seo_setup_test.mjs, which extracts them from
 // this file by name — keep them free of page state. ──
 const SEO_TITLE_MAX = 60, SEO_DESC_MIN = 50, SEO_DESC_MAX = 160;
-// "Burbank, Glendale; Pasadena" → ["Burbank", "Glendale", "Pasadena"] (deduped, case-insensitive)
-function seoSplit(s) {
-  return String(s || "").split(/[,;\n]+/).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean)
-    .filter((x, i, a) => a.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
-}
 // ["a"] → "a" · ["a","b"] → "a and b" · ["a","b","c"] → "a, b and c"
 function seoList(items) {
   const a = (items || []).filter(Boolean);
@@ -9839,34 +9987,6 @@ function seoCounter(kind, value, emptyText) {
   if (n > SEO_DESC_MAX) return { n, state: "warn", text: n + " of " + SEO_DESC_MAX + " — may be cut off" };
   if (n < SEO_DESC_MIN) return { n, state: "warn", text: n + " of " + SEO_DESC_MAX + " — a little short, " + SEO_DESC_MIN + "–" + SEO_DESC_MAX + " reads best" };
   return { n, state: "good", text: n + " of " + SEO_DESC_MAX };
-}
-// The three questions → a headline, a description and a "where you work" line.
-// Headline shapes, longest first; the first that fits Google's 60 wins:
-//   "Name — word in Place" · "Name — word" · "Name — Place" · "Name"
-// Description: "Name: word, word and word in Place and Place." + the tagline when
-// there is one, + a plain closing line only when it would otherwise read short.
-function seoSuggest(a) {
-  const name = String((a && a.name) || "").replace(/\s+/g, " ").trim();
-  const places = seoSplit(a && a.places).slice(0, 3);
-  const words = seoSplit(a && a.words).slice(0, 3);
-  const tagline = String((a && a.tagline) || "").replace(/\s+/g, " ").trim();
-  const w1 = words[0] || "", p1 = places[0] || "";
-  const shapes = [];
-  if (name && w1 && p1) shapes.push(name + " — " + w1 + " in " + p1);
-  if (name && w1) shapes.push(name + " — " + w1);
-  if (name && p1) shapes.push(name + " — " + p1);
-  if (name) shapes.push(name);
-  const title = shapes.find((t) => t.length <= SEO_TITLE_MAX) || seoCut(name, SEO_TITLE_MAX);
-  let description = "";
-  if (name && words.length && places.length) description = name + ": " + seoList(words) + " in " + seoList(places) + ".";
-  else if (name && words.length) description = name + ": " + seoList(words) + ".";
-  else if (name && places.length) description = name + " serves " + seoList(places) + ".";
-  else if (name) description = name + ".";
-  if (description && tagline) description += " " + tagline.replace(/[.!?]*$/, ".");
-  if (description && description.length < SEO_DESC_MIN) description += " Get in touch to find out more.";
-  if (description.length > SEO_DESC_MAX) description = seoCut(description, SEO_DESC_MAX);
-  const service_area = places.length ? "Serving " + seoList(places) : "";
-  return { title, description, service_area, places, words };
 }
 // What a built-in or owner-made page reads like when its own wording is blank —
 // the shapes every template renders (templates/*/render.ts, the seoOv calls).
@@ -9940,78 +10060,8 @@ function renderSearchPreview() {
   if ($("srpHint")) $("srpHint").textContent = googleWaits() ? "What Google will show for your home page once your own domain is connected. It changes as you type below." : "What Google shows for your home page. It changes as you type below; the wording reaches Google when you publish.";
   seoCounterInto("cnt-seo_title", "title", $("f-seo_title").value, "Empty — Google shows your business name");
   seoCounterInto("cnt-seo_description", "description", $("f-seo_description").value, w.short ? "Empty — Google shows your short description" : w.description ? "Empty — Google shows your description" : "Empty — and so is your description, so add one here");
-  if (!$("seoSetup").hidden) renderSeoSetupOut();
+  if (!$("seoSetup").hidden) window.ddsSearchSetup.paint();
   renderSeoTasks();
-}
-// ── the three-question setup ──
-function seoSetupAnswers() {
-  const val = (id) => { const n = $(id); return n ? n.value : ""; };
-  return { name: val("sw-name"), places: val("sw-places"), words: val("sw-words"), tagline: val("f-tagline") };
-}
-function openSeoSetup() {
-  const p = $("seoSetup"); if (!p) return;
-  const i = S.identity || {}, loc = S.location || {};
-  const val = (id) => { const n = $(id); return n ? String(n.value || "").trim() : ""; };
-  $("sw-name").value = val("f-business_name") || i.business_name || "";
-  const area = val("f-service_area").replace(/^serving\s+/i, "").replace(/\s+and\s+/gi, ", ");
-  $("sw-places").value = area || loc.city || "";
-  $("sw-words").value = ((SV && SV.phrases && SV.phrases.list) || []).map((x) => x.phrase).join(", ");   // item 160: the phrases kept
-  const own = !!(val("f-seo_title") || val("f-seo_description"));
-  $("swReplaceWrap").hidden = !own; $("swReplace").checked = false;
-  p.hidden = false; renderSeoSetupOut();
-  $("sw-name").focus();
-}
-function closeSeoSetup() { const p = $("seoSetup"); if (p) p.hidden = true; const b = $("btnSeoSetup"); if (b) b.focus(); }
-let SRP_SETUP = null;
-// What Save will write, shown as the search result it becomes.
-function renderSeoSetupOut() {
-  if (!$("swOut")) return;
-  if (!SRP_SETUP) SRP_SETUP = { fav: $("swFav"), name: $("swName"), url: $("swUrl"), title: $("swTitle"), desc: $("swDesc") };
-  const s = seoSuggest(seoSetupAnswers());
-  const val = (id) => { const n = $(id); return n ? String(n.value || "").trim() : ""; };
-  const replace = $("swReplace").checked;
-  const title = (val("f-seo_title") && !replace) ? val("f-seo_title") : s.title;
-  const description = (val("f-seo_description") && !replace) ? val("f-seo_description") : s.description;
-  srpFill(SRP_SETUP, { name: val("sw-name") || s.title, host: srpHost(), hostMuted: !srpHostKnown(), title, description });
-  const area = val("f-service_area");
-  $("swArea").textContent = area ? "Where you work stays “" + area + "”." : s.service_area ? "Where you work becomes “" + s.service_area + "”." : "Add a place and your “Where you work” line is written too.";
-}
-async function saveSeoSetup() {
-  const btn = $("swSave"); const a = seoSetupAnswers(); const s = seoSuggest(a);
-  const name = String(a.name || "").replace(/\s+/g, " ").trim();
-  if (!name) { toast("Give your business a name first.", true); $("sw-name").focus(); return; }
-  const val = (id) => { const n = $(id); return n ? String(n.value || "").trim() : ""; };
-  const replace = $("swReplace").checked;
-  const i = S.identity || {};
-  const body = {};
-  if (name !== String(i.business_name || "")) body.business_name = name;
-  if ((replace || !val("f-seo_title")) && s.title) body.seo_title = s.title;
-  if ((replace || !val("f-seo_description")) && s.description) body.seo_description = s.description;
-  if (s.service_area && !val("f-service_area")) body.service_area = s.service_area;
-  // item 160: the words are kept as what people type to find you, up to three
-  const had = ((SV && SV.phrases && SV.phrases.list) || []).map((x) => x.phrase);
-  const words = String(a.words || "").split(",").map((x) => x.replace(/\s+/g, " ").trim().toLowerCase()).filter(Boolean).filter((x, n, all) => all.indexOf(x) === n).slice(0, 3);
-  const phrases = words.length && words.join("|") !== had.join("|") ? words : null;
-  if (!Object.keys(body).length && !phrases) { toast("Nothing to change — your search setup already says this."); closeSeoSetup(); return; }
-  btn.disabled = true; btn.textContent = "Saving…"; whisper("save-identity", "saving"); whisper("topWhisper", "saving");
-  try {
-    const r = Object.keys(body).length ? await api("PUT", "/identity", body) : null;
-    if (phrases) svPhrasesTake((await api("PUT", "/visibility/phrases", { phrases })).data);
-    const saved = (r && r.data && typeof r.data.business_name === "string") ? r.data : {};
-    S.identity = { ...i, ...body, ...saved };
-    const ids = { business_name: "f-business_name", seo_title: "f-seo_title", seo_description: "f-seo_description", service_area: "f-service_area" };
-    Object.keys(body).forEach((k) => { const n = $(ids[k]); if (n) n.value = S.identity[k] || body[k]; });
-    if (body.business_name && $("siteTitle")) $("siteTitle").textContent = S.identity.business_name;
-    whisper("save-identity", "saved"); whisper("topWhisper", "saved");
-    toast("Saved — publish to apply"); scheduleChangesRefresh();
-    closeSeoSetup(); renderSearchPreview();
-    saveLanded("search-setup");
-  } catch (err) {
-    whisper("save-identity", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
-    // builder item 442: the sheet stays open with its answers; Try again saves them while it is
-    saveWaits("search-setup", () => { const p = $("seoSetup"); if (p && !p.hidden) return saveSeoSetup(); whisper("topWhisper", "notsent"); });
-  }
-  btn.disabled = false; btn.textContent = "Save";
 }
 // ── what's left: the tasks, each a door ──
 let SEO_CONN = null, SV_LISTING = null;   // connection statuses from GET /visibility; null = not known
@@ -10316,11 +10366,7 @@ async function loadSearch() {
 }
 (function wireSeoPreview() {
   ["f-seo_title", "f-seo_description", "f-business_name", "f-description"].forEach((id) => { const n = $(id); if (n) n.addEventListener("input", renderSearchPreview); });
-  ["sw-name", "sw-places", "sw-words"].forEach((id) => { const n = $(id); if (n) n.addEventListener("input", renderSeoSetupOut); });
-  const rp = $("swReplace"); if (rp) rp.addEventListener("change", renderSeoSetupOut);
-  const open = $("btnSeoSetup"); if (open) open.addEventListener("click", openSeoSetup);
-  const save = $("swSave"); if (save) save.addEventListener("click", saveSeoSetup);
-  const cancel = $("swCancel"); if (cancel) cancel.addEventListener("click", closeSeoSetup);
+  const open = $("btnSeoSetup"); if (open) open.addEventListener("click", () => ddsBox("setup", open, () => window.ddsSearchSetup.open()));
 })();
 async function mountSearchCard() {
   const host = $("searchCardSlot") || $("view-business"); if (!host || $("searchCard")) return;
@@ -10544,11 +10590,11 @@ function renderMoveCard() {
 }
 function moveStepAction(st) {
   const b = el("button", "pillbtn sm", ""); b.type = "button"; b.dataset.needs = "edit";
-  if (st.key === "list" && st.state === "todo") { b.textContent = MOVE.switched ? "Paste the old addresses" : "Keep its page list"; b.addEventListener("click", () => openOldAddresses({ keep: !MOVE.switched })); return b; }
-  if (st.key === "forwards" && st.state === "todo") { b.textContent = "Forward them"; b.addEventListener("click", () => openOldAddresses({ only: "none" })); return b; }
+  if (st.key === "list" && st.state === "todo") { b.textContent = MOVE.switched ? "Paste the old addresses" : "Keep its page list"; b.addEventListener("click", () => openOldAddresses({ keep: !MOVE.switched }, b)); return b; }
+  if (st.key === "forwards" && st.state === "todo") { b.textContent = "Forward them"; b.addEventListener("click", () => openOldAddresses({ only: "none" }, b)); return b; }
   if (st.key === "switch" && st.state === "todo") { b.textContent = "Domain & email"; b.dataset.needs = "configure"; b.addEventListener("click", () => { DESK_DOMAIN_NAME = MOVE.host; openFoundationsDesk({ domain: true }); }); return b; }
-  if (st.key === "check" && st.state !== "waiting") { b.textContent = st.state === "done" ? "Check again" : "Check every old address"; b.addEventListener("click", () => openOldAddresses({ check: true })); return b; }
-  if (st.key === "tried" && st.state === "todo") { b.textContent = "See them"; b.addEventListener("click", () => openOldAddresses({ only: "tried" })); return b; }
+  if (st.key === "check" && st.state !== "waiting") { b.textContent = st.state === "done" ? "Check again" : "Check every old address"; b.addEventListener("click", () => openOldAddresses({ check: true }, b)); return b; }
+  if (st.key === "tried" && st.state === "todo") { b.textContent = "See them"; b.addEventListener("click", () => openOldAddresses({ only: "tried" }, b)); return b; }
   // builder item 525: the lines outside the site
   const out = (label, href) => { const a = el("a", "pillbtn sm", label); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
   if (st.key === "listing" && st.state === "todo") return /Connect the Google listing/.test(st.words) ? Object.assign(el("a", "pillbtn sm", "Connections"), { href: "/connections.html" }) : out("Google Business Profile ↗", "https://business.google.com/");
@@ -10573,104 +10619,8 @@ function moveStepAction(st) {
   if (st.key === "mail" && st.state === "todo") { b.textContent = "Domain & email"; b.addEventListener("click", () => openFoundationsDesk()); return b; }
   return null;
 }
-// The Old addresses sheet: the old site's kept page list (each with where it goes now, and what
-// the newest live check found), Check every old address, the addresses people tried last week
-// that aren't here (each with Add a forward), then the forwards themselves.
-function openOldAddresses(opts) {
-  const o = opts || {};
-  const d = svDialog("Old page addresses", "When a page moves, or an old website used other addresses, send visitors and Google to the new place.", () => { loadSearch(); });
-  const panel = el("div", "oa"); d.body.appendChild(panel);
-  const mgr = redirectsManager(() => { loadOld(); loadTried(); });
-  const kept = el("section", "oa-part"); kept.setAttribute("aria-labelledby", "oaKeptH");
-  const tried = el("section", "oa-part"); tried.setAttribute("aria-labelledby", "oaTriedH");
-  panel.append(kept, tried);
-  const fwd = el("section", "oa-part"); const fh = el("h3", "oa-h", "Forwards"); fwd.append(fh, mgr); panel.appendChild(fwd);
-  let OLD = null, filter = o.only === "none" ? "none" : "all", busy = false;
-  const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
-  const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
-  const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
-  // builder item 873: an address the live check missed may have a page or a forward waiting in the draft, so its line says
-  // that, not "Not found". One whose forward was tried, and leads to a page that isn’t there, still needs something done.
-  const bare = (u) => String(u || "").split(/[?#]/)[0].replace(/\/$/, "");
-  function rowSays(p) {
-    const goes = nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
-    if (!p.check) return goes;
-    if (p.check !== "missing" || p.now === "none") return checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "");
-    if (deadEnd(p)) return goes + ", which isn’t there";
-    return goes + (S.site && Date.parse(S.site.last_published_at) > Date.parse(p.checked_at) ? ", not checked since you published" : " when you publish");
-  }
-  const deadEnd = (p) => p.check === "missing" && p.now === "forward" && !!p.lands_at && (/\/\*$/.test(p.to) ? p.lands_at.startsWith(p.to.slice(0, -1)) : bare(p.lands_at) === bare(p.to));
-  async function loadOld() {
-    let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
-    OLD = (r && r.data) || null; paintOld();
-  }
-  function paintOld() {
-    kept.innerHTML = "";
-    const h = el("h3", "oa-h", "The old site’s pages"); h.id = "oaKeptH"; kept.appendChild(h);
-    if (!OLD || OLD.ready === false) { kept.appendChild(el("p", "hint", "Keeping the old page list needs one database step first. Your forwards work as before.")); return; }
-    if (!OLD.total) {
-      kept.appendChild(el("p", "hint", MOVE && MOVE.switched ? MOVE.host + " points here now, so its old pages can’t be read any more. Bring in a list of the old addresses below instead: Google Search Console’s Pages report has them." : "Keep the old site’s page list while its address still shows the old site: after the switch it can’t be read. “Bring in a whole list…” below reads it and keeps it."));
-      return;
-    }
-    const c = OLD.counts || {}, k = OLD.checked || {};
-    kept.appendChild(el("p", "oa-sum", `${OLD.total} page address${OLD.total === 1 ? "" : "es"}${OLD.host ? " of " + OLD.host : ""}${OLD.read_at ? ", kept " + ago(OLD.read_at) : ""}. ${(c.page || 0) + (c.forward || 0)} land on a page or a forward${c.none ? `; ${c.none} ${c.none === 1 ? "has" : "have"} nowhere to go yet` : ""}.`));
-    if (k.at) kept.appendChild(el("p", "oa-sum", `Checked on the live site ${ago(k.at)}: ${(k.page || 0) + (k.forwards || 0)} land somewhere${k.missing ? `, ${k.missing} not found` : ""}${k.error ? `, ${k.error} didn’t answer` : ""}.`));
-    const bar = el("div", "oa-bar");
-    const chips = [["all", "All " + OLD.total], ["none", "Nowhere to go " + (c.none || 0)], ...(k.missing ? [["missing", "Not found " + k.missing]] : [])];
-    chips.forEach(([key, label]) => { const ch = el("button", "oa-chip" + (filter === key ? " on" : ""), label); ch.type = "button"; ch.setAttribute("aria-pressed", String(filter === key)); ch.addEventListener("click", () => { filter = key; paintOld(); }); bar.appendChild(ch); });
-    const chk = el("button", "pillbtn sm inked oa-check", k.at ? "Check again" : "Check every old address"); chk.type = "button"; chk.dataset.needs = "edit"; chk.id = "oaCheck";
-    chk.disabled = !OLD.live || busy; chk.addEventListener("click", checkAll); bar.appendChild(chk);
-    kept.appendChild(bar);
-    if (!OLD.live) kept.appendChild(el("p", "hint", "Publish first: the check asks the live site for each old address."));
-    const prog = el("p", "oa-prog"); prog.id = "oaProg"; prog.setAttribute("role", "status"); kept.appendChild(prog);
-    const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
-    const list = el("ul", "oa-list");
-    rows.slice(0, 300).forEach((p) => {
-      const li = el("li", "oa-row " + (p.now === "none" || deadEnd(p) ? "bad" : "ok"));
-      li.appendChild(el("code", "oa-path", p.path));
-      li.appendChild(el("span", "oa-what", rowSays(p)));
-      if (p.now === "none") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
-      list.appendChild(li);
-    });
-    if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
-    if (!rows.length) list.appendChild(el("li", "oa-more", filter === "none" ? "Every old address lands on a page or a forward." : "None."));
-    kept.appendChild(list);
-  }
-  async function checkAll() {
-    if (busy || !OLD) return; busy = true;
-    const paths = (OLD.pages || []).map((p) => p.path), all = paths.length; let done = 0, missing = 0;
-    const btn = $("oaCheck"); if (btn) btn.disabled = true;
-    try {
-      for (let i = 0; i < paths.length; i += 25) {
-        const prog = $("oaProg"); if (prog) prog.textContent = `Checking ${Math.min(i + 25, all)} of ${all}…`;
-        const r = await api("POST", "/redirects/old/check", { paths: paths.slice(i, i + 25) });
-        const got = (r && r.data && r.data.checked) || [];
-        done += got.length; missing += got.filter((x) => x.check === "missing").length;
-      }
-      toast(`Checked ${done} old address${done === 1 ? "" : "es"}${missing ? `: ${missing} not found` : ": each lands somewhere"}.`, !!missing);
-    } catch (err) { toast(nice(err), true); }
-    busy = false; await loadOld(); loadMoveCard();
-  }
-  async function loadTried() {
-    tried.innerHTML = "";
-    const h = el("h3", "oa-h", "Addresses people tried last week that aren’t here"); h.id = "oaTriedH"; tried.appendChild(h);
-    let r = null; try { r = await api("GET", "/redirects/missed"); } catch (_) { tried.appendChild(el("p", "hint", "They couldn’t be read just now.")); return; }
-    const rows = (r && r.data && r.data.rows) || [];
-    if (!rows.length) { tried.appendChild(el("p", "hint", "None: nobody tried an address that isn’t here last week. Robots’ guesses are left out.")); return; }
-    const list = el("ul", "oa-list");
-    rows.forEach((m) => {
-      const li = el("li", "oa-row bad");
-      li.appendChild(el("code", "oa-path", m.path));
-      li.appendChild(el("span", "oa-what", `${m.people} ${m.people === 1 ? "person" : "people"}, ${m.tries} ${m.tries === 1 ? "try" : "tries"}`));
-      const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(m.path, m.suggest || "/")); li.appendChild(add);
-      list.appendChild(li);
-    });
-    tried.appendChild(list);
-  }
-  loadOld().then(() => { if (o.check && OLD && OLD.live && OLD.total) checkAll(); if (o.keep) { const open = d.body.querySelector(".rdx-open"); if (open && open.getAttribute("aria-expanded") !== "true") open.click(); const rd = d.body.querySelector(".rdx .rdx-b"); if (rd) rd.focus(); } });
-  loadTried();
-  if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
-}
+// The Old addresses sheet is presence-old-addresses.js, loaded when it's opened. o: what it opens at; b: the button pressed
+const openOldAddresses = (o, b) => ddsBox("old", b, () => ddsOldAddresses.open(o), $("view-search"));
 // ── builder item 535: bring in an old website, from the Pages panel ── the box is presence-import.js, loaded when it's opened
 document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) ddsWith("import", () => { if (PAGES_OPEN && !document.querySelector("dialog.sv-dlg[open]")) ddsSiteImport.open(); }); });
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
@@ -10730,13 +10680,13 @@ function renderSvTools() {
     const i = el("span", "ic", ic); i.setAttribute("aria-hidden", "true"); b.appendChild(i);
     const tx = el("span", "tx"); tx.appendChild(el("b", null, label)); tx.appendChild(el("small", null, words[k])); b.appendChild(tx);
     if (!ready && (k === "llms" || k === "hide")) b.disabled = true;
-    b.addEventListener("click", () => svOpenTool(k));
+    b.addEventListener("click", () => svOpenTool(k, b));
     host.appendChild(b);
   });
 }
-function svOpenTool(k) {
+function svOpenTool(k, b) {
   const t = (SV && SV.tools) || {};
-  if (k === "redirects") { openOldAddresses({}); return; }
+  if (k === "redirects") return openOldAddresses({}, b);
   if (k === "verification") {
     // the codes' own fields, moved into the sheet and put back after (their saving is wired where they live)
     const det = $("f-gsv") && $("f-gsv").closest("details"); if (!det) return;
@@ -11306,7 +11256,7 @@ function ddsBox(part, b, open, by = b) {
     clearTimeout(late);
     if (DDS_BOX_FOR !== b) return;
     DDS_BOX_FOR = null; b.removeAttribute("aria-busy");
-    if (came !== true) toast("Part of the editor didn’t load. Check your connection and try again.", true);
+    if (came !== true) ddsNoPart();
     else if (by.offsetParent && !document.querySelector("dialog[open]")) open();
   };
   const late = setTimeout(end, 10000);
@@ -11737,19 +11687,21 @@ const undoSectionsSame = (rec, snap, page) => !!rec && rec.kind === "sections" &
 // Italic, a link), and adding, moving, copying or deleting a section are each their own. Every
 // step carries what it was in words, and Undo and Redo say it.
 let DC_STEP_BASE = null;   // the list as the last step left it; null: as last saved (DC_HIST_LAST)
+let DC_STEP_AT = 0;        // …and that change's number, taken as it is made (builder item 1267): the step is cut later
 let DC_STEP_WORD = null;   // what the change made since then is, when its maker said
 let DC_SAVES_LANDED = 0;   // a step remembers how many list saves had landed, so a refused save takes back its own
+// the place of a step among the others, by its number; `past`: never before one of that kind (a section's step is the whole list)
+const stepAt = (no, past) => { let at = DC_UNDO.length; while (at && DC_UNDO[at - 1].no > no && DC_UNDO[at - 1].kind !== past) at--; return at; };
+function stepIn(rec, at = stepAt(rec.no)) { DC_UNDO.splice(at, 0, rec); while (DC_UNDO.length > 60) DC_UNDO.shift(); }
 const dcStepBase = () => (DC_STEP_BASE != null ? DC_STEP_BASE : DC_HIST_LAST);
 const dcStepPending = () => { const b = dcStepBase(); return b != null && BLOCKS_WORK != null && histSnap() !== b; };
 function dcStepCut(word) {
   if (DC_HIST_SILENT) return;
   const base = dcStepBase(), cur = histSnap();
   if (base != null && cur != null && cur !== base) {
-    if (!undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], base)) {
-      DC_UNDO.push({ ...undoSectionsRec(base), word: DC_STEP_WORD || dcDiffWord(base, cur), saves: DC_SAVES_LANDED });
-      while (DC_UNDO.length > 60) DC_UNDO.shift();
-    }
-    DC_STEP_BASE = cur; DC_REDO = [];
+    const no = STEP_OF || DC_STEP_AT || ++STEP_NO, at = stepAt(no, "sections"), was = DC_UNDO[at - 1];
+    if (undoSectionsSame(was, base)) was.no = no; else stepIn({ ...undoSectionsRec(base), no, word: DC_STEP_WORD || dcDiffWord(base, cur), saves: DC_SAVES_LANDED }, at);
+    DC_STEP_BASE = cur; DC_STEP_AT = 0; DC_REDO = [];
   }
   DC_STEP_WORD = word || null;
   updateUndoButtons();
@@ -11799,9 +11751,9 @@ function dcDiffWord(beforeJson, afterJson) {
   return "the change to " + undoBlockName(y);
 }
 // "Undone: the colour of the words in “Our story”."
-const undoSays = (verb, rec) => (rec && rec.word ? verb + ": " + rec.word + "." : verb);
-function dcHistoryRecord() {   // called at the start of a USER save: what changed since the last step becomes one
-  dcStepCut(null);
+const undoSays = (verb, rec) => (rec && rec.stays ? UNDO_NEWER : rec && rec.word ? verb + ": " + rec.word + "." : verb);
+function dcHistoryRecord(form) {   // called at the start of a USER save: what changed since the last step becomes one
+  asStep(form ? STEPS_OUT.find((s) => s.rec.form).rec.no : 0, () => dcStepCut(null));
 }
 function dcHistoryCommit() { DC_HIST_LAST = histSnap(); DC_STEP_BASE = null; updateUndoButtons(); }
 function updateUndoButtons() {
@@ -11824,8 +11776,9 @@ function dcApplyHistory(snapJson) {
   BLOCKS_WORK = arr; DC_STEP_BASE = snapJson; DC_STEP_WORD = null;
   DC_HIST_SILENT = true;
   dcCaptureScroll(); renderBlocksCard();
+  DC_HIST_SILENT = false; DC_STEP_BASE = histSnap();   // what is changed from here on is a step, also while this is being saved
   Promise.resolve(saveBlocks()).finally(() => {
-    DC_HIST_SILENT = false; updateUndoButtons();
+    updateUndoButtons();
     if ($("formsCard") && JSON.stringify(FORMS_WORK) === FORMS_BASE) formsLoad();   // a form is a section: the card shows what's saved now
   });
 }
@@ -11856,7 +11809,8 @@ function undoPick(src, keys) {
 // `prev_slug` like any rename, so the server's forwards follow the page.
 const undoPageMeta = ({ blocks, prev_slug, ...meta }) => undoClone(meta);
 // Stored JSON comes back with its keys reordered, so sections compare by content.
-const undoSections = (p) => JSON.stringify(p.blocks || [], (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const undoSorted = (x) => JSON.stringify(x, (k, v) => (k === "prev_slug" ? undefined : v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const undoSections = (p) => undoSorted(p.blocks || []);
 function undoPagesPlan({ pages, ...rest }) {
   const was = dcPagesArr(), kept = new Set(), changes = [];
   const whole = (p, before, after) => ({ before, after, page: undoClone(p), sections: undoSections(p) });
@@ -11931,10 +11885,11 @@ const undoNext = (col, id) => { const rows = S[col] || [], at = rows.findIndex((
 function undoPlan(method, route, body) {
   const rec = undoPlanOf(method, route, body);
   if (rec && !rec.word) { try { rec.word = undoRecWord(rec); } catch (_) { /* a step without its name still undoes */ } }
+  if (rec) rec.no = STEP_OF || ++STEP_NO;
   return rec;
 }
 function undoPlanOf(method, route, body) {
-  if (UNDO_QUIET) return null;
+  if (UNDO_QUIET) return false;
   const path = String(route).split("?")[0];
   if (method === "PUT" && body) {
     if (path === "/settings" && Array.isArray(body.pages)) return undoPagesPlan(body);
@@ -11971,62 +11926,87 @@ function undoCommit(rec, j) {
     if ("was" in j.data) { rec.before.brand_kit = j.data.was; rec.after.brand_kit = undoClone(j.data.brand_kit); }
   }
   const own = (r) => Object.keys(r.after || {}).filter((k) => k !== "brand_kit");
-  const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = own(rec);
+  const now = Date.now(), at = stepAt(rec.no), top = DC_UNDO[at - 1], keys = own(rec);
   // typing in one field is one step, not one per pause. List line 155 (Nov 6): two menu moves made
   // close together undid as one step, since each saves only the menu; a move is a step of its own
   if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1 && keys[0] !== "nav"
-      && own(top).length === 1 && keys[0] in top.after && now - top.at < 4000) {
-    top.before = { ...rec.before, ...top.before }; top.after = { ...top.after, ...rec.after }; top.at = now;
-  } else {
-    rec.at = now; DC_UNDO.push(rec); while (DC_UNDO.length > 60) DC_UNDO.shift();
-  }
+      && own(top).length === 1 && keys[0] in top.after && now - top.at < 4000 && top.no > PRESSED) {
+    top.before = { ...rec.before, ...top.before }; top.after = { ...top.after, ...rec.after }; top.at = now; top.no = rec.no;
+  } else { rec.at = now; stepIn(rec, at); }
   DC_REDO = []; updateUndoButtons();
 }
 const UNDO_RENDER = { offerings: () => renderOfferings(), faqs: () => renderFaqs(), testimonials: () => renderTes(), posts: () => renderPosts() };
 // One at a time, in order: quick presses must not cross on the wire, and a row has to be back
 // (or gone) before the next step uses it.
-let UNDO_CHAIN = Promise.resolve();
+let UNDO_CHAIN = Promise.resolve(), PRESSED = 0; const UNDO_DUE = [];   // …and the steps whose turn hasn’t come: they count as standing
+// Builder item 1267: something newer stands on the very same thing: the Undo gives way, and says so. A booking setting knows by its boxes
+const UNDO_NEWER = "That was changed again since, so the newer one stays.";
+const undoSince = (r, rec) => r.no > rec.press && r.route === rec.route && r.col === rec.col && r.id === rec.id;
+// …and one made while the Undo was on its way was made over what that took back: undone too, it goes to what the Undo left
+const undoBase = (rec, vals) => STEPS_OUT.forEach(({ rec: r }) => { for (const k in r.before) if (k in vals && undoSince(r, rec)) r.before[k] = undoClone(vals[k]); });
+function undoLate(rec) {
+  const keys = (r) => (r.changes ? [...Object.keys(r.rest.after), ...(r.changes.length ? r.changes.flatMap((c) => [c.before, c.after].map((p) => p && "/" + p.slug)).filter(Boolean) : ["/"])] : r.after && Object.keys(r.after));
+  const mine = keys(rec), same = (r) => { const k = keys(r); return r !== rec && undoSince(r, rec) && (!k || !mine || k.some((x) => mine.includes(x))); };
+  if (mine && mine.includes("weekly")) return false;   // the two cards of Bookings know by their boxes
+  return STEPS_OUT.some((s) => same(s.rec)) || [DC_UNDO, UNDO_DUE, STEPS_FELL].some((l) => l.some(same)) || CARD_SOON.has("editor:" + rec.col + "/" + rec.id)
+    || !!rec.route && (mine || []).some((k) => [rec.route.slice(1) + ":" + k, { hours: "hours", temporarily_closed_note: "closednote", footer_links: "fp:links" }[k] || "fp:" + k].some((n) => debounceFns[n] && !FAILED.has(n)));   // typed, and not sent yet
+}
 function undoRun(rec, dir) {
-  const step = UNDO_CHAIN.then(() => undoStep(rec, dir));
+  rec.press = PRESS ? PRESS.no : STEP_NO;
+  if (rec.route === "/bookings/settings" && BK.cards) rec.box = (PRESS || 0).box || bkPress();   // what is changed there after this press is newer than the step
+  UNDO_DUE.push(rec); const step = counted(UNDO_CHAIN.then(() => { UNDO_DUE.shift(); return undoStep(rec, dir); }));
   UNDO_CHAIN = step.catch(() => {});
   return step;
 }
+// builder item 1171: is what this step sent there? Its answer got lost
+const undoThere = (vals, at) => at && Object.keys(vals).every((k) => k === "brand_kit" || undoSorted(vals[k] ?? "") === undoSorted(at[k] ?? ""));
 async function undoStep(rec, dir) {
-  const back = dir === "undo";
+  const back = dir === "undo", from = back ? "after" : "before", to = back ? "before" : "after", pages = rec.kind === "pages";
   whisper("topWhisper", "saving");
   try {
-    if (rec.kind === "pages") {
-      const from = back ? "after" : "before", to = back ? "before" : "after";
+    if (pages || rec.kind === "put") {
+      const book = rec.route === "/bookings/settings", look = rec.route === "/site/template"; let vals = rec[to];
       // Saves reach the list first and the question comes before the write, so neither sits
       // inside a turn. The list itself is built when the turn comes, from what the last write left.
-      if (!(await dcSavePendingEdits()) || !(await undoPagesAsk(rec, from, to))) { whisper("topWhisper", ""); return false; }
-      await settingsTurn(() => {
-        const vals = undoPagesBody(rec, from, to);
+      if (pages && (!(await dcSavePendingEdits()) || !(await undoPagesAsk(rec, from, to)))) { whisper("topWhisper", ""); return false; }
+      const put = () => {
+        if (undoLate(rec)) throw UNDO_NEWER;
+        if (pages) vals = undoPagesBody(rec, from, to); else if (book) vals = bkStep(vals, rec[from]);
         UNDO_QUIET++; const call = api("PUT", rec.route, vals); UNDO_QUIET--;
-        return call.then((r) => undoSync(rec, vals, r));
-      });
-      if (dcPageMissing()) { await dcSavePendingEdits(); dcOpenPage(""); renderPagesBar(); renderBlocksCard(); }   // the page on screen is gone, and anything typed during that write went with it, not onto Home
-    } else if (rec.kind === "put") {
-      const vals = back ? rec.before : rec.after;
-      const put = () => { UNDO_QUIET++; const call = api("PUT", rec.route, vals); UNDO_QUIET--; return call.then((r) => undoSync(rec, vals, r)); };
-      await (rec.route === "/settings" ? settingsTurn(put) : put());
+        return call.then((r) => undoSync(rec, vals, r), async (err) => {
+          if (!unsure(err)) throw err;
+          // it may be there. Is it? Then it is undone, like any other
+          const at = await inTime(api("GET", look ? "/site" : rec.route)).then((r) => (look ? { slug: r.data.site.template_slug } : r.data), () => 0), there = undoThere(vals, at);
+          await (there ? undoSync(rec, vals, { data: at }) : book && undoSync({ route: rec.route, before: {}, after: {} }, {}));
+          if (!there) throw err;
+        });
+      };
+      await (rec.route === "/settings" ? settingsTurn(put) : book ? bkTurn(put) : put());
+      if (pages && dcPageMissing()) { await dcSavePendingEdits(); dcOpenPage(""); renderPagesBar(); renderBlocksCard(); }   // the page on screen is gone, and anything typed during that write went with it, not onto Home
     } else {
+      if (undoLate(rec)) throw UNDO_NEWER;
       UNDO_QUIET++;
       let call;
-      if (rec.kind === "patch") call = api("PATCH", `/${rec.col}/${rec.id}`, back ? rec.before : rec.after);
+      if (rec.kind === "patch") call = api("PATCH", `/${rec.col}/${rec.id}`, rec[to]);
       else if ((rec.kind === "create") === back) call = api("DELETE", `/${rec.col}/${rec.id}`);   // undoing an add, or redoing a removal
       // builder item 921: the row itself comes back, not a copy with another id at the end of the list, which lost its online
       // booking (and for a post was refused, since the removed one still had the address)
       else call = api("POST", `/${rec.col}/${rec.id}/restore`, { is_visible: (rec.row || {}).is_visible !== false });
       UNDO_QUIET--;
-      const r = await call;
+      const r = await call.catch(async (err) => {
+        if (!unsure(err)) throw err;
+        const at = (await inTime(api("GET", "/" + rec.col))).data.find((x) => x.id === rec.id);
+        if (rec.kind === "patch" ? undoThere(rec[to], at) : !at === ((rec.kind === "create") === back)) return { data: at };
+        throw err;
+      });
       const rows = S[rec.col] || (S[rec.col] = []);
       if (rec.kind === "patch") {
-        const row = rows.find((x) => x.id === rec.id), was = { ...row };
-        if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
+        const row = rows.find((x) => x.id === rec.id), was = { ...row }; undoBase(rec, rec[to]);
+        if (row) Object.assign(row, r.data || rec[to]);
+        const kept = row && CARDS.get("editor:" + rec.col + "/" + rec.id); if (kept) kept._fill(was, row);
         if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
       }
-      else if ((rec.kind === "create") === back) { rec.next = undoNext(rec.col, rec.id); S[rec.col] = rows.filter((x) => x.id !== rec.id); }
+      else if ((rec.kind === "create") === back) { rec.next = undoNext(rec.col, rec.id); S[rec.col] = rows.filter((x) => x.id !== rec.id); rowGone(rec.col, rec.id); }
       else {
         rec.came = r.data || rec.row;
         const { time_passed: _, ...row } = rec.came, at = rows.findIndex((x) => (rec.next || []).includes(x.id));
@@ -12036,17 +12016,20 @@ async function undoStep(rec, dir) {
     }
     whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();
     return true;
-  } catch (err) { whisper("topWhisper", "failed"); (rec.fail || ((why) => toast(why, true)))(nice(err)); return false; }
+  } catch (err) { if (err === UNDO_NEWER) { whisper("topWhisper", ""); toast(err); return false; } whisper("topWhisper", "failed"); (rec.fail || ((why) => toast(why, true)))(err.timeout ? TOO_LONG : nice(err)); return false; }
 }
 async function undoSync(rec, vals, r) {
-  if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }
-  else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
-  else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(true); }
+  undoBase(rec, vals);
+  if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(vals); }
+  else if (rec.route === "/location") { const { hours } = S.location || {}, typed = newer("hours"); S.location = { ...(S.location || {}), ...vals, ...(typed && { hours }) }; if (vals.hours) { hoursKept(vals.hours); if (HOURS_BEFORE) HOURS_BEFORE = { hours: undoClone(vals.hours) }; } fillSingles(vals); }
+  else if (rec.route === "/bookings/settings") { BK.undone.push(rec); BK.turn = {}; if (vals.weekly) { BK.sent = []; LOST.delete("bk-settings"); BK.saved = JSON.stringify(vals); } BK.settings = { ...BK.settings, ...vals }; if (bkWaits() || $("view-bookings").classList.contains("on")) await loadBookings(true);
+    // all of it changed since the press: the message says so. A day at a time, as it is undone; what the two cards don't show went back
+    const as = (o, k) => JSON.stringify({ ...o, ...o.weekly, weekly: 0 }[k]), now = BK.cards && { ...vals, ...bkNow() }; rec.stays = now && ![...Object.keys(vals), ..."0123456"].some((k) => as(rec.before, k) !== as(rec.after, k) && as(now, k) === as(vals, k)); }
   else if (rec.route === "/dev/customization") {
     const was = DESIGN_TOKENS; DESIGN_TOKENS = vals.theme_tokens || {};
     if (EDIT_CARDS) { lookPutBack(was, vals); remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
   }
-  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
+  else if (rec.route === "/site/template") { const s = await inTime(api("GET", "/site")); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
     const moved = rec.kind === "pages" && DC_PAGE && vals.pages.find((p) => p.prev_slug === DC_PAGE);
@@ -12059,11 +12042,13 @@ async function undoSync(rec, vals, r) {
     // and fonts card from the tokens it holds: a settings step doesn't change them
     remountSectionsCard();
     if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true);
-    fillSingles();
+    // the footer's links that didn't save go with their boxes too, as below; a row still being filled in stays
+    if ("footer_links" in vals && FP_LINKS && !newer("settings:footer_links") && !newer("fp:links")) { const now = vals.footer_links || []; FP_LINKS = now.concat(FP_LINKS.filter((l) => !fpOne(l.label) || !l.href)).slice(0, FP_MAX).map((l) => ({ ...l })); FP_DIRTY = FP_LINKS.length > now.length; }
+    fillSingles(vals);
     // the bar's card, the pop-up's and "Message us" under it, from what is saved now. What didn't save of the card this step is
     // about goes with the boxes that held it: sent again a while later, it was saved behind a card that said something else.
     // What didn't save of another card stays in its boxes, and is sent again
-    ["announcement", "popup", "message_bubble"].forEach((k) => { if (Object.keys(vals).some((v) => v.startsWith(k))) saveLanded("settings:" + k); });
+    [...SAVE_WAITING.keys(), ...LOST.keys()].forEach((n) => { if (Object.keys(vals).some((v) => ("settings:" + v).startsWith(n))) saveLanded(n); });
     if (cardHolds("announcement")) mountUnderAnn(); else remountInPlace("annCard", mountAnnouncementCard, true);
   }
 }
@@ -12079,20 +12064,25 @@ function undoOnItsPage(rec, again, word) {
 function dcUndo() {
   // an edit still waiting for its save, or for the next step to start, is the newest step: the one to take back
   // (01 #6: cut as a step, never marked as saved: the undo's own save says when the server has the list)
-  if (blocksDirty() || dcStepPending()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcStepCut(null); }
-  if (!DC_UNDO.length) { toast("Nothing to undo"); return; }
-  const top = DC_UNDO[DC_UNDO.length - 1];
-  if (undoOnItsPage(top, dcUndo, "undo")) return;
-  DC_UNDO.pop();
+  if (!PRESS) { stepsDue(); if (dcStepPending()) dcStepCut(null); PRESSED = STEP_NO; PRESSES++; }
+  if (afterStep(dcUndo)) return;
+  const press = PRESS || { no: STEP_NO, nth: PRESSES }, at = stepFor(press), top = DC_UNDO[at - 1] || 0;
+  // the page's sections are one list, so a step of theirs under a newer one can't be taken out
+  if ((press.form || (top.kind === "sections" && top.page === DC_PAGE)) && (dcStepPending() || DC_UNDO.some((r) => r.no > press.no && r.kind === "sections" && r.page === DC_PAGE))) { top.kept = PRESSES; toast(UNDO_NEWER); return; }
+  if (!top) { toast("Nothing to undo"); return; }
+  if (undoOnItsPage(top, () => pressed(press, dcUndo), "undo")) return;
+  DC_UNDO.splice(at - 1, 1);
   if (top.kind !== "sections") {
     DC_REDO.push(top); updateUndoButtons();
-    undoRun(top, "undo").then((ok) => { if (ok) toast(undoSays("Undone", top)); else { DC_REDO.pop(); DC_UNDO.push(top); updateUndoButtons(); } });
+    undoRun(top, "undo").then((ok) => { if (ok) toast(undoSays("Undone", top)); else { DC_REDO = DC_REDO.filter((r) => r !== top); top.kept = PRESSES; stepIn(top); updateUndoButtons(); } });
     return;
   }
-  DC_REDO.push({ ...undoSectionsRec(histSnap()), word: top.word });   // 01 #6: the list as it is now, saved or not
+  DC_REDO.push({ ...undoSectionsRec(histSnap()), no: top.no, word: top.word });   // 01 #6: the list as it is now, saved or not
   dcApplyHistory(top.snap); toast(undoSays("Undone", top));   // builder item 443: it says what it took back
 }
 function dcRedo() {
+  if (!PRESS) stepsDue();
+  if (afterStep(dcRedo)) return;
   // a new edit outranks the redo list; an undo whose save hasn't landed isn't one (01 #6)
   if (dcStepPending() || !DC_REDO.length) { toast("Nothing to redo"); return; }
   const top = DC_REDO[DC_REDO.length - 1];
@@ -12100,10 +12090,10 @@ function dcRedo() {
   DC_REDO.pop();
   if (top.kind !== "sections") {
     DC_UNDO.push(top); updateUndoButtons();
-    undoRun(top, "redo").then((ok) => { if (ok) toast(undoSays("Redone", top)); else { DC_UNDO.pop(); DC_REDO.push(top); updateUndoButtons(); } });
+    undoRun(top, "redo").then((ok) => { if (ok) toast(undoSays("Redone", top)); else { DC_UNDO = DC_UNDO.filter((r) => r !== top); DC_REDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_UNDO.push({ ...undoSectionsRec(histSnap()), word: top.word });
+  DC_UNDO.push({ ...undoSectionsRec(histSnap()), no: top.no, word: top.word });
   dcApplyHistory(top.snap); toast(undoSays("Redone", top));
 }
 // ── One save rule: every section edit saves itself ──────────────────────────
@@ -12113,13 +12103,14 @@ let BLOCKS_SAVE_T = null, BLOCKS_SAVING = false;
 function blocksDirty() {
   if (!BLOCKS_WORK || DC_HIST_LAST == null) return false;
   if (BLOCKS_WORK.some((b) => b && b._clEdit)) return false;   // a saved-section edit commits with "Update everywhere"
-  return histSnap() !== DC_HIST_LAST;
+  return histSnap() !== DC_HIST_LAST || LOST.has("blocks");   // that save got no answer: taken back, the list goes once more
 }
-function blocksSaveSoon(ms) {
+function blocksSaveSoon(ms, again) {
+  if (!again && dcStepPending()) DC_STEP_AT = ++STEP_NO;
   clearTimeout(BLOCKS_SAVE_T);
   // a field being typed into (LIVE_TYPING) saves when it's left, not halfway through a word;
   // a page change or Preview still saves it at once (dcSavePendingEdits calls blocksSaveNow)
-  BLOCKS_SAVE_T = setTimeout(() => { if (LIVE_TYPING && document.activeElement === LIVE_TYPING) blocksSaveSoon(ms); else blocksSaveNow(); }, ms === undefined ? 700 : ms);
+  BLOCKS_SAVE_T = setTimeout(() => { if (LIVE_TYPING && document.activeElement === LIVE_TYPING) blocksSaveSoon(ms, 1); else blocksSaveNow(); }, ms === undefined ? 700 : ms);
 }
 // Item 26: a section edited in its panel redraws on the canvas while its save waits. The
 // server draws just that section from the page's list as it stands (POST /preview/section)
@@ -12137,11 +12128,11 @@ async function blocksSaveNow() {
   clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null;
   // An in-place commit has its own ~1.2s debounce and saves this same list when it
   // fires. Saving here too wrote the list twice and repainted the canvas twice.
-  if (BLOCKS_SAVING || IPE_SAVE_T != null || IPE_SAVE_PENDING || IPE_SAVE_INFLIGHT) { blocksSaveSoon(); return true; }
+  if (BLOCKS_SAVING || IPE_SAVE_T != null || IPE_SAVE_PENDING || IPE_SAVE_INFLIGHT) { blocksSaveSoon(700, 1); return true; }
   if (!blocksDirty()) return true;
   // G27 §5: unreadable colors still get their one question; "no" puts the list back
   if (!(await ovConfirmContrastAck())) { BLOCKS_WORK = JSON.parse(DC_HIST_LAST); renderBlocksCard(); return false; }
-  if (BLOCKS_SAVING) { blocksSaveSoon(); return true; }   // a save that shared the question went first (item 33)
+  if (BLOCKS_SAVING) { blocksSaveSoon(700, 1); return true; }   // a save that shared the question went first (item 33)
   dcCaptureScroll();   // the save's repaint keeps the canvas where the person is now
   BLOCKS_SAVING = true;
   try { return await saveBlocks(); } finally { BLOCKS_SAVING = false; }
@@ -12185,10 +12176,10 @@ async function putBlocks() {
     }
     // Typing doesn't stop for a save. If the list moved while this one was on its way,
     // those edits are newer than what just came back: keep them, and save them next.
-    DC_SAVES_LANDED++;   // item 443: the steps cut before this save are on the server now
+    LOST.delete("blocks"); DC_SAVES_LANDED++;   // item 443: the steps cut before this save are on the server now
     if (DC_PAGE !== sentPage) { /* the list on screen belongs to another page now */ }
-    else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; if (DC_STEP_BASE === sentSnap) DC_STEP_BASE = null; updateUndoButtons(); blocksSaveSoon(); }
-    else { freshBlocks(currentBlocks()); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
+    else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; if (DC_STEP_BASE === sentSnap) DC_STEP_BASE = null; updateUndoButtons(); blocksSaveSoon(700, 1); }
+    else { dcStepCut(null); freshBlocks(currentBlocks()); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
     // G13 §3: never rebuild the panel under a focused input — its uncommitted
     // text (panel inputs commit on change = blur) would be destroyed mid-typing.
     // The input's own blur/change re-renders; every other save re-renders here.
@@ -12198,6 +12189,7 @@ async function putBlocks() {
     whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview(); stageStale();
     return true;   // review fix 8: callers may announce "Saved" only on a real resolve
   } catch (err) {
+    if (unsure(err)) LOST.set("blocks", { lost: true });
     whisper("topWhisper", "failed");
     // Item 195 (review finding 28): a save refused for a locked section is refused again while
     // the list still holds that change, so every later edit on the page was refused too, until a
@@ -12500,11 +12492,9 @@ let IPE_SAVE_T = null, IPE_SAVE_PENDING = false;
 // must not die silently with a closed tab. The browser shows its own generic
 // prompt; nothing is blocked outright.
 let IPE_SAVE_INFLIGHT = false;
-window.addEventListener('beforeunload', (e) => {
-  if (IPE_SAVE_T != null || IPE_SAVE_PENDING || IPE_SAVE_INFLIGHT || (IPE && IPE.dirty) || BLOCKS_SAVING || SETTINGS_TURNS || DRAFT_WRITES_OUT || blocksDirty()
-    || (IDE && IDE.el.textContent !== IDE.orig) || IDE_SAVING || detailsPending() || blogPending() || partsPending()
-    || waitingPending() || Object.keys(debounceFns).some((k) => k !== "changes")) { e.preventDefault(); e.returnValue = ''; }   // builder item 442: every kind of save that failed, and the bookings settings
-});
+// The words on the page itself, being typed or on their way
+const pageLeft = () => IPE_SAVE_T != null || IPE_SAVE_PENDING || IPE_SAVE_INFLIGHT || (IPE && IPE.dirty) || BLOCKS_SAVING || (IDE && IDE.el.textContent !== IDE.orig) || !!IDE_SAVING || blogPending();
+window.addEventListener('beforeunload', (e) => { if (barLeft()) { e.preventDefault(); e.returnValue = ''; } });
 // Builder item 251: a post's unsaved words (waiting, on their way, or failed) count too
 function blogPending() { const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current(); return !!(bs && bs.dirty && bs.dirty()); }
 let IDE = null;
@@ -12605,13 +12595,9 @@ function deskVoiceLine() {
 // ── Phase V (FD-N4): the announcement bar — a simple site-wide notice, no code ──
 // Builder item 442: the pop-up card's save (popup-card.js) waits for Try again when it fails, with
 // the pop-up as it was meant to be; a newer save of it takes that one off.
-function savePopup(popup) {
-  saveLanded("settings:popup");
-  return settingsPut({ popup }).then((r) => { saveLanded("settings:popup"); return r; }, (err) => {
-    saveWaits("settings:popup", () => savePopup(popup).then(() => { whisper("topWhisper", "saved"); scheduleChangesRefresh(); }, () => { whisper("topWhisper", "failed"); }));
-    throw err;
-  });
-}
+// Builder item 1171: `again` is the card's own save, which reads its boxes. "Message us" (builder item 514) waits the same way
+const cardSaves = (key) => ({ asSaved: (same) => asSaved("settings:" + key, same), whisper: (st) => whisper("topWhisper", st), toast,
+  save: (v, again) => track("settings:" + key, settingsPut({ [key]: v })).catch((err) => { saveWaits("settings:" + key, again); throw err; }) });
 // Builder item 1033: a date box in a card that saves itself as its boxes are left. Half a date is no date to the browser,
 // and was saved as one: the bar meant to come down on Dec 24 would have stayed up. Now it is said beside its box, and the
 // day it had stays. Answers with a function that reads the day; `save` is for a day taken out a part at a time, which the
@@ -12651,11 +12637,11 @@ function mountAnnouncementCard() {
   };
   let annSaved = JSON.stringify(annBody());
   const annSave = async () => {
-    const body = annBody(), sig = JSON.stringify(body);
-    if (sig === annSaved) return;
+    const body = annBody(), sig = JSON.stringify(body), name = "settings:announcement";
+    if (asSaved(name, sig === annSaved)) return;
     whisper("topWhisper", "saving");
-    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); annLanded(card); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
+    try { await track(name, settingsPut(body)); annSaved = sig; whisper("topWhisper", "saved"); annLanded(card); }
+    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits(name, annSave); asSaved(name, JSON.stringify(annBody()) === annSaved); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
   mountUnderAnn();
@@ -12674,27 +12660,19 @@ function mountUnderAnn() {
   if (oldMu && !cardHolds("message_bubble")) oldMu.remove();
   loadPopupCard().then((m) => {
     const pop = m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
-      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(pop) });
+      ...cardSaves("popup"), changed: () => annLanded(pop) });
     if (pop && $("muCard")) $("muCard").before(pop);
     // builder item 514: the "Message us" button's card, under the pop-up's
     const mu = m.mountBubble && m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
-      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(mu) });
+      ...cardSaves("message_bubble"), changed: () => annLanded(mu) });
   }).catch(() => {});
-}
-// Builder item 514: the "Message us" button's save, waiting for Try again the same way as the pop-up's
-function saveBubble(message_bubble) {
-  saveLanded("settings:message_bubble");
-  return settingsPut({ message_bubble }).then((r) => { saveLanded("settings:message_bubble"); return r; }, (err) => {
-    saveWaits("settings:message_bubble", () => saveBubble(message_bubble).then(() => { whisper("topWhisper", "saved"); scheduleChangesRefresh(); }, () => { whisper("topWhisper", "failed"); }));
-    throw err;
-  });
 }
 // Bump ?v= whenever popup-card.js changes: browsers keep a .js file for a day.
 let POPUP_CARD = null;
 function loadPopupCard() {
   if (window.DDSPopupCard) return Promise.resolve(window.DDSPopupCard);
   if (!POPUP_CARD) POPUP_CARD = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/popup-card.js?v=3";
+    const s = document.createElement("script"); s.src = "/popup-card.js?v=4";
     s.onload = () => window.DDSPopupCard ? res(window.DDSPopupCard) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -13055,7 +13033,7 @@ function renderSiteStatus() {
   if (!published && S.site.netlify_site_id) {   // item 158: before the first publish, the address can show a Coming soon page
     const cs = el("button", "pillbtn", soon ? "Change the page…" : "Put up a Coming soon page…");
     cs.type = "button"; cs.id = "siteSoonBtn"; cs.dataset.needs = "configure";
-    cs.addEventListener("click", () => openComingSoon());
+    cs.addEventListener("click", () => ddsBox("soon", cs, () => window.ddsComingSoon.open(), box));
     box.appendChild(cs);
   }
   if (published && !offline) {
@@ -13083,56 +13061,6 @@ async function siteSetPassword(locked) {
   if (pw === null || (!locked && !pw.trim())) return false;
   try { const r = await api("POST", "/site/password", { password: pw }); toast((r.data && r.data.message) || "Saved"); return true; }
   catch (err) { toast(nice(err), true); return false; }
-}
-// Builder list item 158: a Coming soon page, before the first publish. The sheet holds one line,
-// the phone and email from Business details (each with its switch) and an optional list box;
-// Put it up puts the page at the site's address (the draft is untouched), and the first
-// publish replaces it. While it's up, the same sheet changes it.
-async function openComingSoon() {
-  if (document.querySelector("dialog.cs-sheet")) return;
-  let cur = null;
-  try { cur = (await api("GET", "/site/coming-soon")).data || null; } catch (err) { toast(nice(err), true); return; }
-  const cs = (cur && cur.coming_soon) || {}, contact = (cur && cur.contact) || {}, up = !!cs.up_at;
-  const back = document.activeElement;
-  const dlg = el("dialog", "op-sheet cs-sheet"); dlg.setAttribute("aria-labelledby", "csTitle");
-  const form = el("form"); form.noValidate = true;
-  const h = el("h2", null, "A Coming soon page"); h.id = "csTitle";
-  const head = el("div", "op-head"), hx = el("div"); hx.append(h, el("p", null, "Visitors to your address see this until you publish your site.")); head.appendChild(hx);
-  const lab = el("label", "cs-lbl", "One line"); lab.htmlFor = "csLine";
-  const line = el("input", "cs-in"); line.id = "csLine"; line.type = "text"; line.maxLength = 140; line.value = cs.line || ""; line.placeholder = "Opening December 1 on Main Street.";
-  const err = el("p", "op-err cs-err"); err.id = "csLineErr"; err.hidden = true; line.setAttribute("aria-describedby", err.id);
-  form.append(head, lab, line, err);
-  const sw = (id, label, sub, on, off) => {
-    const row = el("label", "cs-row"); row.htmlFor = id;
-    const t = el("span", "cs-row-t"); t.append(el("b", null, label), el("span", null, sub));
-    const box = el("input", "cs-sw"); box.type = "checkbox"; box.id = id; box.setAttribute("role", "switch"); box.checked = !!on && !off; box.disabled = !!off;
-    row.append(t, box); form.appendChild(row); return box;
-  };
-  const ph = sw("csPhone", "Show the phone number", contact.phone ? `${contact.phone}, from Business details` : "Add a phone number in Business details first", cs.phone !== false, !contact.phone);
-  const em = sw("csEmail", "Show the email address", contact.email || "Add an email address in Business details first", cs.email !== false, !contact.email);
-  const li = sw("csList", "Let people join your list", "They hear first when you open", cs.list === true, false);
-  form.appendChild(el("p", "op-note", "Search engines are told it’s temporary, so they don’t list it. Your real site replaces it the moment you publish; nothing in your draft changes."));
-  const acts = el("div", "op-acts");
-  const go = el("button", "op-done", up ? "Save the page" : "Put it up"); go.type = "submit"; go.dataset.needs = "configure";
-  const cancel = el("button", "op-copy", "Cancel"); cancel.type = "button";
-  acts.append(go, cancel); form.appendChild(acts);
-  dlg.appendChild(form); document.body.appendChild(dlg);
-  let shut = false;
-  const close = () => { if (shut) return; shut = true; try { dlg.close(); } catch (_) {} dlg.remove(); if (back && back.isConnected) { try { back.focus({ preventScroll: true }); } catch (_) {} } };
-  cancel.addEventListener("click", close);
-  dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!line.value.trim()) { err.textContent = "Write one line first, like when you open."; err.hidden = false; line.setAttribute("aria-invalid", "true"); line.focus(); return; }
-    err.hidden = true; line.removeAttribute("aria-invalid");
-    go.disabled = true; go.textContent = up ? "Saving…" : "Putting it up…";
-    try {
-      const r = await api("POST", "/site/coming-soon", { line: line.value.trim(), phone: ph.checked, email: em.checked, list: li.checked });
-      toast((r.data && r.data.message) || "Your Coming soon page is up.");
-      close(); refreshSiteStatus(true);
-    } catch (e2) { toast(nice(e2), true); go.disabled = false; go.textContent = up ? "Save the page" : "Put it up"; }
-  });
-  dlg.showModal(); line.focus();
 }
 // Whether the live site is offline comes from the same read the Page menu uses;
 // a site never published has nothing to ask about, unless it may show a Coming soon page.

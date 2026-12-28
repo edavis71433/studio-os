@@ -9,9 +9,13 @@
 // database with the REAL import and the REAL settings save; the old website is a stand-in
 // fetch. Every business here is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-06T18:00:00Z');   // the day it was seen: a removed row comes back for 30 days
 const db = installFakePostgrest({ unique: { presence_redirects: [['site_id', 'from_path']], presence_posts: [['site_id', 'slug']] } });
 const R = await import('../../supabase/functions/presence/routes/site_import.ts');
-const { handleSettings } = await import('../../supabase/functions/presence/routes/content.ts');
+const { handleSettings, handleLocation, handleCollection } = await import('../../supabase/functions/presence/routes/content.ts');
+const { handlePutIdentity } = await import('../../supabase/functions/presence/routes/identity.ts');
+const { handleItemRestore } = await import('../../supabase/functions/presence/routes/deleted_pages.ts');
 const { draftHashForSite } = await import('../../supabase/functions/presence/lib/draft_hash.ts');
 const { svc } = await import('../../supabase/functions/presence/lib/db.ts');
 
@@ -84,6 +88,38 @@ const typedOver = (list) => list.map((p) => (p.slug === 'about-us' ? { ...p, blo
   const a = await save(loaded, typedOver(tabA));
   ok('B2: the tab that didn\'t see it is refused', a.status === 409 && a.body?.error === 'stale_draft', `${a.status}`);
   ok('B3: …and the other tab\'s page is still there', slugs() === 'about-us,opening-times', slugs());
+}
+
+// ═══ C. every save the page counts as checked (presence-core.js, CHECKED_WRITE) ═══
+// Builder item 1171: a save that got no answer is taken for this tab's own later only because the server turns such a save down when it
+// comes from behind. So each of them is sent from behind here, and must change nothing; then as it is now, and must land.
+{
+  const checked = new Function('return ' + Deno.readTextFileSync(new URL('../../presence-core.js', import.meta.url)).match(/const CHECKED_WRITE = (\/.+\/);/)[1])();
+  const ROW = '62562562-0000-4625-8625-625625625625', LISTS = { offerings: ['Sourdough', 'name', { category: 'Bread' }], testimonials: ['Best rye in town', 'quote', { author: 'A regular' }], faqs: ['Do you bake on Sundays?', 'question', { answer: 'Yes.' }], posts: ['A new oven', 'title', {}] };
+  const list = (entity, id) => (r) => handleCollection(r, dbFn, site, owner, entity, id, cors);
+  const saves = [
+    ['PUT', '/settings', { privacy_url: 'https://bakery.example/privacy' }, (r) => handleSettings(r, dbFn, site, owner, cors)],
+    ['PUT', '/identity', { tagline: 'Bread before dawn' }, (r) => handlePutIdentity(r, dbFn, site, owner, cors)],
+    ['PUT', '/location', { city: 'Burbank' }, (r) => handleLocation(r, dbFn, site, owner, cors)],
+    ...Object.entries(LISTS).flatMap(([entity, [words, field, more]]) => [
+      ['POST', '/' + entity, { [field]: words + ', too', ...more }, list(entity, null)],
+      ['PUT', `/${entity}/${ROW}`, { [field]: words + ', as it is now' }, list(entity, ROW)],
+      ['DELETE', `/${entity}/${ROW}`, undefined, list(entity, ROW)],
+      ['POST', `/${entity}/${ROW}/restore`, { is_visible: true }, (r) => handleItemRestore(r, dbFn, site, owner, entity, ROW, cors)],   // Undo after Remove
+    ]),
+  ];
+  const rows = () => { seed(); T().presence_locations.push({ id: ROW, site_id: SITE, city: 'Glendale' });
+    for (const [entity, [words, field, more]] of Object.entries(LISTS)) T()['presence_' + entity].push({ id: ROW, site_id: SITE, [field]: words, ...more, deleted_at: null, ...(entity === 'posts' ? { slug: 'a-new-oven', status: 'draft' } : { is_visible: true, sort_order: 0 }) }); };
+  const stands = () => JSON.stringify(Object.entries(T()).filter(([name]) => name !== 'presence_change_events'));
+  const go = async (method, route, body, handler, version) => { const r = await handler(new Request('https://fn.test/functions/v1/presence' + route, { method, headers: { 'Content-Type': 'application/json', 'If-Match': version }, ...(body ? { body: JSON.stringify(body) } : {}) })); return { status: r.status, body: await r.json().catch(() => null) }; };
+  for (const [method, route, body, handler] of saves) {
+    rows(); if (route.endsWith('/restore')) T()['presence_' + route.split('/')[1]][0].deleted_at = '2026-12-06T17:59:00Z';
+    const loaded = await draftHashForSite(site); T().presence_identity[0].story = 'Written in the other tab.';
+    const before = stands(), behind = await go(method, route, body, handler, loaded);
+    ok(`C: ${method} ${route.replace(ROW, '1')} counts as checked, and from behind it is refused and changes nothing`, checked.test(route) && behind.status === 409 && behind.body?.error === 'stale_draft' && stands() === before, `${behind.status} ${JSON.stringify(behind.body)}`);
+    const now = await go(method, route, body, handler, await draftHashForSite(site));
+    ok('  …and it lands with the version there now', now.status < 300 && stands() !== before, `${now.status} ${JSON.stringify(now.body)}`);
+  }
 }
 
 console.log(`\n════ A SAVE FROM A TAB LEFT OPEN (item 625): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

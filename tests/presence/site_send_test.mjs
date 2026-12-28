@@ -33,7 +33,8 @@ const { visitorCors, corsFor, PREFLIGHT_MAX_AGE } = await import('../../supabase
 const { renderSnapshot } = await import('../../supabase/functions/presence/lib/render.ts');
 const { attr } = await import('../../supabase/functions/presence/lib/markdown.ts');
 const { renderForm, normalizeFormDefinition } = await import('../../supabase/functions/presence/lib/forms.ts');
-const { handleFormSubmit, FORM_THANKS, RESEND_WINDOW_MIN } = await import('../../supabase/functions/presence/routes/commercial.ts');
+const { handleFormSubmit, FORM_THANKS } = await import('../../supabase/functions/presence/routes/commercial.ts');
+const { RESEND_WINDOW_MIN } = await import('../../supabase/functions/presence/lib/message_once.ts');
 const { handleBookingCreate, REBOOK_WINDOW_MIN } = await import('../../supabase/functions/presence/routes/booking.ts');
 const { TEMPLATES, fullFixture, PAGE } = await import('./full_fixture.mjs');
 

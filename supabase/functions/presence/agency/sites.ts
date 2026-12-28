@@ -60,13 +60,13 @@ import { previewUrlMap } from '../lib/media.ts';
 import { pageInOne } from '../lib/page_in_one.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { kitFromSite, applyKitTo, layoutFromSite } from './kit_io.ts';
+import { kitFromSite, applyKitTo, copyStopAnswer, copyBegan, layoutFromSite } from './kit_io.ts';
 import type { KitPayload } from '../lib/kits.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { buildTrash, TRASH_DAYS, goesAt, trashedEmail, trashOwnerNotice } from '../lib/site_trash.ts';
 import type { TrashLink } from '../lib/site_trash.ts';
 import { takeSiteOffline } from '../routes/publish.ts';
-import { normalizeCopied } from '../lib/site_layout.ts';
+import { normalizeCopied, holdsCopied } from '../lib/site_layout.ts';
 import { keepCopied } from '../lib/copied_record.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { galleryPayload } from '../lib/design_gallery.ts';
@@ -769,7 +769,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const copied: Record<string, { from: string; kept: boolean }> = {};
     for (const r of rowsOf<{ site_id: string; body: string }>(copiedQ)) {
       let rec = null; try { rec = normalizeCopied(JSON.parse(String(r.body || 'null'))); } catch { rec = null; }
-      if (rec) copied[r.site_id] = { from: rec.from, kept: rec.kept };
+      if (rec && holdsCopied(rec)) copied[r.site_id] = { from: rec.from, kept: rec.kept };
     }
     const comingSoon = rowsOf<{ site_id: string; body: string }>(comingQ).filter((r) => {
       try { return typeof (JSON.parse(String(r.body || 'null')) || {}).up_at === 'string'; } catch { return false; }
@@ -916,7 +916,9 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const room = list ? roomOf(list.map((l) => l.status), member.client_limit) : null;
     if (room?.full) return json({ error: 'client_limit', message: roomFullMessage(room.limit, 'new'), room }, 409, cors);
     // the kit is checked before anything is made, so a wrong one makes nothing
-    const kit = kitId ? rowsOf<{ name: string; payload: KitPayload }>(await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=name,payload&limit=1`))[0] : null;
+    const kq = kitId ? await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=name,payload&limit=1`).catch(() => ({ ok: false, json: null })) : null;
+    if (kq && !kq.ok) return json({ error: 'read_failed', nothing: true, message: 'We couldn’t read that template or starter kit just now, so no site was made. Try again in a moment.' }, 502, cors);   // builder item 1237
+    const kit = kq ? rowsOf<{ name: string; payload: KitPayload }>(kq)[0] : null;
     if (kitId && !kit) return json({ error: 'not_found', message: 'That starter kit isn’t one of yours.' }, 404, cors);
     let acct: { clientId: string; siteId: string };
     let studioOwn: { id: string } | null = null;   // builder items 483 and 484: where a customer's record and photos are
@@ -959,13 +961,13 @@ export async function handleAgencySites(req: Request, route: string, method: str
       if (w?.ok) await writeChangeEvent({ siteId: acct.siteId, entityType: 'settings', entityId: null, action: 'update', summary: `Started with the ${lookOut.name} design`, principal, provenance: 'human', fields: ['template_slug'] }).catch(() => {});
     }
     // the kit, on its own: a kit that won't apply never undoes the site (the page offers it again)
-    let kitOut: { id: string; name: string; applied?: Record<string, unknown>; skipped?: string[]; failed?: boolean } | null = null;
+    let kitOut: { id: string; name: string; applied?: Record<string, unknown>; skipped?: string[]; failed?: boolean; part?: boolean } | null = null;
     if (kit) {
       // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does;
       // item 512: and the rest of its set-up, switched off, with the site keeping which template it came from
       const tpl = !!kit.payload.layout;
       try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, { label: `your “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, ...(tpl ? { kit: { id: kitId, name: kit.name } } : {}) })) }; }
-      catch { kitOut = { id: kitId, name: kit.name, failed: true }; }
+      catch (e) { kitOut = { id: kitId, name: kit.name, failed: true, ...(copyStopAnswer(e)?.body.nothing ? {} : { part: true }) }; }   // `part`: some of it may be there (builder item 1231)
     }
     // item 330: the design's own opening and fonts, last, so a starter kit's colours still land
     // first; a saved template brings its own look, so it gets neither. An opening made for a kind
@@ -1172,13 +1174,24 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (src.edition === 'monitor' || dst.edition === 'monitor') return json({ error: 'hosted_elsewhere', message: 'A site that lives on their own host has no setup here to copy.' }, 409, cors);
     const names = rowsOf<{ id: string; name: string }>(await svc(`clients?id=eq.${src.client_id}&select=id,name&limit=1`).catch(() => null));
     const from = String(names[0]?.name || 'another site').trim();
-    const kit = await kitFromSite(src.id);
-    kit.layout = await layoutFromSite(src.id, { label: from, studio: member });
-    // a site with no pages of its own still passes on its look
-    if (!kit.layout.template_slug) kit.layout.template_slug = src.template_slug || null;
-    const applied = await applyKitTo(kit, dst.id, principal, `Started from ${from}’s setup`, { studio: member, from: src.id });
-    let look = applied.layout && applied.layout.applied ? applied.layout.look : null;
-    if (!look) {
+    // builder item 1231: a press that stops says whether it left nothing on the new site, which it only knows when no
+    // copy ever began there; and a press after one whose answer was lost goes on from what that one brought
+    let applied: Awaited<ReturnType<typeof applyKitTo>>, read = false;
+    try {
+      const kit = await kitFromSite(src.id);
+      kit.layout = await layoutFromSite(src.id, { label: from, studio: member });
+      // a site with no pages of its own still passes on its look
+      if (!kit.layout.template_slug) kit.layout.template_slug = src.template_slug || null;
+      read = true;
+      applied = await applyKitTo(kit, dst.id, principal, `Started from ${from}’s setup`, { again: true, studio: member, from: src.id });
+    } catch (e) {
+      const stop = copyStopAnswer(e);
+      if (!stop) throw e;
+      return json({ ...stop.body, ...(!read && !(await copyBegan(dst.id)) ? { nothing: true } : {}) }, stop.status, cors);
+    }
+    const paged = applied.layout && applied.layout.applied ? applied.layout : null;
+    let look = paged ? paged.look : null;
+    if (!paged) {
       // the look on its own, when no pages came across: the source's template at its latest version, as Styles would set it
       const version = latestTemplateVersion(src.template_slug);
       const tpl = version ? getTemplate(src.template_slug, version) : null;
@@ -1187,11 +1200,11 @@ export async function handleAgencySites(req: Request, route: string, method: str
         if (w.ok) {
           look = tpl.manifest.name;
           await writeChangeEvent({ siteId: dst.id, entityType: 'settings', entityId: null, action: 'update', summary: `Changed the site’s look to ${tpl.manifest.name}`, principal, provenance: 'human', fields: ['template_slug'] });
-        } else applied.skipped.push('the look (that didn’t save)');
+        } else { applied.skipped.push('the look (that didn’t save)'); applied.unfinished = true; }
       } else if (tpl) look = tpl.manifest.name;
     }
-    const pages = applied.layout && applied.layout.applied ? { pages: applied.layout.pages, sections: applied.layout.sections, menu: applied.layout.menu, photos: applied.layout.photos, photos_failed: applied.layout.photos_failed, ...(applied.layout.photos_over ? { photos_over: applied.layout.photos_over } : {}) } : null;
-    return json({ data: { site_id: dst.id, from_site_id: src.id, look, applied: applied.applied, pages, skipped: applied.skipped } }, 200, cors);
+    const pages = paged ? { pages: paged.pages, sections: paged.sections, menu: paged.menu, photos: paged.photos, photos_failed: paged.photos_failed, ...(paged.photos_over ? { photos_over: paged.photos_over } : {}) } : null;
+    return json({ data: { site_id: dst.id, from_site_id: src.id, look, applied: applied.applied, pages, skipped: applied.skipped, ...(applied.unfinished ? { unfinished: true } : {}) } }, 200, cors);
   }
 
   // ── Keep them as they are (item 145): the studio has looked at what Duplicate

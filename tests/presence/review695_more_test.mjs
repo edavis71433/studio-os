@@ -13,7 +13,7 @@
 // Fake names only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
-const db = installFakePostgrest({ service: 'service-key' });
+const db = installFakePostgrest({ service: 'service-key', parts: true });
 const pg = globalThis.fetch;
 let copies = 0, removed = 0, lost = null;
 globalThis.fetch = async (url, init = {}) => {
@@ -91,6 +91,13 @@ const siteWorld = () => ({
     db.reset(siteWorld()); copies = 0; removed = 0;
     const r = await ask(method, path, body, how);
     ok(`${what}, ${how.done ? 'made' : 'not made'} and answered ${how.status || 'nothing'}: ${want}, ${gone ? 'its photo copies taken back out' : 'its photo copies left alone'}`, said(r) === want && copies === 1 && removed === gone, `${said(r)}, ${removed} of ${copies} removed`);
+    const told = (db.tables.ops_errors || []).map((x) => `${x.kind}: ${x.detail}`);
+    ok('…and copies are named on the Health page only when nobody can tell whose they are', want === 'cannot_tell' ? told.length === 1 && /a set of photo copies/.test(told[0]) && told[0].includes(`Of 1 files in templates/${AG}/`) : !told.length, told.join('; ') || 'nothing written');
+  }
+  for (const [how, n] of [[{ done: true, status: 500 }, 1], [{ done: true }, 1], [null, 0]]) {   // a template that has a photo, removed
+    db.reset(siteWorld()); removed = 0; db.tables.presence_starter_kits[0].payload.layout.media = [{ id: PHOTO, storage_path: `presence-media/templates/${AG}/${PHOTO}.jpg` }];
+    const r = await ask('DELETE', `/agency/kits/${KIT}`, {}, how), told = (db.tables.ops_errors || []).filter((x) => String(x.detail).includes(KIT)).length;
+    ok(`remove, ${how ? `answered ${how.status || 'nothing'}: its photos stay, and that is on the Health page` : 'answered: its photo goes with it, and nothing is written'}`, said(r) === (how ? 'cannot_tell' : 'saved') && removed === (how ? 0 : 1) && told === n, `${said(r)}, ${removed} removed, ${told} written`);
   }
   for (const method of ['PATCH', 'DELETE']) for (const done of [true, false]) {
     db.reset(siteWorld());

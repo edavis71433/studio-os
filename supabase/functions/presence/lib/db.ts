@@ -138,6 +138,18 @@ async function svcRaw(path: string, init: RequestInit = {}) {
   return { ok: r.ok, status: r.status, json, text };
 }
 
+/** A save that was refused, or whose answer was lost on the way back, can have been made all the
+ *  same, so what it wrote is asked for (`q` finds it only as this save leaves it, or `has` says
+ *  so of what was found). true: it was saved. false: it wasn't, and the files put up for it can
+ *  go. null: there is no telling yet, so those files stay where they are: taking them away from
+ *  something that did save leaves it bare (builder items 1202 and 1239). */
+export async function savedAfterAll(w: { status?: number }, q: string, has: (r: { ok?: boolean; json?: unknown }) => boolean = (r) => Array.isArray(r.json) && r.json.length > 0): Promise<boolean | null> {
+  const r = await svc(q).catch(() => null);
+  if (!r?.ok || !Array.isArray(r.json)) return null;
+  if (has(r)) return true;
+  return !w.status || w.status > 500 ? null : false;   // no answer, or a door in between: it may still land
+}
+
 /** Exact row count without fetching rows (HEAD + Prefer: count=exact →
  *  Content-Range). Flat cost at any table size — the count-by-fetch pattern
  *  this replaces silently saturated at PostgREST's max-rows cap, so counts

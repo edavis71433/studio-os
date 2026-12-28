@@ -8,7 +8,7 @@ import { gathers, needsKey, needsRuns, needsTotals } from './kept_needs.ts';   /
 export { forgetKeptNeeds, keepNeedsTotal, keptStudioNeedsTotal, NEEDS_TOTAL_KEEP_MS, NEEDS_TOTAL_TTL_MS } from './kept_needs.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { isReadFailed, svc, svcPages, svcCount } from '../lib/db.ts';
+import { isReadFailed, svc, svcPages, svcCount, savedAfterAll } from '../lib/db.ts';
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
@@ -30,10 +30,10 @@ import { resolveSite, SITE_COLS } from '../lib/site.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { PortfolioInput } from './portfolio.ts';
 import type { KitPayload } from '../lib/kits.ts';
-import { kitFromSite, applyKitTo, layoutFromSite, setupFromSite, leftOf, savedAfterAll } from './kit_io.ts';
+import { kitFromSite, applyKitTo, copyStopAnswer, layoutFromSite, setupFromSite, leftOf, noteCopies, copyBegan } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
 import { setupSummary, formsOf } from '../lib/kit_setup.ts';   // builder item 512
-import { handleKitSend, sitesFromTemplate } from './kit_send.ts';   // builder item 512, part two
+import { lazyRoutes } from '../lib/lazy.ts';
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { handleAgencySites } from './sites.ts';
 import { roomOf, roomFullMessage, addsToRoom, studioList, studioRows, isSiteRow, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
@@ -74,6 +74,7 @@ import { resolveIndustryKey } from '../industry/registry.ts';
 import { loadCustomerNames } from '../lib/customer_names.ts';
 import { isCustomerOfStudio, claimPortfolioSite } from '../lib/connect_requests.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
+const { handleKitSend, sitesFromTemplate } = lazyRoutes(() => import('./kit_send.ts'));   // builder item 512, part two: loaded when a studio opens Templates or presses one of its buttons
 
 const forbid = (cors: Record<string, string>) => json({ error: 'forbidden', message: 'Your role doesn’t include this.' }, 403, cors);
 
@@ -910,13 +911,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // item 145: a kit saved with its pages is a template; its summary says how much it carries.
     // Item 166: and every kit says what it brings and which site it was made from (the Templates tab).
     // Item 512: and a template's set-up in numbers (setup_summary), never the set-up itself.
-    const r = await svc(`presence_starter_kits?agency_id=eq.${member.agency_id}&select=id,name,industry_key,created_from_site,created_by,created_at,summary:payload->layout_summary,setup:payload->setup_summary,offerings:payload->offerings,faqs:payload->faqs,voice:payload->voice,colors:payload->theme_tokens&order=created_at.desc&limit=100`);
+    const r = await svc(`presence_starter_kits?agency_id=eq.${member.agency_id}&select=id,name,industry_key,created_from_site,created_by,created_at,summary:payload->layout_summary,setup:payload->setup_summary,offerings:payload->offerings,faqs:payload->faqs,voice:payload->voice,colors:payload->theme_tokens,whole:payload->whole,from:payload->from_name&order=created_at.desc&limit=100`);
+    if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t read your templates just now. Try again in a moment.' }, 502, cors);   // builder item 1237: never an empty list
     const raw = (Array.isArray(r.json) ? r.json : []) as Array<Record<string, unknown>>;
     const from = [...new Set(raw.map((k) => String(k.created_from_site || '')).filter((x) => UUID_RE.test(x)))];
     const names = from.length ? Object.fromEntries(((await svc(`presence_identity?site_id=in.(${from.join(',')})&select=site_id,business_name&limit=200`).catch(() => ({ json: [] }))).json || []).map((x: { site_id: string; business_name?: string }) => [x.site_id, String(x.business_name || '')])) : {};
     // item 512, part two: how many of the studio's sites were made from each template
-    const madeFrom: Record<string, number> = {};
-    if (raw.some((k) => k.summary)) for (const x of await sitesFromTemplate(member.agency_id, null).catch(() => [])) madeFrom[x.rec.kit_id] = (madeFrom[x.rec.kit_id] || 0) + 1;
+    const madeFrom: Record<string, number> = {}, made = raw.some((k) => k.summary) ? await sitesFromTemplate(member.agency_id, null).catch(() => null) : [];   // null: not read, which isn't none (builder item 1237)
+    for (const x of made || []) madeFrom[x.rec.kit_id] = (madeFrom[x.rec.kit_id] || 0) + 1;
     const kits = raw.map((k) => {
       const voice = (k.voice && typeof k.voice === 'object' ? k.voice : {}) as Record<string, unknown>;
       const row = {
@@ -924,8 +926,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
         from_name: names[String(k.created_from_site || '')] || '',
         brings: { offerings: Array.isArray(k.offerings) ? k.offerings.length : 0, faqs: Array.isArray(k.faqs) ? k.faqs.length : 0,
           voice: Object.values(voice).some((v) => String(v || '').trim()), colors: !!(k.colors && typeof k.colors === 'object' && Object.keys(k.colors).length) },
+        // builder item 1238: made before whole copies (Dec 27, 2026), it holds part of the look until it is made again
+        ...(k.whole === true || k.from ? {} : { older: true }),
       };
-      return k.summary && typeof k.summary === 'object' ? { ...row, kind: 'template', summary: k.summary, ...(k.setup && typeof k.setup === 'object' ? { setup: k.setup } : {}), sites: madeFrom[String(k.id).toLowerCase()] || 0 } : { ...row, kind: 'kit' };
+      return k.summary && typeof k.summary === 'object' ? { ...row, kind: 'template', summary: k.summary, ...(k.setup && typeof k.setup === 'object' ? { setup: k.setup } : {}), sites: made && (madeFrom[String(k.id).toLowerCase()] || 0) } : { ...row, kind: 'kit' };
     });
     return json({ data: kits, can_manage: can(member.role, 'manage_clients') }, 200, cors);
   }
@@ -956,8 +960,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ id, agency_id: member.agency_id, name, industry_key: payload.industry_key, payload, created_from_site: siteId, created_by: member.email }),
     }).catch(() => ({ ok: false, status: 0, json: null }));
-    const saved = w.ok ? !!w.json?.[0] : await savedAfterAll(w, `id=eq.${id}&agency_id=eq.${member.agency_id}`);
-    if (saved === null) return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Look on Templates before saving it again.' }, 502, cors);
+    const saved = w.ok ? !!w.json?.[0] : await savedAfterAll(w, `presence_starter_kits?id=eq.${id}&agency_id=eq.${member.agency_id}&select=id&limit=1`);
+    if (saved === null) {
+      await noteCopies(member.agency_id, `template ${id}`, (payload.layout?.media || []).map((m) => String(m.storage_path || '')));
+      return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Look on Templates before saving it again.' }, 502, cors);
+    }
     if (!saved) {
       // nothing half-kept: the photo copies made for it go back out
       if (payload.layout) await removeTemplatePhotos(member.agency_id, payload.layout.media.map((m) => String(m.storage_path || ''))).catch(() => 0);
@@ -967,7 +974,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   }
   // item 512, part two: a template made again from its site, and its changes sent on to the
   // sites made from it, ticked one by one (agency/kit_send.ts)
-  {
+  if (/^\/agency\/kits\/[0-9a-f-]{36}\/(refresh|changes|send)$/.test(route)) {
     const r = await handleKitSend(req, route, method, member, principal, cors);
     if (r) return r;
   }
@@ -987,9 +994,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (km && method === 'DELETE') {
       if (!can(member.role, 'manage_clients')) return forbid(cors);
       // item 166: a template's own photo copies go with it (only ever in its template folder)
-      const photos = ((await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}&select=media:payload->layout->media&limit=1`)).json?.[0]?.media || []) as Array<{ storage_path?: string }>;
-      const w = await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
-      if (!w.ok) return json({ error: 'cannot_tell', message: 'We can’t tell whether that was removed. Reload the page to see.' }, 502, cors);
+      const pq = await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}&select=media:payload->layout->media&limit=1`).catch(() => ({ ok: false, json: null }));
+      if (!pq.ok) return json({ error: 'read_failed', nothing: true, message: 'We couldn’t read that template just now, so it wasn’t removed. Try again in a moment.' }, 502, cors);   // removed, its copies would stay with nobody told (builder item 1237)
+      const photos = (pq.json?.[0]?.media || []) as Array<{ storage_path?: string }>;
+      const w = await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } }).catch(() => ({ ok: false, status: 0, json: null }));
+      if (!w.ok) {
+        await noteCopies(member.agency_id, `template ${km[1]}`, Array.isArray(photos) ? photos.map((m) => String(m?.storage_path || '')) : []);   // removed all the same, its photos are left
+        return json({ error: 'cannot_tell', message: 'We can’t tell whether that was removed. Reload the page to see.' }, 502, cors);
+      }
       if (!Array.isArray(w.json) || !w.json.length) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       const removed = Array.isArray(photos) && photos.length ? await removeTemplatePhotos(member.agency_id, photos.map((m) => String(m?.storage_path || ''))) : 0;
       return json({ data: { ok: true, photos_removed: removed } }, 200, cors);
@@ -1002,11 +1014,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!UUID_RE.test(siteId)) return json({ error: 'bad_request', message: 'A site_id is needed.' }, 400, cors);
       const ids = await agencySiteIds(member.agency_id, true);
       if (!ids.includes(siteId)) return json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
-      const kq = await svc(`presence_starter_kits?id=eq.${am[1]}&agency_id=eq.${member.agency_id}&select=payload,name,created_from_site&limit=1`);
+      const kq = await svc(`presence_starter_kits?id=eq.${am[1]}&agency_id=eq.${member.agency_id}&select=payload,name,created_from_site&limit=1`).catch(() => ({ ok: false, json: null }));
+      if (!kq.ok) return json({ error: 'read_failed', ...(await copyBegan(siteId) ? {} : { nothing: true }), message: 'We couldn’t read that template just now. Try again in a moment.' }, 502, cors);
       if (!kq.json?.[0]) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       const kit = kq.json[0].payload as KitPayload;
       const kitName = String(kq.json[0].name || '');
-      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, kit: { id: am[1], name: kitName }, studio: member, from: String(kq.json[0].created_from_site || '') }) }, 200, cors);
+      try {
+        return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, kit: { id: am[1], name: kitName }, again: b?.again === true, studio: member, from: String(kq.json[0].created_from_site || '') }) }, 200, cors);
+      } catch (e) { const stop = copyStopAnswer(e); if (!stop) throw e; return json(stop.body, stop.status, cors); }
     }
   }
 

@@ -294,7 +294,7 @@ test.describe('builder 921: removed posts in Versions', () => {
     let lost = true;
     await page.route(/\/presence-deleted\.js/, (route) => (lost ? route.abort('failed') : route.fallback()));
     await open(page, '#history', bothGone);
-    await expect(toast(page, 'Part of the editor didn’t load. Check your connection and try again.')).toBeVisible();
+    await expect(toast(page, 'Part of the editor didn’t load. Check your connection and try again, or refresh the page.')).toBeVisible();
     await expect(page.locator('#pubList')).not.toBeEmpty();
     await expect(page.locator('#deletedPagesBox')).toHaveCount(0);
     lost = false;

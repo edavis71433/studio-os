@@ -510,7 +510,8 @@ export async function ownerReplyTo(siteId: string): Promise<string> {
 // `via` says which rung answered, so an alert that reaches the studio can say why, and the
 // site can warn while no email is set (siteAlertWarning). Never throws.
 export type SiteAlertVia = 'business' | 'customer' | 'studio' | 'platform' | 'none';
-export interface SiteAlertRecipient { to: string; via: SiteAlertVia; ownerClientId: string; studioSiteId: string | null; businessName: string; unread?: true }   // unread (sales item 532): the site or its Business details couldn't be read, so who it is may be wrong
+/** `unread` (sales item 532, builder item 1299): the site or its Business details couldn't be read, so who it is may be wrong: ask again. */
+export interface SiteAlertRecipient { to: string; via: SiteAlertVia; ownerClientId: string; studioSiteId: string | null; businessName: string; unread?: true }
 export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecipient> {
   const out: SiteAlertRecipient = { to: '', via: 'none', ownerClientId: '', studioSiteId: null, businessName: '' };
   try {
@@ -535,7 +536,7 @@ export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecip
       const ops = String(Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
       if (ops) return { ...out, to: ops, via: 'platform' };
     }
-  } catch { /* nobody found: the caller warns */ }
+  } catch { out.unread = true; /* nobody found: the caller warns */ }
   return out;
 }
 

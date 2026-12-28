@@ -4233,9 +4233,9 @@ async function saveForms() {
   try {
     // Built from the saved list below, so section edits reach it first.
     if (!(await dcSavePendingEdits(true))) { whisper("topWhisper", "failed"); return; }
-    await settingsTurn(putForms);
-    whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();
-  } catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
+    await stepOut({ no: ++STEP_NO, form: 1 }, settingsTurn(putForms));   // builder item 1267: Undo waits for it
+    FORMS_SAVING = false; whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();   // it is in: the bar asks what still waits
+  } catch (err) { if (unsure(err)) FORMS_BASE = null; whisper("topWhisper", "failed"); toast(nice(err), true); }   // builder item 1171: no answer, so taken back it goes once more
   finally { FORMS_SAVING = false; }
 }
 async function putForms() {
@@ -4268,7 +4268,7 @@ async function putForms() {
   // Keep the content-block editor in sync. A section edit made while this was out is newer
   // than what came back: it stays, with the form change under it, and saves next.
   if (typeof BLOCKS_WORK !== "undefined") {
-    if (!blocksDirty()) { freshBlocks(currentBlocks()); if (FORMS_PAGE === DC_PAGE) dcHistoryRecord(); dcHistoryCommit(); }
+    if (!blocksDirty()) { freshBlocks(currentBlocks()); if (FORMS_PAGE === DC_PAGE) dcHistoryRecord(1); dcHistoryCommit(); }
     else if (FORMS_PAGE === DC_PAGE) { freshBlocks(JSON.parse(JSON.stringify(withForms(BLOCKS_WORK)))); dcHistoryRecord(); DC_HIST_LAST = sentList; updateUndoButtons(); blocksSaveSoon(); }
   }
   const ae = document.activeElement;
@@ -7952,7 +7952,8 @@ let IPE_LIVE_MSG = null;        // review fix 8: a save-outcome announcement tha
 // field commits collapses into ONE saveBlocks (= one undo checkpoint). If the
 // timer fires while a NEW session is active, the save defers to that session's
 // end — the save→srcdoc-reload cycle can never destroy an active contenteditable.
-function ipeSaveSoon() {
+function ipeSaveSoon(again) {
+  if (!again && dcStepPending()) DC_STEP_AT = ++STEP_NO;   // builder item 1267: its place among the steps is from now, not from when its save goes
   clearTimeout(IPE_SAVE_T);
   IPE_SAVE_T = setTimeout(() => {
     IPE_SAVE_T = null;
@@ -8168,7 +8169,7 @@ function ipeEnd() {   // restore the element's pre-session attributes + chrome
     Object.keys(s.prev).forEach((a) => { if (s.prev[a] == null) s.el.removeAttribute(a); else s.el.setAttribute(a, s.prev[a]); });
     ipeHideBar(s.doc);
   } catch (_) { /* the canvas may have reloaded under us — nothing to restore */ }
-  if (IPE_SAVE_PENDING) { IPE_SAVE_PENDING = false; ipeSaveSoon(); }   // the deferred burst-save resumes
+  if (IPE_SAVE_PENDING) { IPE_SAVE_PENDING = false; ipeSaveSoon(1); }   // the deferred burst-save resumes
   if (DP_REPAINT_HELD) { DP_REPAINT_HELD = false; dcCaptureScroll(); refreshDesignPreview(); }   // the repaint this session held off
   return s;
 }
@@ -8933,7 +8934,7 @@ async function ideRowEnd(s, save) {
   const was = r.md ? (s.base != null ? s.base : String(s.origText || "").trim()) : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
   const keep = () => { el.innerHTML = s.orig; ideRelease(); };
   // words that didn't save, typed back to what is saved: nothing waits any more
-  if (save && IDE_UNSAVED.has(key) && text === ideRowStored(r)) { ideRowDone(key); el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); return; }
+  if (save && IDE_UNSAVED.has(key) && asSaved("row:" + key, text === ideRowStored(r))) { ideRowDone(key); el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); return; }
   if (!save || text === was) return keep();
   if (!text && (r.field === "name" || r.field === "question" || r.field === "quote")) { keep(); toast("It needs some words, so it stays as it was.", true); return; }
   if (s.quoted) el.textContent = "“" + text + "”";
@@ -8958,10 +8959,11 @@ function ideRowStored(r) {
 function ideRowDone(key) { IDE_UNSAVED.delete(key); saveLanded("row:" + key); }
 function ideMarkUnsaved(el2) { el2.classList.add("dds-unsaved"); el2.setAttribute("title", "Not saved yet. Try again from the bar at the top."); }
 async function ideRowSave(r, text, quoted, html) {
-  const key = ideRowKey(r);
+  const key = ideRowKey(r), card = CARDS.get("editor:" + r.col + "/" + r.id);
+  if (card) card._fill({}, { [r.field]: text }, r.field);   // builder item 1171: the older words waiting in its card never go over these
   whisper("topWhisper", "saving");
   try {
-    const res = await api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text });
+    const res = await track("row:" + key, api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text }));
     const row = (S[r.col] || []).find((x) => x.id === r.id), was = { ...row };
     if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
     if (r.col === "offerings") svcCardFollows(row, was);   // builder item 859: not waited for here; dcSavePendingEdits does
@@ -8971,8 +8973,11 @@ async function ideRowSave(r, text, quoted, html) {
     whisper("topWhisper", "saved"); scheduleChangesRefresh();
     return true;
   } catch (err) {
+    if (err.newer) return true;   // newer words of the same are on their way: those count
+    if (asSaved("row:" + key, text === ideRowStored(r))) { ideRowDone(key); whisper("topWhisper", ""); toast(nice(err), true); return true; }
     IDE_UNSAVED.set(key, { col: r.col, id: r.id, field: r.field, kind: r.kind, md: r.md, text, quoted: !!quoted, html });
-    saveWaits("row:" + key, async () => { const w = IDE_UNSAVED.get(key); if (w && await ideRowSave(w, w.text, w.quoted, w.html)) { DP_REPAINT_HELD = true; ideRelease(); } });
+    const again = async () => { const w = IDE_UNSAVED.get(key); if (w && await ideRowSave(w, w.text, w.quoted, w.html)) { DP_REPAINT_HELD = true; ideRelease(); } };
+    again.gone = () => ideRowDone(key); saveWaits("row:" + key, again);
     whisper("topWhisper", "failed"); toast(nice(err), true);
     return false;
   }
@@ -9000,11 +9005,11 @@ function ideRowsPaint(doc) {
 // card's save that works never drew the page again either. Now a card's words waiting to save show
 // on the page, marked not saved, as words typed on the page do; once a card's save lands, first
 // time or on Try again, the page is drawn again from what was saved.
-// body: the card's words whose save failed; null: the card's save landed.
-function dcRowWords(col, id, body) {
+// body: the card's words whose save failed, or that were put back; landed: those the card saved.
+function dcRowWords(col, id, body, landed) {
   const kind = Object.keys(IDE_ROWS).find((k) => IDE_ROWS[k].col === col);
   const keys = kind ? IDE_ROWS[kind].parts.map((p) => ({ part: p, key: col + "/" + id + "/" + p[1] })) : [];
-  if (!body) { keys.forEach(({ key }) => { if (IDE_UNSAVED.has(key)) ideRowDone(key); }); refreshDesignPreview(); return; }
+  if (landed) { keys.forEach(({ part, key }) => { if (part[1] in body && IDE_UNSAVED.has(key)) ideRowDone(key); }); refreshDesignPreview(); return; }
   const doc = dcFrameDoc(), row = (S[col] || []).find((x) => x.id === id) || {};
   keys.forEach(({ part, key }) => {
     const field = part[1]; if (!(field in body)) return;
@@ -9611,7 +9616,7 @@ function dcInjectCanvas(doc, main, live) {
   // handle can't be restored, so drop it and let a deferred burst-save through.
   if (IPE) { IPE = null; dcTypingSync(); }
   if (IDE && IDE.doc !== doc) ideEnd(true);   // a redraw is held while one is open, so this is a safety net: the typed words still save
-  if (IPE_SAVE_PENDING) { IPE_SAVE_PENDING = false; ipeSaveSoon(); }
+  if (IPE_SAVE_PENDING) { IPE_SAVE_PENDING = false; ipeSaveSoon(1); }
   // review fix 8: the save outcome was announced into the doc this repaint just
   // replaced — re-announce it once into the fresh document's live region.
   if (IPE_LIVE_MSG) { ipeAnnounce(doc, IPE_LIVE_MSG); IPE_LIVE_MSG = null; }

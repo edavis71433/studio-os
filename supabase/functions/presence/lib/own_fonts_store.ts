@@ -4,7 +4,8 @@
 // An upload rides the Styles save (PUT /dev/customization, routes/dev.ts), so only the people who
 // may restyle the site can add or remove one. lib/own_fonts.ts holds the rules.
 import { BUCKET } from './media.ts';
-import { svc } from './db.ts';
+import { svc, savedAfterAll } from './db.ts';
+import { noteLeftBehind } from './undo_left.ts';
 import { normalizeOwnFonts, familyName, cssName, fontKind, FONT_MIME, MAX_FONT_BYTES, MAX_OWN_FONTS, FONT_TYPE_WORDS, type OwnFont, type FontWeight } from './own_fonts.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -66,8 +67,13 @@ async function changeFonts(siteId: string, now: Stored | null, change: (fonts: O
     const w = await (now.row
       ? svc(`presence_settings?site_id=eq.${siteId}&updated_at=${now.at ? 'eq.' + encodeURIComponent(now.at) : 'is.null'}&select=site_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) })
       : svc('presence_settings?on_conflict=site_id&select=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, ...body }) })).catch(() => null);
-    if (!w?.ok) break;
-    if (!Array.isArray(w.json) || !w.json.length) continue;   // saved by someone else in between
+    if (!w?.ok) {
+      // builder item 1239: the list can have saved though the answer was an error, or never came
+      const list = (fonts: OwnFont[]) => JSON.stringify(fonts.map((f) => [f.id, f.family, f.css, f.files['400']?.path, f.files['700']?.path]));
+      const saved = await savedAfterAll(w || {}, `presence_settings?site_id=eq.${siteId}&select=own_fonts&limit=1`, (r) => list(normalizeOwnFonts((r.json as Array<{ own_fonts?: unknown }>)[0]?.own_fonts)) === list(next.fonts));
+      if (saved === null) return { ok: false, status: 502, error: 'cannot_tell', message: 'We can’t tell whether that saved. Reload the page to see your fonts.' };
+      if (!saved) break;
+    } else if (!Array.isArray(w.json) || !w.json.length) continue;   // saved by someone else in between
     if (next.drop.length) await remove(next.drop);
     return { ok: true, fonts: next.fonts };
   }
@@ -112,7 +118,7 @@ export async function saveOwnFont(siteId: string, body: Record<string, unknown>,
   if ('ok' in room) return room;   // no room: said before the file goes up
   if (!(await put(path, bytes, FONT_MIME[ext]))) return { ok: false, status: 502, error: 'write_failed', message: 'The file didn’t save. Please try again.' };
   const saved = await changeFonts(siteId, now, add, remove);
-  if (!saved.ok) await remove([path]);
+  if (!saved.ok) await (saved.error === 'cannot_tell' ? noteLeftBehind('a font file', `the answer about a font was lost, so ${path} may be one that no site names`) : remove([path]));
   return saved;
 }
 

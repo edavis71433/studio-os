@@ -47,6 +47,38 @@ const SID = '11111111-1111-4111-8111-111111111111';
   db.reset({ presence_settings: [] }); put = [];
   const fresh = await saveOwnFont(SID, font('Acme Sans'), together(1));
   ok('852: a site with no settings yet gets its first font', fresh.ok && names() === 'Acme Sans', JSON.stringify(fresh));
+
+  // builder item 1239: the answer to a save was an error, or never came, and the save had landed. The font's file was
+  // taken out then, with the site's list still naming it, so its words fell back to another font.
+  const real = globalThis.fetch, FILE = `fonts/${SID}/11111111-2222-4333-8444-555555555555.woff2`;
+  const FIRST = { id: 'aaaaaaaaaaaaaaaa', family: 'First Face', css: 'Own First Face', files: { 400: { path: FILE, ext: 'woff2' } } };
+  const lose = async (body, { landed, status = 0, unread = false, fonts = null }) => {
+    start(fonts); let lost = 0;
+    globalThis.fetch = async (url, init = {}) => {
+      const settings = String(url).includes('/rest/v1/presence_settings'), write = settings && (init.method || 'GET') !== 'GET';
+      if (settings && !write && lost && unread) return new Response('{"message":"busy"}', { status: 503 });
+      if (!write) return real(url, init);
+      lost++;
+      if (landed) await (await real(url, init)).body?.cancel();
+      if (!status) throw new TypeError('connection closed before the answer');
+      return new Response('{"message":"no"}', { status });
+    };
+    const r = await saveOwnFont(SID, body, together(1)).catch((e) => ({ threw: String(e) }));
+    globalThis.fetch = real;
+    return { r, names: names(), gone: gone.length, whole: kept().every((f) => !gone.includes(f.files['400'].path)) };
+  };
+  for (const [how, x] of [['an error', { status: 500 }], ['nothing', {}]]) {
+    let a = await lose(font('Acme Sans'), { ...x, landed: true });
+    ok(`1239: a font whose save landed and was answered with ${how} is added, and its file stays`, a.r.ok === true && a.names === 'Acme Sans' && a.gone === 0, JSON.stringify(a));
+    a = await lose({ remove_own_font: FIRST.id }, { ...x, landed: true, fonts: [FIRST] });
+    ok(`1239: a font whose removal landed and was answered with ${how} is gone, and its file with it`, a.r.ok === true && a.names === '' && a.gone === 1, JSON.stringify(a));
+  }
+  let a = await lose(font('Acme Sans'), { status: 400, landed: false });
+  ok('1239: one that was refused is not there, and its file goes', a.r.error === 'write_failed' && a.names === '' && a.gone === 1, JSON.stringify(a));
+  for (const [what, x] of [['no answer, and it isn’t there yet', { landed: false }], ['an error, and then no look at the list', { landed: true, status: 500, unread: true }]]) {
+    a = await lose(font('Acme Sans'), x);
+    ok(`1239: ${what}: it says that it can’t tell, and the file stays`, a.r.ok === false && a.r.error === 'cannot_tell' && a.r.message === 'We can’t tell whether that saved. Reload the page to see your fonts.' && a.gone === 0, JSON.stringify(a));
+  }
 }
 
 // ── 482: "What you can book" on a new site's Book a visit page holds their own services, never the layout's words ──

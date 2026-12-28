@@ -9,6 +9,8 @@ import { API, PAGE_HTML, SECTIONS, SETTINGS } from './helpers/editor';
 const PART = /\/presence-edit\.js(\?|$)/;
 // builder item 979: what the Pages card's lower rows open is a part of its own, which that card brings
 const PAGES_PART = /\/presence-pages\.js(\?|$)/;
+// builder item 1171: and so are the three questions of the search setup sheet, which its button brings
+const SETUP_PART = /\/presence-search-setup\.js(\?|$)/;
 
 /** Hold Edit mode's part (or another) until release(); `refuse` answers it with a failure instead. */
 async function holdPart(page: Page, how: { refuse?: boolean; part?: RegExp } = {}) {
@@ -163,5 +165,34 @@ test.describe('the editor in parts (item 38)', () => {
     part.allow();
     await card(page).locator('#pcNotFound').click();
     await expect(card(page).locator('#pcNotFoundPane')).toBeVisible();
+  });
+
+  test('the search setup sheet comes with the first press: two presses on a slow line ask once and open it once', async ({ page }) => {
+    const part = await holdPart(page, { part: SETUP_PART });
+    await openEditor(page, '#search');
+    const button = page.locator('#btnSeoSetup'), sheet = page.locator('#seoSetup');
+    await expect(button).toBeVisible();
+    expect(part.asked(), 'the page itself doesn’t ask for it').toBe(0);
+    await button.click();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await button.click();
+    await expect(sheet).toBeHidden();
+    part.release();
+    await expect(sheet).toBeVisible();
+    await expect(page.locator('#sw-name')).toBeFocused();
+    await expect(button).not.toHaveAttribute('aria-busy', 'true');
+    expect(part.asked()).toBe(1);
+  });
+
+  test('a search setup sheet that can’t come says so in a sentence, and the next press opens it', async ({ page }) => {
+    const part = await holdPart(page, { part: SETUP_PART, refuse: true });
+    await openEditor(page, '#search');
+    await page.locator('#btnSeoSetup').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Part of the editor didn’t load. Check your connection and try again, or refresh the page.' })).toBeVisible();
+    await expect(page.locator('#seoSetup')).toBeHidden();
+    part.allow();
+    await page.locator('#btnSeoSetup').click();
+    await expect(page.locator('#seoSetup')).toBeVisible();
+    expect(part.asked()).toBe(2);
   });
 });

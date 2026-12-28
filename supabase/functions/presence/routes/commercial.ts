@@ -20,6 +20,7 @@ import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service
 import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
 import { cameOf, tag } from '../lib/reminder_once.ts';   // sales item 422
+import { idFrom } from '../lib/one_time_id.ts';
 import type { SendResult } from '../commerce/account.ts';   // sales item 210: a reply can say why its email didn’t go
 import { buildActivityDetail } from '../crm/deal_activity.ts';
 import { decideWritePlan } from '../connected/writestore.ts';
@@ -235,8 +236,12 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     const spam = !!why2;
     const ipHash2 = await hashIp(req);
     const src = String((rawMap as any)?.source_page ?? '').slice(0, 300);
+    // builder item 1299: a message is kept once and told about once, the same way for every form (loaded when one is sent)
+    const { arrivedBefore, keepMessage } = await import('../lib/message_once.ts');
+    // builder item 543: a form with its own "send its alerts to" addresses tells those people
+    const tell = (m: { id: string; files: number }) => tellAbout(siteId, { ...m, form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, notify: def.notify, form_title: def.title }, fv.sub.words);
     // item 131: a send that already arrived (a retry after no answer, a double tap) isn't stored twice
-    if (!spam && await alreadyArrived(siteId, fv.sub)) return toPage && siteOrigin ? redirectTo(def.redirect_url || '/thanks/') : ok200(def.confirmation_text || FORM_THANKS, def.redirect_url ? { redirect: def.redirect_url } : {});
+    if (!spam && await arrivedBefore(siteId, fv.sub, def.id, tell)) return toPage && siteOrigin ? redirectTo(def.redirect_url || '/thanks/') : ok200(def.confirmation_text || FORM_THANKS, def.redirect_url ? { redirect: def.redirect_url } : {});
     // item 147: a person's photos and PDFs are kept privately; a send judged spam keeps none
     const entries = spam ? [] : fileFields.flatMap((k) => (fv.sub.values[k] ? (sentFiles[k] || []) : []).map((file) => ({ key: k, file })));
     let keptFiles: StoredFile[] = [];
@@ -256,20 +261,10 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     const keep: Record<string, unknown> = { ...fv.sub.values, __form: def.id };
     if (keptFiles.length) keep.__files = keptFiles;
     if (why2) keep.__spam = { reason: why2 };
-    const ins2 = await svc('presence_form_submissions?select=id', {
-      method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ site_id: siteId, form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, fields: keep, source_page: src, spam, ip_hash: ipHash2 }),
-    });
-    if (!ins2.ok) {
-      // round eight, review L05 #2: the message didn't save, so its files go again (nothing else would ever remove them)
-      if (keptFiles.length) await removeFormFiles(keptFiles.map((f) => f.path)).catch(() => false);
+    if (!await keepMessage({ site_id: siteId, form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, fields: keep, source_page: src, spam, ip_hash: ipHash2 }, keptFiles, tell)) {
       if (toPage && siteOrigin) return await notSent('try_again');
       return json({ error: 'write_failed', message: TRY_AGAIN }, 502, cors);
     }
-    // sales item 201: the edge runtime is told to finish the alert and the reply after the answer goes
-    // builder item 543: a form with its own "send its alerts to" addresses tells those people
-    if (!spam && !fv.sub.email && fv.sub.phone) runAfterResponse(ensurePhoneContact(siteId, String(fv.sub.phone), String(fv.sub.name || '')).catch(() => null));   // builder 832
-    if (!spam) { runAfterResponse(notifyOwnerOfLead(siteId, { id: String(ins2.json?.[0]?.id || ''), form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, files: keptFiles.length, notify: def.notify, form_title: def.title }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, { name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.words }).catch(() => {})); }
     if (toPage && siteOrigin) return redirectTo(def.redirect_url || '/thanks/');
     // the page's sender goes on to the owner's own thank-you address when the form has one
     return ok200(def.confirmation_text || FORM_THANKS, def.redirect_url ? { redirect: def.redirect_url } : {});
@@ -286,17 +281,14 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
   // item 140: the time ticket, the words and the owner's marks (lib/form_check.ts)
   const why = await judgeSend(siteId, { trap: v.spam, ticket: (rawMap as any)?._tk, email: v.sub.email, name: v.sub.name, message: v.sub.message });
 
-  if (!why && await alreadyArrived(siteId, v.sub)) return toPage && siteOrigin ? redirectTo('/thanks/') : ok200(FORM_THANKS);
-  const ins = await svc('presence_form_submissions?select=id', {
-    method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: siteId, form_kind: v.sub.form_kind, name: v.sub.name, email: v.sub.email, phone: v.sub.phone, message: v.sub.message, fields: why ? { ...v.sub.fields, __spam: { reason: why } } : v.sub.fields, source_page: v.sub.source_page, spam: !!why, ip_hash: ipHash }),
-  });
-  if (!ins.ok) {
+  // builder item 1299: kept once and told about once, as the forms above are
+  const { arrivedBefore, keepMessage } = await import('../lib/message_once.ts');
+  const tell = (m: { id: string; files: number }) => tellAbout(siteId, { ...v.sub, ...m }, v.sub.message);
+  if (!why && await arrivedBefore(siteId, v.sub, '', tell)) return toPage && siteOrigin ? redirectTo('/thanks/') : ok200(FORM_THANKS);
+  if (!await keepMessage({ site_id: siteId, form_kind: v.sub.form_kind, name: v.sub.name, email: v.sub.email, phone: v.sub.phone, message: v.sub.message, fields: why ? { ...v.sub.fields, __spam: { reason: why } } : v.sub.fields, source_page: v.sub.source_page, spam: !!why, ip_hash: ipHash }, [], tell)) {
     if (toPage && siteOrigin) return await notSent('try_again');
     return json({ error: 'write_failed', message: TRY_AGAIN }, 502, cors);
   }
-  if (!why) { runAfterResponse(notifyOwnerOfLead(siteId, { ...v.sub, id: String(ins.json?.[0]?.id || '') }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, v.sub).catch(() => {})); }
-  if (!why && !v.sub.email && v.sub.phone) runAfterResponse(ensurePhoneContact(siteId, String(v.sub.phone), String(v.sub.name || '')).catch(() => null));   // builder 832: a phone-only visitor becomes a contact // best-effort, non-blocking (sales item 201: finished after the answer)
   if (toPage && siteOrigin) return redirectTo('/thanks/');       // spam included — bots see success
   return ok200(FORM_THANKS);
 }
@@ -394,18 +386,6 @@ export async function handleJoinPost(req: Request, cors: Record<string, string>)
 export const FORM_THANKS = 'Thank you, your message was sent. We’ll get back to you soon.';
 /** Item 203: what a visitor is told when the site's room for form files is full. */
 export const SITE_FULL = 'This form can’t take files just now. Send your message without them, or email the business.';
-
-/** Item 131: the same words from the same person to the same site in the last ten
- *  minutes already arrived. The page's sender gives up after 15 seconds with no answer
- *  and invites a second try, and a slow answer may still have stored the first. */
-export const RESEND_WINDOW_MIN = 10;
-async function alreadyArrived(siteId: string, sub: { email: string; phone: string; message: string }): Promise<boolean> {
-  const who = sub.email ? `email=eq.${encodeURIComponent(sub.email)}` : (sub.phone ? `phone=eq.${encodeURIComponent(sub.phone)}` : '');
-  if (!who || !sub.message) return false;
-  const since = new Date(Date.now() - RESEND_WINDOW_MIN * 60_000).toISOString();
-  const r = await svc(`presence_form_submissions?site_id=eq.${siteId}&${who}&created_at=gte.${since}&select=message&order=created_at.desc&limit=5`);
-  return Array.isArray(r.json) && r.json.some((row: any) => String(row?.message ?? '') === sub.message);
-}
 
 /** The Enquiries queue answers the newest FORM_INBOX_PAGE; `more` says it was cut (bug hunt C15). */
 export const FORM_INBOX_PAGE = 100;
@@ -740,8 +720,9 @@ export async function hashIp(req: Request): Promise<string> {
  *  ONE short email, right now, on the owner's brand, saying exactly the sentence
  *  Settings shows (enquiryAckCopy — pinned by test), or the owner's own words.
  *  On for a new site since 0175 (sales item 87); no email on the enquiry →
- *  nothing to send; never blocks the submit. */
-async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: string; phone?: string; message?: string }): Promise<boolean> {
+ *  nothing to send; never blocks the submit. Builder item 1299: `id`, the message's number, is the email's key, so a
+ *  second try sends no second one, on the next day either. */
+async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: string; phone?: string; message?: string }, id: string): Promise<boolean> {
   if (!sub.email) return false;
   // Builder item 934: whoever wrote in becomes a contact whatever the reply does. It was made just before the email, so a
   // site with the reply switched off, or someone on the do-not-send list, had none until somebody answered them.
@@ -764,7 +745,22 @@ async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: st
   const copy = enquiryAckCopy({ name: sub.name, studio: studio || brand.name, words: auto.auto_ack_message });
   // they wrote in; this is the reply they are waiting for, from the business they wrote to (sales item 78)
   // item 87: a copy of what they wrote, so the email is proof it arrived (links taken out, lib/follow_ups.ts)
-  return await sendEmail(sub.email, copy.subject, `${wordsHtml(copy.sentence)}${quoteBlock(sub.message)}${copy.footer ? `<p style="color:#6b6478;font-size:13px">${esc(copy.footer)}</p>` : ''}`, brand, { critical: true, asBusiness: true, siteId });
+  return await sendEmail(sub.email, copy.subject, `${wordsHtml(copy.sentence)}${quoteBlock(sub.message)}${copy.footer ? `<p style="color:#6b6478;font-size:13px">${esc(copy.footer)}</p>` : ''}`, brand, { critical: true, asBusiness: true, siteId, key: `enquiry-ack-${id}` });
+}
+
+/** Builder item 1299: everything a kept message sets off, each thing once by the message's number, whoever comes by with
+ *  it and however often: the person becomes a contact, the owner is told, and the writer has their reply. */
+async function tellAbout(siteId: string, m: Lead & { id: string }, words: string): Promise<void> {
+  const { later, wait } = await import('../lib/message_once.ts');
+  // builder 832: a phone-only visitor becomes a contact too
+  const person = !m.email && m.phone ? idFrom(`contact|${m.id}`).then((id) => ensurePhoneContact(siteId, String(m.phone), String(m.name || ''), id)).catch(() => null) : null;
+  const reply = acknowledgeEnquiry(siteId, { name: m.name, email: m.email, phone: m.phone, message: words }, m.id).catch(() => false);
+  const did = new Set<string>();
+  for (let i = 0; i <= later.waits.length; i++) {
+    if (await notifyOwnerOfLead(siteId, m, did, i === later.waits.length).catch(() => false)) break;
+    if (i < later.waits.length) await wait(later.waits[i]);
+  }
+  await Promise.all([person, reply]);
 }
 
 /** Sales item 201: where the alert's button and the phone's notice open: that enquiry, picked in
@@ -783,7 +779,10 @@ export function enquiryNoticeCopy(sub: { form_kind?: string; name?: string; emai
     body: words ? `“${words.length > 110 ? words.slice(0, 109).trimEnd() + '…' : words}”` : 'They left their details through your website.',
   };
 }
-export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: string; name: string; email: string; phone: string; message: string; files?: number; notify?: string[]; form_title?: string }) {
+export interface Lead { id?: string; form_kind: string; name: string; email: string; phone: string; message: string; files?: number; notify?: string[]; form_title?: string }
+/** Tells the owner about one message. True when that is done, false when something is worth another try (builder item
+ *  1299): `did` keeps what is done, so nothing is done again, and `last` says there is no try after this one. */
+export async function notifyOwnerOfLead(siteId: string, sub: Lead, did: Set<string> = new Set(), last = true): Promise<boolean> {
   // Sales item 201 (Nov 22 review): the owner heard nothing on their phone until a day later (and
   // only if the enquiry still sat unanswered), the email's button opened an empty record page, and
   // with no email in Business details no email went at all. Now: (1) a notice is raised the moment
@@ -796,19 +795,24 @@ export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form
   // Builder item 515: the one rule for every site alert, Business details, then the customer's
   // own email (any of the four places it is kept), then the studio that looks after the site
   const alertTo = await siteAlertRecipient(siteId);
+  if (alertTo.unread && !last) return false;   // whose site it is couldn't be read, which is never "nobody's"
+  let done = true;
   const { ownerClientId } = alertTo;
   // Builder item 543: a form that names its own people (up to three) tells them in place of the
   // site's usual address; the owner's phone notice still goes, as it does for every enquiry
   const own = cleanNotify(sub.notify);
   const to = own.length ? own[0] : alertTo.to;
-  if (sub.id && ownerClientId) {
-    const { raiseNotice } = await import('../lib/notice.ts');
-    await raiseNotice({ siteId, clientId: ownerClientId, kind: 'website_enquiry', period: `lead:${sub.id}`, status: 'dismissed', push: true, ...enquiryNoticeCopy(sub) }).catch(() => false);
+  if (sub.id && ownerClientId && !did.has('notice')) {
+    const { raiseNoticeDetailed } = await import('../lib/notice.ts');
+    if (await raiseNoticeDetailed({ siteId, clientId: ownerClientId, kind: 'website_enquiry', period: `lead:${sub.id}`, status: 'dismissed', push: true, ...enquiryNoticeCopy(sub) }) === 'failed') done = false;
+    else did.add('notice');
   }
-  if (!to) { console.warn(`[lead-alert] nobody to tell about an enquiry on site ${siteId}: no email in Business details, on the customer or at a studio (non-fatal)`); return; }
+  if (!to && !last && !did.has('nobody')) { did.add('nobody'); return false; }   // asked once more: a read further down may have failed
+  if (!to) { console.warn(`[lead-alert] nobody to tell about an enquiry on site ${siteId}: no email in Business details, on the customer or at a studio (non-fatal)`); return done; }
   // builder item 449: past 20 alerts this hour for this site, the rest wait for one summary an hour
   const { ownerAlertGate } = await import('../lib/owner_alerts.ts');
-  if (!(await ownerAlertGate(siteId, ownerClientId))) return;
+  if (!did.has('gate') && !did.has('held')) did.add(await ownerAlertGate(siteId, ownerClientId) ? 'gate' : 'held');
+  if (did.has('held')) return done;
   const sc = own.length ? { why: '' } : alertForStudio(alertTo, '');   // the "why this came to you" line, when the studio is told
   const who = [sub.name, sub.email, sub.phone].filter(Boolean).join(' · ');
   const brand = await loadEmailBrand(siteId);   // BR-1: on the owner's brand
@@ -825,9 +829,16 @@ export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form
   // builder item 543: each of the form's own people gets it, told why it came to them
   const formLine = own.length ? `<p style="color:#6b6478;font-size:13px">The “${esc(sub.form_title || 'enquiry')}” form on your website sends its enquiries to this address.</p>` : '';
   for (const addr of own.length ? own : [String(to)]) {
-    await sendEmail(addr, `New ${sub.form_kind} from ${where}`,
-      `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message).replace(/\r?\n/g, () => '<br>')}</p>${filesLine}${sc.why}${formLine}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
+    if (did.has(addr)) continue;
+    // builder item 1299: the message's number is the email's key, so the sending service takes it once, and one that may
+    // not have reached it can be sent again
+    const key = sub.id ? `enquiry-alert-${sub.id}-${tag(addr)}` : undefined, result: SendResult = {};
+    const went = await sendEmail(addr, `New ${sub.form_kind} from ${where}`,
+      `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message).replace(/\r?\n/g, () => '<br>')}</p>${filesLine}${sc.why}${formLine}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true, key, result });
+    if (!went && key && (result.why === 'no_answer' || result.status === 429 || Number(result.status) >= 500)) done = false;
+    else did.add(addr);
   }
+  return done;
 }
 
 // ═══ FD-3 · Approval → notify → one-tap approve ══════════════════════════════

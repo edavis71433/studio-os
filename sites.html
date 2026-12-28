@@ -595,7 +595,7 @@
       <p class="note">This sets them up as a new customer and emails them a sign-in link, as Add a customer does. Their site starts with this one’s pages and sections, with their words and photos (the first 80 photos and files), the menu and the look, plus the services and FAQs it shows (without the services’ own photos) and its voice. This business’s name in the words becomes theirs. Business details, reviews, posts and contacts are never copied, and nothing on this site changes.</p>
       <div class="row2"><button type="button" class="btn ghost" id="dup-cancel">Cancel</button><button type="submit" class="btn" id="dup-submit">Duplicate + invite</button></div>
     </div>
-    <div id="dup-done" style="display:none"></div>
+    <div id="dup-done" aria-live="polite" style="display:none"></div>
   </form>
 </dialog>
 
@@ -1972,28 +1972,32 @@ function leftLine(p,skipped){
   const n=(c)=>c+' photo'+(c===1?'':'s'),over=Number(p&&p.photos_over)||0,bad=Number(p&&p.photos_failed)||0,out=(Array.isArray(skipped)?skipped:[]).map(String).filter(Boolean);
   return [over?'A copy takes the first '+LEFT_MAX+' photos and files, so '+over+' stayed behind.':'',bad?n(bad)+' couldn’t be copied.':'',out.length?'Not brought over: '+esc(out.join('; '))+'.':''].filter(Boolean).map(x=>' '+x).join('');
 }
+// builder item 1231: what is said when no answer came to a copy. The server goes on without us, so another press waits for it, then goes on too.
+const HALF='some of it may be there. Give it two minutes, then try again: it goes on from what is there.';
 // The copy step on its own. A dropped connection here is a failed COPY, never a failed
 // set-up: the customer already exists, so the answer says so and offers the copy again.
 async function dupCopy(src,made){
-  let k=await apiSend('POST','/agency/sites/'+encodeURIComponent(src.site_id)+'/duplicate',{site_id:made.site_id});
-  if(k.status===0)k=null;   // no answer at all: "we lost the connection while copying"
+  const k=await apiSend('POST','/agency/sites/'+encodeURIComponent(src.site_id)+'/duplicate',{site_id:made.site_id});
   const invite=made.invited===false?'The invitation email to '+esc(made.email)+' didn’t go out — share their sign-in page instead.':'Invitation sent to '+esc(made.email)+'.';
-  if(k&&k.ok){const a=(k.body&&k.body.data)||{},pg=a.pages||null;const n=(c,w)=>c+' '+w+(c===1?'':'s');
+  if(k.ok){const a=(k.body&&k.body.data)||{},pg=a.pages||null;const n=(c,w)=>c+' '+w+(c===1?'':'s');
     const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',pg&&pg.menu?'the menu':'',a.look?'the '+a.look+' look':'',a.applied&&a.applied.offerings?n(a.applied.offerings,'service'):'',a.applied&&a.applied.faqs?n(a.applied.faqs,'FAQ'):'',a.applied&&a.applied.voice?'the voice':'',a.applied&&a.applied.colors?'the colors':''].filter(Boolean);
     // item 145: copied words and photos wait to be changed or kept before the new site can publish
     const after=pg?' Before you publish, change what belongs to '+esc(src.name||'this site')+', or keep it from the new site’s card.':'';
-    return{copied:true,heading:'Site duplicated',line:esc(made.business_name)+'’s site starts with '+esc(got.length?got.join(', '):'this site’s setup')+'.'+leftLine(pg,a.skipped)+after+' '+invite};}
-  const why=k&&k.body&&k.body.message?esc(k.body.message):(k?'Copying the setup didn’t go through.':'We lost the connection while copying the setup.');
-  return{copied:false,heading:'Set up, but nothing was copied',line:why+' Their account is ready. '+invite};
+    return{copied:true,part:!!a.unfinished,heading:a.unfinished?'Duplicated, but not all of it came':'Site duplicated',line:esc(made.business_name)+'’s site starts with '+esc(got.length?got.join(', '):'this site’s setup')+'.'+leftLine(pg,a.skipped)+after+' '+invite};}
+  // "nothing" only when that is known: the server says so, or refused before it began; never after a press that may have left some
+  const b=k.body||{},going=b.error==='still_copying',none=!made.maybe&&(b.nothing===true||(k.status>=400&&k.status<500&&!going));
+  if(!none)made.maybe=true;
+  const why=!k.status?'We lost the connection while copying, so '+HALF:!b.message?'Copying stopped, and '+HALF:esc(b.message)+(none||going?'':' Some of it may be there already.');
+  return{copied:false,heading:none?'Set up, but nothing was copied':going?'Set up, and maybe still copying':'Set up, but we can’t tell what was copied',line:why+' Their account is ready. '+invite};
 }
 function paintDupDone(src,res){
   $('dup-fields').style.display='none';
   const done=$('dup-done');
-  done.innerHTML='<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">'+esc(res.heading)+'</h3><p>'+res.line+'</p></div><div class="row2">'+(res.retry?'<button type="button" class="btn ghost" id="dup-again">Try copying again</button>':'')+'<button type="button" class="btn" id="dup-close">Done</button></div>';
+  done.innerHTML='<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">'+esc(res.heading)+'</h3><p>'+res.line+'</p></div><div class="row2">'+(res.retry?'<button type="button" class="btn ghost" id="dup-again">'+(res.part?'Copy the rest':'Try copying again')+'</button>':'')+'<button type="button" class="btn" id="dup-close">Done</button></div>';
   done.style.display='';
   const cl=$('dup-close');if(cl){cl.focus();cl.onclick=()=>$('dupDlg').close();}
   const ag=$('dup-again');if(ag)ag.onclick=async()=>{if(DUP_BUSY||!DUP_MADE)return;DUP_BUSY=true;ag.disabled=true;ag.textContent='Copying…';
-    const again=await dupCopy(src,DUP_MADE);DUP_BUSY=false;paintDupDone(src,{...again,retry:!again.copied});if(again.copied)load(true);else toast('The copy didn’t go through this time either.',true);};
+    const again=await dupCopy(src,DUP_MADE);DUP_BUSY=false;paintDupDone(src,{...again,retry:!again.copied||again.part});if(again.copied)load(true);};
 }
 $('dupForm').onsubmit=async(e)=>{
   e.preventDefault();if(DUP_BUSY)return;
@@ -2011,7 +2015,7 @@ $('dupForm').onsubmit=async(e)=>{
     if(!r.ok){toast((r.body&&r.body.message)||'We couldn’t set them up just now.',true);return;}
     if(d.requested||d.already_exists)res={heading:'Nothing was copied',line:esc(business_name)+' already has a Studio OS account, so their site isn’t new. Duplicate only starts a new site.'};
     else if(!d.site_id)res={heading:'Set up, but nothing was copied',line:'Their account is ready, but their new site didn’t come back to us, so there was nothing to copy onto. Nothing else went wrong.'};
-    else{DUP_MADE={site_id:d.site_id,business_name,email,invited:d.invited};const c=await dupCopy(src,DUP_MADE);res={...c,retry:!c.copied};}
+    else{DUP_MADE={site_id:d.site_id,business_name,email,invited:d.invited};const c=await dupCopy(src,DUP_MADE);res={...c,retry:!c.copied||c.part};}
   }finally{DUP_BUSY=false;if(!res){btn.disabled=false;btn.textContent='Duplicate + invite';}}
   if(!res)return;
   paintDupDone(src,res);
@@ -2702,7 +2706,7 @@ $('new-draft').addEventListener('change',npvNote);
 function newKitLine(k,w){
   if(!k)return'';
   const tpl=(KITS.find(x=>x.id===k.id)||{}).kind==='template';
-  if(k.failed)return'“'+esc(k.name)+'” didn’t apply. The site is ready without it.';
+  if(k.failed)return k.part?'We can’t tell whether “'+esc(k.name)+'” came over whole: '+HALF:'“'+esc(k.name)+'” didn’t apply. The site is ready without it.';
   const a=k.applied||{},pg=k.layout&&k.layout.applied?k.layout:null,n=(c,w)=>c+' '+w+(c===1?'':'s');
   // item 512: and the set-up that landed (lib/kit_setup.ts), switched off
   const su=(k.setup&&k.setup.applied)||{};
@@ -2766,8 +2770,8 @@ function paintNewDone(d,name){
   const open=META.can_open?`<a class="btn" id="new-open" href="${esc(scoped('/presence.html',d.site_id))}${moving?'#search':''}" style="text-decoration:none;display:inline-flex;align-items:center">Open the editor</a>`:'';
   // builder item 241: made for a customer, the way back is their profile, where Invite to their portal is
   const prof=d.for_customer?`<a class="btn" id="new-profile" href="/crm.html?client=${encodeURIComponent(d.site_id)}" style="text-decoration:none;display:inline-flex;align-items:center">Back to their profile</a>`:'';
-  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${start?`<p id="new-start-line">${start}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit,newWords(d))}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Google tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
-    +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try “'+esc(kit.name)+'” again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
+  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${start?`<p id="new-start-line">${start}</p>`:''}${kit?`<p id="new-kit-line" role="status">${newKitLine(kit,newWords(d))}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Google tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
+    +`<div class="row2">${kit&&(kit.failed||kit.unfinished)?'<button type="button" class="btn ghost" id="new-kit-again">'+(kit.failed?'Try “'+esc(kit.name)+'” again':'Bring the rest')+'</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
   done.style.display='';
   const cl=$('new-close');if(cl)cl.onclick=()=>$('newDlg').close();
   // builder item 566: the first-publish steps, under the card's words (filled by paintGoLive)
@@ -2776,10 +2780,15 @@ function paintNewDone(d,name){
   // bug hunt A4's rule: a kit that didn't apply gets a real retry, on the site just made
   const ka=$('new-kit-again');if(ka)ka.onclick=async()=>{
     if(NEW_BUSY)return;NEW_BUSY=true;ka.disabled=true;ka.textContent='Applying…';
-    let r=null;try{r=await apiSend('POST','/agency/kits/'+encodeURIComponent(kit.id)+'/apply',{site_id:d.site_id});}catch(_){r=null;}
+    const r=await apiSend('POST','/agency/kits/'+encodeURIComponent(kit.id)+'/apply',{site_id:d.site_id,again:true});
     NEW_BUSY=false;
-    if(r&&r.ok){const a=(r.body&&r.body.data)||{};$('new-kit-line').innerHTML=newKitLine({...a,id:kit.id,name:kit.name},newWords(d));ka.remove();toast(kit.name+' applied.');}
-    else{ka.disabled=false;ka.textContent='Try “'+kit.name+'” again';toast('“'+kit.name+'” didn’t apply this time either.',true);}
+    // said in the card: this window lies over the page's own messages. Only a refusal, or an answer that knows it, says that nothing came
+    if(r.ok){
+      const a={...((r.body&&r.body.data)||{}),id:kit.id,name:kit.name},wait=newWaitLine(a);$('new-kit-line').innerHTML=newKitLine(a,newWords(d));
+      if(wait&&!$('new-kit-wait'))$('new-kit-line').insertAdjacentHTML('afterend','<p id="new-kit-wait">'+wait+'</p>');
+      if(!a.unfinished){ka.remove();($('new-open')||$('new-profile')||$('new-close')).focus();return;}
+    }else{const b=r.body||{};$('new-kit-line').innerHTML=r.status&&b.message?esc(b.message)+(b.nothing||r.status<500?'':' Some of it may be there already.'):newKitLine({...kit,failed:true,part:true});}
+    ka.disabled=false;ka.textContent=r.ok?'Bring the rest':'Try “'+kit.name+'” again';ka.focus();
   };
 }
 // Live check Dec 20, after PR 721: a Create site that failed said why in a toast at the page's foot, half hidden behind

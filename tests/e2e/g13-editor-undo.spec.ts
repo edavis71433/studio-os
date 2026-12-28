@@ -366,7 +366,11 @@ test.describe('G13 in-place canvas text editor — Undo and Redo of page-menu st
     expect(aboutIn(sent[2])?.blocks[0].subtitle).toBe('The about line');
   });
 
-  test('Undo while another page write is out keeps that write: its list is built when its turn comes', async ({ page }) => {
+  // Guards two things. The write that is out is the last thing done, so Undo waits for it and takes that one back
+  // (builder item 1267; it used to take back the step before). And neither page's hide is lost or brought back by the
+  // other's Undo. That a list is built only when its turn comes, with a page hidden after the press in it, is checked
+  // in tests/presence/try_again_1171_test.mjs ("a page hidden, Undo pressed, and another page hidden").
+  test('Undo pressed twice while a page write is out: the last thing done first, and each list keeps the other page as it is', async ({ page }) => {
     const { frame } = await mountPages(page, '', WITH_CONTACT);
     await openAbout(page, frame);
     await pageMenu(page, 'Contact', 'Hide from menu');
@@ -374,14 +378,17 @@ test.describe('G13 in-place canvas text editor — Undo and Redo of page-menu st
     const { sent, release } = await holdPuts(page);
     await pageMenu(page, 'About', 'Hide from menu');
     await expect.poll(() => sent.length, { timeout: 6000 }).toBe(1);
-    await undo(page);                                              // takes back the Contact hide, the last step to land
-    await page.waitForTimeout(300);
-    expect(sent.length).toBe(1);                                   // it waits its turn
+    await undo(page);
+    await undo(page);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(sent.length).toBe(1);                                   // both wait their turn
     release();
-    await expect.poll(() => sent.length, { timeout: 6000 }).toBe(2);
-    expect(aboutIn(sent[1])?.hideNav).toBe(true);
-    expect(pageIn(sent[1], 'contact')?.hideNav).toBeUndefined();
-    await expect(pill(page, 'About')).toHaveAttribute('data-nav', 'hidden');
+    await expect.poll(() => sent.length, { timeout: 6000 }).toBe(3);
+    expect(aboutIn(sent[1])?.hideNav).toBeUndefined();             // About's hide first
+    expect(pageIn(sent[1], 'contact')?.hideNav).toBe(true);        // Contact stays hidden until its own turn
+    expect(aboutIn(sent[2])?.hideNav).toBeUndefined();
+    expect(pageIn(sent[2], 'contact')?.hideNav).toBeUndefined();
+    await expect(pill(page, 'About')).not.toHaveAttribute('data-nav', 'hidden');
     await expect(pill(page, 'Contact')).not.toHaveAttribute('data-nav', 'hidden');
   });
 

@@ -7,7 +7,7 @@
 // on the enquiry and stops the series. Idempotent and best-effort: a contact that
 // exists is left alone, and a failed write never stops the email.
 import { svc } from './db.ts';
-import { normEmail, emailMatch } from './contact_email.ts';
+import { normEmail, emailMatch, isUniqueViolation } from './contact_email.ts';
 
 export async function ensureLeadContact(siteId: string, emailIn: string, name: string, phone: string): Promise<void> {
   // item 110 (K1): kept lower-cased and matched whatever the capitals, the way the database's
@@ -27,9 +27,9 @@ export const phoneKey = (phone: string): string => { const d = String(phone || '
 /** Builder 832: a visitor who leaves only a phone number becomes a contact too (people were made by email alone).
  *  Found again by all the phone's digits and their name; another name on the same number is another person, so a
  *  household's shared phone never joins two people. Best-effort: the id, or null when nothing could be read or made. */
-export async function ensurePhoneContact(siteId: string, phone: string, name: string): Promise<string | null> {
+export async function ensurePhoneContact(siteId: string, phone: string, name: string, id?: string): Promise<string | null> {
   const found = await findPhoneContact(siteId, phone, name);
-  return found === 'none' ? await addPhoneContact(siteId, phone, name) : found;
+  return found === 'none' ? await addPhoneContact(siteId, phone, name, id) : found;
 }
 /** The looking half (builder item 765: a booking looks while it reads the rest): the id, 'none' when nobody
  *  matches, or null when it couldn't be read or the number is too short to go by, and then nobody is made. */
@@ -42,9 +42,11 @@ export async function findPhoneContact(siteId: string, phone: string, name: stri
   const same = (Array.isArray(r.json) ? r.json : []).find((c: any) => phoneKey(String(c.phone || '')) === digits && String(c.name || '').trim().toLowerCase() === nm.toLowerCase());
   return same ? String(same.id) : 'none';
 }
-/** The making half, once findPhoneContact said 'none'. */
-export async function addPhoneContact(siteId: string, phone: string, name: string): Promise<string | null> {
+/** The making half, once findPhoneContact said 'none'. Builder item 1299: with `id`, one made for a message under its own
+ *  number, two at the same moment make one person. */
+export async function addPhoneContact(siteId: string, phone: string, name: string, id?: string): Promise<string | null> {
   const nm = String(name || '').trim();
-  const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, name: nm, email: '', phone: String(phone).trim() }) }).catch(() => null);
+  const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...(id ? { id } : {}), site_id: siteId, name: nm, email: '', phone: String(phone).trim() }) }).catch(() => null);
+  if (id && ins && isUniqueViolation(ins)) return id;
   return ins && ins.ok && Array.isArray(ins.json) && ins.json[0] ? String(ins.json[0].id) : null;
 }

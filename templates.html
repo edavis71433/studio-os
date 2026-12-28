@@ -33,6 +33,7 @@
   .kchip.tpl{background:var(--p-soft);color:var(--p)} .kchip.kit{background:var(--info-soft);color:var(--info)}
   .kb{font-size:13px;color:var(--soft);margin-top:2px}
   .kf{font-size:12px;color:var(--faint);margin-top:2px;overflow-wrap:anywhere}
+  .kold{font-size:13px;color:var(--soft);margin-top:4px;overflow-wrap:anywhere}
   .kacts{display:flex;gap:6px;flex:0 1 auto;max-width:min(440px,55%);flex-wrap:wrap;justify-content:flex-end}   /* builder item 634: the buttons wrap, the name keeps its room */
   .rowact{font:inherit;font-size:12.5px;font-weight:600;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);padding:6px var(--dds-s3,12px);cursor:pointer;white-space:nowrap;min-height:36px}
   .rowact[data-armed],.rowact[data-refresh]{white-space:normal;text-align:left}   /* builder item 634: Press again may take two lines, and so may the name of the site it came from */
@@ -184,13 +185,18 @@ function fromLine(k){
   const from=k.from_name?'From '+k.from_name:(k.created_from_site?'From a site no longer in your list':'');
   return [from,'Saved '+day(k.created_at)+(who?' by '+who:'')].filter(Boolean).join(' · ');
 }
+// builder item 1238: saved before whole copies, it holds part of the look, until Update makes it again
+function oldLine(k){
+  if(!k.older)return'';const tpl=k.kind==='template';
+  return `<div class="kold">Saved before ${tpl?'templates':'starter kits'} kept a site’s whole look and voice${CAN&&tpl&&k.from_name?`. Press Update from ${esc(k.from_name)} once, and it holds all of them.`:', so a new site gets only part of them.'}</div>`;
+}
 function rowHtml(k){
   if(EDITING===k.id)return `<div class="krow" data-kit="${esc(k.id)}"><form class="kw kname" data-rename="${esc(k.id)}"><label for="kn-${esc(k.id)}">Name</label><input id="kn-${esc(k.id)}" maxlength="80" value="${esc(k.name)}" autocomplete="off"><div class="kb">${esc(brings(k))}</div></form><div class="kacts"><button type="button" class="rowact" data-cancel>Cancel</button><button type="button" class="rowact main" data-save="${esc(k.id)}">Save</button></div></div>`;
   // item 512, part two: a template is updated from the site it was saved from, and its changes sent on
-  const tpl=k.kind==='template',made=Number(k.sites)||0;
+  const tpl=k.kind==='template',made=Number(k.sites)||0,unread=k.sites===null;   // builder item 1237: not read isn't none, and the window looks again
   const upd=CAN&&tpl&&k.from_name?`<button type="button" class="rowact" data-refresh="${esc(k.id)}">Update from ${esc(k.from_name)}</button>`:'';
-  const send=CAN&&tpl&&made?`<button type="button" class="rowact" data-send="${esc(k.id)}">Send changes to ${made===1?'1 site':made+' sites'}</button>`:'';
-  return `<div class="krow" data-kit="${esc(k.id)}"><div class="kw"><div class="kn"><b>${esc(k.name)}</b><span class="kchip ${k.kind==='template'?'tpl':'kit'}">${k.kind==='template'?'Template':'Starter kit'}</span></div><div class="kb">${esc(brings(k))}</div><div class="kf">${esc(fromLine(k))}</div></div>${CAN?`<div class="kacts">${upd}${send}<button type="button" class="rowact" data-edit="${esc(k.id)}" aria-label="Rename ${esc(k.name)}">Rename</button><button type="button" class="rowact" data-remove="${esc(k.id)}" aria-label="Remove ${esc(k.name)}">Remove</button></div>`:''}</div>`;
+  const send=CAN&&tpl&&(made||unread)?`<button type="button" class="rowact" data-send="${esc(k.id)}">Send changes to ${unread?'its sites':made===1?'1 site':made+' sites'}</button>`:'';
+  return `<div class="krow" data-kit="${esc(k.id)}"><div class="kw"><div class="kn"><b>${esc(k.name)}</b><span class="kchip ${k.kind==='template'?'tpl':'kit'}">${k.kind==='template'?'Template':'Starter kit'}</span></div><div class="kb">${esc(brings(k))}</div><div class="kf">${esc(fromLine(k))}</div>${oldLine(k)}</div>${CAN?`<div class="kacts">${upd}${send}<button type="button" class="rowact" data-edit="${esc(k.id)}" aria-label="Rename ${esc(k.name)}">Rename</button><button type="button" class="rowact" data-remove="${esc(k.id)}" aria-label="Remove ${esc(k.name)}">Remove</button></div>`:''}</div>`;
 }
 function render(){
   const t=KITS.filter(k=>k.kind==='template').length,s=KITS.length-t;
@@ -294,7 +300,7 @@ async function refresh(b){
   const r=await api('POST','/agency/kits/'+encodeURIComponent(id)+'/refresh');BUSY=false;
   if(!r||!r.ok){toast(unsure(r)?LOST+'whether “'+k.name+'” was updated. Update it again to be sure.':(r.body&&r.body.message)||'That didn’t go through. The template is as it was.',true);if(b.isConnected){b.disabled=false;delete b.dataset.armed;b.textContent=label;}return;}
   const d=(r.body&&r.body.data)||{};
-  if(d.summary)k.summary=d.summary;if(d.setup)k.setup=d.setup;if(typeof d.sites==='number')k.sites=d.sites;
+  delete k.older;if(d.summary)k.summary=d.summary;if(d.setup)k.setup=d.setup;if(typeof d.sites==='number')k.sites=d.sites;
   render();
   const c=Number(k.sites)||0,s=k.summary||{};
   toast('Updated “'+k.name+'” from '+k.from_name+'.'+(s.photos_over?' A template keeps the first 80 photos and files, so '+s.photos_over+' stayed behind.':'')+(s.photos_failed?' '+n(s.photos_failed,'photo')+' couldn’t be copied.':'')+(Array.isArray(d.skipped)&&d.skipped.length?' Not kept: '+d.skipped.join('; ')+'.':'')+(c?' The '+(c===1?'site made from it has its':c+' sites made from it have their')+' own copies until you send changes.':''),false,c?{label:'Send changes',onClick:()=>openSend(id)}:undefined);
@@ -376,7 +382,7 @@ $('sendGo').onclick=async()=>{
   if(SEND===mine){SEND.busy=false;countSend();}   // opened anew, it may have a Send of its own on the way
   // sites are sent to one after the other: after a failed read, or with an answer that broke off, some may have it all the same
   const told=(r&&r.body)||{};
-  if(unsure(r)||r.status>=500||(r.ok&&!(told.data&&Array.isArray(told.data.results)))){say(LOST+'what was sent. '+(here?'Press Look again before sending again.':'Open Send changes again to see.'),true);return;}
+  if(told.nothing!==true&&(unsure(r)||r.status>=500)||(r.ok&&!(told.data&&Array.isArray(told.data.results)))){say(LOST+'what was sent. '+(here?'Press Look again before sending again.':'Open Send changes again to see.'),true);return;}
   if(!r.ok){say(told.message||'That didn’t go through. Nothing was sent.',true);return;}
   const d=told.data,sent=Number(d.sent)||0,refused=Number(d.refused)||0,look=d.results.filter(x=>x.unlisted);
   const count=(to)=>(sent?'Sent '+(sent===1?'1 change':sent+' changes')+'.':'Nothing was sent'+to)+(sent&&refused?' '+refused+to+(refused===1?' wasn’t':' weren’t'):'');

@@ -99,7 +99,7 @@ ok('only a press asks for it: the card draws, and scans, without it', doors.leng
 
 // ═══ the door, run against a pretend page ═══
 const nodeText = (n) => (n ? core.slice(n.start, n.end) : '');
-const theDoor = nodeText(C.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'ddsBox'));
+const theDoor = nodeText(C.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'ddsBox')) + '\n' + nodeText(C.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'ddsNoPart'));
 const itsLine = nodeText(C.body.find((s) => s.type === 'VariableDeclaration' && s.declarations.some((d) => d.id.name === 'DDS_BOX_FOR')));
 const turn = () => new Promise((r) => setTimeout(r, 0));
 function pretend({ isIn = false } = {}) {
@@ -122,7 +122,7 @@ function pretend({ isIn = false } = {}) {
 const busy = (b) => b.marks['aria-busy'] === 'true', quiet = (w) => !busy(w.a) && !busy(w.b);
 const told = (w) => w.said.length === 1 && /didn’t load/.test(w.said[0].words) && w.said[0].bad === true;
 const run = async (name, how) => { try { const [good, note] = await how(); ok(name, good, JSON.stringify(note)); } catch (e) { ok(name, false, String(e)); } };
-ok('the core has the door', !!theDoor && !!itsLine);
+ok('the core has the door', theDoor.includes('function ddsBox') && !!itsLine);
 await run('the file is in: the box opens with the press itself, and nothing is asked for', () => { const w = pretend({ isIn: true }); w.press(w.a); return [w.opened.join() === 'a' && quiet(w) && !w.asked.length && !w.timers.size, w.opened]; });
 await run('a slow file: the button says it is at work, and is never switched off, which would lose the keyboard’s place', () => { const w = pretend(); w.press(w.a); return [busy(w.a) && !w.a.disabled && !w.opened.length && w.asked.length === 1 && !w.said.length, [w.a.marks, w.opened]]; });
 await run('…pressed twice more, it opens one box as the file comes, and the mark goes', async () => { const w = pretend(); w.press(w.a); w.press(w.a); w.press(w.a); await w.comes(); return [w.opened.join() === 'a' && quiet(w) && !w.said.length, w.opened]; });
