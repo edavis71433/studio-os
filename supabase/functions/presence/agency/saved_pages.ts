@@ -77,7 +77,9 @@ export async function handleSavedPages(req: Request, route: string, method: stri
     const { media: found, over } = firstPhotos(ids, ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []);
     // the photos: the studio's own copies, so the saved page outlives the site
     const folder = `templates/${member.agency_id}`;
-    const copies = await inBatches(await (await import('../routes/photo_words.ts')).withWordsKind(siteId, found, [page, library]), 6, async (m) => { const p = await copyObject(folder, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
+    // builder item 1229: with whose each photo is, so a copy on the studio's own website can say it
+    const [{ withWordsKind }, { withOwners }] = await Promise.all([import('../routes/photo_words.ts'), import('../lib/page_photo_owners.ts')]);
+    const copies = await inBatches(await withOwners(member, siteId, await withWordsKind(siteId, found, [page, library])), 6, async (m) => { const p = await copyObject(folder, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     const media = copies.filter((m): m is LayoutMedia => !!m);
     const left = photosLeft(over, found.length - media.length);
     const fromName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();

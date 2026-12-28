@@ -32,6 +32,9 @@ else
   suites=(tests/presence/*_test.mjs)
 fi
 
+# Builder item 1209 (Dec 27): what the suites load from outside is fetched here once, with a few tries, and not by each suite.
+DENO="$DENO" bash "${BASH_SOURCE[0]%/*}/fetch-test-helpers.sh" || exit 1
+
 # Builder item 767 (Dec 21): four suites run at a time (PURE_JOBS=1 for one after another). Every
 # push ran 800 suites in a line three times over. Each suite's output is kept whole and shown in the
 # list's order, as before, while the next ones run. The golden render draws every page of the site

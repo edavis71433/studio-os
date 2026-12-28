@@ -43,7 +43,7 @@ const { handleAgency, forgetAgencyReads } = await import('../../supabase/functio
 
 const at = (d) => `2026-12-${String(d).padStart(2, '0')}T12:00:00Z`;
 const media = (id, title, metadata = {}, over = {}) => ({ id, site_id: STUDIO, storage_path: `presence-media/${STUDIO}/${id}.jpg`, alt_text: title, mime: 'image/jpeg', bytes: 2048, width: 800, height: 600, tags: [], collection: '', brand: false, asset_status: 'approved',
-  metadata: { title, ...metadata }, deleted_at: null, trashed_at: null, client_private: false, created_at: at(3), ...over });
+  metadata: { title, ...metadata }, deleted_at: null, trashed_at: null, client_private: false, created_at: at(3), updated_at: at(3), ...over });
 const file = (n, p, m) => ({ id: `aaaaaaaa-0000-4000-8000-${n12(100 + n)}`, site_id: STUDIO, project_id: project(p), media_id: m, title: '', deleted_at: null, created_at: at(2) });
 const steps = (n) => f(200 + n);   // a copy of a copy of a copy…
 const CLIENTS = [[HARBOR, 'Harbor Dental'], [ELM, 'Elm Yoga']];
@@ -227,6 +227,69 @@ db.reset(world());
   await goes(F.plan); await goes(F.old); await goes(F.version);
   const by = byId(await list(HARBOR));
   ok('…and nobody can tell once that is gone', by[made]?.whose === 'unknown' && by[v]?.whose === 'unknown', JSON.stringify([by[made], by[v]]));
+}
+
+// ═══ 4. a yes at an email is remembered, for that file and that customer (sales item 529) ═══
+// The same question came at every email with such a file, to the same person too. The yes is kept on the file as the email
+// goes. It never says whose the file is: that stays "can't tell", for everybody and on every page.
+db.reset(world());
+{
+  const PAT = 'c1111111-0000-4000-8000-000000000001', KIM = 'c1111111-0000-4000-8000-000000000002', LEE = 'c1111111-0000-4000-8000-000000000003';
+  const person = (id, name, clientId) => ({ id, site_id: STUDIO, name, email: `${name.toLowerCase()}@people.test`, company: '', client_id: clientId, deleted_at: null, updated_at: at(1) });
+  db.tables.presence_contacts.push(person(PAT, 'Pat', client(HARBOR)), person(KIM, 'Kim', null), person(LEE, 'Lee', null));
+  const to = async (contact, files, yes) => quiet(async () => out(await RE.handleRecordEmail(req('POST', '/sales/email', { contact_id: contact, subject: `Your file ${++n}`, body: 'Here it is.', files, ...(yes ? { other_files_ok: yes } : {}) }), studio, owner, {})));
+  const asks = (r, id) => r.status === 409 && r.body?.error === 'other_customer_file' && r.body.files.some((x) => x.id === id);
+  mails.length = 0;
+  let r = await send(HARBOR, [F.lostCopy], [F.lostCopy]);
+  ok('529: a file nobody can tell goes to Harbor with a yes', r.status === 200 && mails.length === 1, `${r.status} ${JSON.stringify(r.body)}`);
+  r = await send(HARBOR, [F.lostCopy]);
+  ok('…and the next email to them with it goes without the same question', r.status === 200 && mails.length === 2, `${r.status} ${JSON.stringify(r.body)}`);
+  r = await to(PAT, [F.lostCopy]);
+  ok('…also to another person of theirs', r.status === 200 && mails.length === 3, `${r.status} ${JSON.stringify(r.body)}`);
+  ok('another customer is asked about as before', asks(await send(ELM, [F.lostCopy]), F.lostCopy) && mails.length === 3);
+  ok('…and so is somebody who is no customer yet', asks(await to(KIM, [F.lostCopy]), F.lostCopy) && mails.length === 3);
+  ok('…and another file nobody can tell, to Harbor', asks(await send(HARBOR, [F.lostEdit]), F.lostEdit) && mails.length === 3);
+  ok('it never becomes the studio’s own, or theirs: the list still says nobody can tell, to both', byId(await list(HARBOR))[F.lostCopy]?.whose === 'unknown' && byId(await list(ELM))[F.lostCopy]?.whose === 'unknown', JSON.stringify(byId(await list(HARBOR))[F.lostCopy]));
+  r = await save([F.lostCopy], { who: [site(HARBOR)] });
+  ok('…a page asks too, also one only Harbor sees', asks(r, F.lostCopy), `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+  r = await to(KIM, [F.lostCopy], [F.lostCopy]);
+  const again = await to(KIM, [F.lostCopy]), lee = await to(LEE, [F.lostCopy]);
+  ok('a yes for a person who is no customer yet holds for that person alone', r.status === 200 && again.status === 200 && asks(lee, F.lostCopy) && mails.length === 5, JSON.stringify([r.status, again.status, lee.status]));
+  ok('…and Harbor’s stands beside it', (await send(HARBOR, [F.lostCopy])).status === 200);
+  const copy = await duplicate(F.lostCopy);
+  ok('a copy of it is another file, and is asked about', asks(await send(HARBOR, [copy]), copy), JSON.stringify(row(copy)?.metadata));
+  db.tables.presence_deliverables.push(file(9, ELM, F.lostCopy));
+  r = await send(HARBOR, [F.lostCopy]);
+  ok('once it is known whose it is, that is asked, whatever was said before', asks(r, F.lostCopy) && r.body.files[0].customer === 'Elm Yoga' && !r.body.files[0].unknown, `${r.status} ${JSON.stringify(r.body)}`);
+}
+db.reset(world());
+{
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => (String(url).startsWith('https://api.resend.com/') ? Promise.resolve(new Response('{"message":"no"}', { status: 503 })) : real(url, init));
+  const r = await send(HARBOR, [F.lostCopy], [F.lostCopy]);
+  globalThis.fetch = real;
+  ok('529: when the email didn’t go, the yes isn’t kept', r.status === 503 && !('may_go_to' in row(F.lostCopy).metadata), `${r.status} ${JSON.stringify(row(F.lostCopy).metadata)}`);
+}
+db.reset(world());
+{
+  mails.length = 0;
+  let r = await send(HARBOR, [F.dup], [F.dup]);
+  ok('529: a yes to a file that is known to be Elm’s is for that email alone', r.status === 200 && (await send(HARBOR, [F.dup])).status === 409 && mails.length === 1, `${r.status} ${mails.length}`);
+  const before = JSON.stringify(row(F.price).metadata);
+  await send(HARBOR, [F.price], [F.price]);
+  ok('…and nothing is written on a file that needed none', JSON.stringify(row(F.price).metadata) === before, JSON.stringify(row(F.price).metadata));
+  await patch(F.lostEdit, { metadata: { may_go_to: [client(HARBOR)], edits: { crop: 1 } } });
+  ok('the page can’t write a yes on a file', row(F.lostEdit).metadata.edits?.crop === 1 && (await send(HARBOR, [F.lostEdit])).status === 409, JSON.stringify(row(F.lostEdit).metadata));
+  // somebody renames it while the email is on its way: their word stays, and so does the yes
+  const real = globalThis.fetch; let first = true;
+  globalThis.fetch = (url, init = {}) => { if (first && (init.method || 'GET') === 'PATCH' && String(url).includes('/rest/v1/presence_media?')) { first = false; const m = row(F.lostCopy); m.metadata = { ...m.metadata, title: 'Sketch, first idea' }; m.updated_at = '2026-12-20T00:00:00.000Z'; } return real(url, init); };
+  r = await send(HARBOR, [F.lostCopy], [F.lostCopy]);
+  globalThis.fetch = real;
+  ok('a name given meanwhile is kept, and the yes too', r.status === 200 && !first && row(F.lostCopy).metadata.title === 'Sketch, first idea' && (await send(HARBOR, [F.lostCopy])).status === 200, JSON.stringify(row(F.lostCopy).metadata));
+  broken = (u, m) => m === 'PATCH' && u.includes('/rest/v1/presence_media?');
+  r = await send(HARBOR, [F.lostVersion], [F.lostVersion]);
+  broken = null;
+  ok('a yes that couldn’t be kept is only asked again: the email went', r.status === 200 && r.body?.data?.sent === true && (await send(HARBOR, [F.lostVersion])).status === 409, `${r.status} ${JSON.stringify(r.body)}`);
 }
 
 console.log(`\n════ SALES 518 (a copy of a client's file): ${pass}/${pass + fail} PASSED ════`);

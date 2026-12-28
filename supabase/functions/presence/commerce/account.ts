@@ -369,6 +369,8 @@ export async function sendEmail(to: string, subject: string, html: string, brand
   const said = (ok: boolean): boolean => { if (opts?.result && !opts.result.state) opts.result.state = ok ? 'sent' : 'refused'; return ok; };
   if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return said(false); }
   try {
+    // Sales item 532: what a closed account has for an address (commerce/deletion.ts) is nobody's
+    if (/@deleted\.invalid$/i.test(String(to).trim())) { if (opts?.result) opts.result.why = 'suppressed'; return said(false); }
     // Honor the suppression list at the ONE send point. critical:true =
     // transactional mail (receipts, security, deletion confirmations) — it
     // survives an OPT-OUT (exactly what the unsubscribe page promises) but

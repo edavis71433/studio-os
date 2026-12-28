@@ -62,6 +62,23 @@ test.describe('Contacts: everyone in the view, or nothing (sales item 445)', () 
     await expect(page.locator('#listZone [data-open]')).toHaveCount(240);   // the list shows them all now too
   });
 
+  test('each try takes the last one’s answer away: never “nothing was downloaded” beside “Downloaded”', async ({ page }) => {
+    const { desk, files } = await open(page, 240);
+    desk.fails = (off) => off > 150;
+    await press(page, '#dlBtn');
+    await expect(said(page, NOT_ALL)).toBeVisible();
+    const asked = desk.asked.length;
+    await press(page, '#dlBtn');
+    await expect.poll(() => desk.asked.length).toBeGreaterThan(asked);
+    await expect(page.locator('#moreBtn')).toBeEnabled();
+    await expect(said(page, NOT_ALL)).toHaveCount(1);
+    desk.fails = () => false;
+    await press(page, '#dlBtn');
+    await expect(said(page, 'Downloaded 240 contacts as a spreadsheet.')).toBeVisible();
+    await expect(said(page, NOT_ALL)).toHaveCount(0);
+    expect(await saved(files)).toHaveLength(240);
+  });
+
   test('Print says the same, and prints nothing', async ({ page }) => {
     const { desk } = await open(page, 240);
     await page.evaluate(() => { const w = window as unknown as { __prints: number; print: () => void }; w.__prints = 0; w.print = () => { w.__prints += 1; }; });

@@ -165,7 +165,9 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
   // Sales item 391: the Email box's own file list is the second one (lib/file_owners.ts). It names files to the studio's
   // people only, so it is held to that: nothing but the /sales/email route may use it, and a reviewer can't reach that route.
   // Sales item 448: so does "Add a file" on a page for the studio's clients (lib/page_files.ts, from /agency/portal/pages only).
-  // Sales item 518: routes/assets.ts asks it whose the original is as a copy is made, and takes nothing else: numbers, no names.
+  // Sales item 518: routes/assets.ts asks it whose the original is as a copy is made: numbers, no names. Builder item 1229: so
+  // do visual/store.ts (a picture made from a photo) and lib/page_photo_owners.ts (the photos of a saved page or a template);
+  // and GET /assets asks whose the copies are, which names customers as its own clientByMedia does, to the studio's people only.
   const { reviewerAllowed } = await import('../../supabase/functions/presence/routes/workspace.ts');
   ok('F5: routes/assets.ts and the one list to pick from are the ONLY modules in the whole function that opt in, and only /sales/email and the studio’s own portal pages read that list',
     (() => {
@@ -175,9 +177,11 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
       walk(dir);
       const optIn = files.filter((f) => /fromAltText: true/.test(read(f)));
       const readersOf = (lib) => JSON.stringify(files.filter((f) => new RegExp(`(?:from|import\\()\\s*['"][^'"]*${lib}\\.ts['"]`).test(read(f).replace(/^import type .*$/gm, ''))).sort());
+      // every way one of the three asks it: each time by the names it takes, so none can take the list of names
+      const takes = (f) => { const t = read(`${dir}/${f}`), by = [...t.matchAll(/\{([^{}]*)\}\s*(?:from|= await import\()\s*['"][^'"]*file_owners\.ts/g)]; return by.length === (t.match(/['"][^'"]*file_owners\.ts['"]/g) || []).length ? by.map((m) => m[1].trim()).sort().join() : 'some other way'; };
       return JSON.stringify(optIn.sort()) === JSON.stringify([`${dir}/lib/file_owners.ts`, `${dir}/routes/assets.ts`])
-        && readersOf('file_owners') === JSON.stringify([`${dir}/lib/page_files.ts`, `${dir}/routes/assets.ts`, `${dir}/routes/record_email.ts`])
-        && [...read(`${dir}/routes/assets.ts`).matchAll(/([^;\n]*)import\([^)]*file_owners\.ts/g)].map((m) => m[1].trim()).join() === 'const { originalOwners } = await'
+        && readersOf('file_owners') === JSON.stringify([`${dir}/lib/page_files.ts`, `${dir}/lib/page_photo_owners.ts`, `${dir}/routes/assets.ts`, `${dir}/routes/record_email.ts`, `${dir}/visual/store.ts`])
+        && takes('routes/assets.ts') === 'originalOwners,originalOwners,ownersToShow' && takes('visual/store.ts') === 'originalOwners' && takes('lib/page_photo_owners.ts') === 'customersOfFiles'
         && readersOf('page_files') === JSON.stringify([`${dir}/agency/routes.ts`]);
     })());
   ok('F5: a client_reviewer reaches none of them (GET /assets, GET and POST /sales/email, GET and PUT /agency/portal/pages)',

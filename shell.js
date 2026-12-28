@@ -1093,7 +1093,7 @@
             ready();
             if (r && r.ok && r.body && r.body.data && r.body.data.sent) { subj.value = ''; body.value = ''; files = []; paintFiles(); var t2 = form.querySelector('.dm-tr'); if (t2) t2.checked = false; if (o.onSent) o.onSent(r.body.data, fn); return; }
             var not = r && r.status === 409 && r.body && r.body.error === 'other_customer_file' && Array.isArray(r.body.files) && r.body.files.length ? r.body.files : null;
-            if (not) { askOthers(not).then(function (yes) { if (!live()) return; if (yes) return send((okFiles || []).concat(not.map(function (f) { return f.id; }))); err('Not sent. Take ' + (not.length === 1 ? 'that file' : 'those files') + ' off, or pick another.'); }); return; }
+            if (not) { if (document.activeElement === document.body) go.focus(); askOthers(not).then(function (yes) { if (!live()) return; if (yes) return send((okFiles || []).concat(not.map(function (f) { return f.id; }))); err('Not sent. Take ' + (not.length === 1 ? 'that file' : 'those files') + ' off, or pick another.'); }); return; }
             err(r && r.status === 404 && !(r.body && r.body.message) ? NOT_YET : (r && r.body && r.body.message) || (r && r.status === 0 ? 'You look offline. Nothing was sent.' : 'That didn’t send, and nothing went out. Try again in a moment.'));
           }, function () { ready(); err('That didn’t send, and nothing went out. Try again in a moment.'); });
         }

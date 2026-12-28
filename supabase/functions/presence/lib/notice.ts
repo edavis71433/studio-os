@@ -257,6 +257,8 @@ export function leadFollowupPeriod(leadId: string, createdAt: string, step: 1 | 
   const t = Date.parse(createdAt);
   return `${leadFollowupPeriodPrefix(leadId)}${noticeDayBucket(t + (step === 2 ? 4 : 1) * 86400_000)}`;
 }
+/** Sales item 532: ends the key of a reminder whose email the service didn't take, until a later run's goes. */
+export const LEAD_AGAIN = ':again';
 export function leadFollowupLegacyPeriod(leadId: string): string { return `lead:${leadId}`; }
 /** Dismiss one enquiry's reminders on a site: each one's (`lead:<id>:<bucket>`) and the
  *  once-only key it had before the bucket (`lead:<id>`). Site-keyed, because the Inbox's routes

@@ -437,8 +437,8 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
     : `presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`;
   const WENT = 'stripe_url,first_sent_at,link_gen,processing_since';   // sales item 450: what says whether an invoice ever went (lib/money_state.ts)
   const invoicesQuery = isScoped && clientId
-    ? `presence_invoices?site_id=eq.${book}&or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at,${WENT}&order=created_at.desc&limit=1000`
-    : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=status,amount_cents,due_date,paid_at,${WENT}&order=created_at.desc&limit=1000`;
+    ? `presence_invoices?site_id=eq.${book}&or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=id,status,amount_cents,due_date,paid_at,refunded_cents,dispute_status,payment_for,${WENT}&order=created_at.desc&limit=1000`
+    : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=id,status,amount_cents,due_date,paid_at,refunded_cents,dispute_status,payment_for,${WENT}&order=created_at.desc&limit=1000`;
 
   // TRUTHFULNESS (AN-4): every capped read is ORDERED
   // newest-first, so hitting a cap means "the most recent N" — a deterministic,

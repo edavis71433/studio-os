@@ -65,6 +65,30 @@ const newPage = async (page: Page) => {
 };
 const question = (page: Page) => page.locator('dialog.ask-yes');
 
+// builder item 1228: Enter while typing a link pressed the page's own Save, and the page was saved without the link
+test('Enter in Add a link adds the link, and saves nothing', async ({ page }) => {
+  const { sent } = await studio(page);
+  const dlg = await newPage(page), link = dlg.locator('#pgAdd');
+  await dlg.getByRole('button', { name: 'Add a link' }).click();
+  await link.getByLabel('Name').fill('Our menu');
+  await page.keyboard.press('Enter');
+  await expect(link.getByLabel('Address')).toBeFocused();   // the name is in, and the address is what is missing
+  await page.keyboard.type('https://menu.example');
+  await page.keyboard.press('Enter');
+  await expect(dlg.locator('#pgItems li')).toContainText(['Our menu']);
+  await expect(link).toBeHidden();
+  await expect(dlg.getByRole('button', { name: 'Add a link' })).toBeFocused();
+  expect(sent).toEqual([]);
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.map((s) => s.body.items)).toEqual([[{ kind: 'link', label: 'Our menu', url: 'https://menu.example' }]]);
+});
+
+test('the look’s own words are spelled the American way, like the rest', async ({ page }) => {
+  await studio(page);
+  await expect(page.locator('#portalLookRow')).toContainText('Your color and logo come from your website’s brand.');
+  await expect(page.locator('body')).not.toContainText(/colour/i);
+});
+
 test.describe('sales item 448 — whose file goes on a page for your clients', () => {
   test('your own files first; your clients’ files wait behind a press, each with its client’s name @layout', async ({ page }) => {
     const { asked } = await studio(page);

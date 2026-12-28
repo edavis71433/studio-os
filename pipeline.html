@@ -923,7 +923,8 @@ let BOARD_OPEN_ONLY=false,BOARD_CAPPED=false,ANY_DEALS=false,SUM_COUNTS=null;
 // Sales item 188: the List and the Table read the newest 100 deals, then Show more reads the next
 // 100; with more to read, the search box asks the server too (title, person, email or company),
 // so deal 101 can be found, sorted, printed and downloaded. LIST_MORE: the last page was full.
-let LIST_MORE=false,LIST_BUSY=false,SRCH=null,SRCH_T=0;
+let LIST_MORE=false,LIST_BUSY=false,SRCH=null,SRCH_T=0,DEALS_FOR='';   // DEALS_FOR: the view DEALS were read for
+const viewKey=()=>VIEW==='board'?'board':'list '+FILTER;
 const listCapped=()=>!BOARD_OPEN_ONLY&&LIST_MORE;
 const srchNow=()=>{const q=Q.trim();return VIEW!=='board'&&SRCH&&q&&SRCH.q===q&&SRCH.stage===FILTER?SRCH:null;};
 async function loadBoardDeals(){
@@ -1364,7 +1365,7 @@ async function load(soft){
     if(!board&&FILTER)qs.set('stage',FILTER);
     const [res]=await Promise.all([board?loadBoardDeals():api('/sales/deals?'+qs.toString()),loadStaleDays(),board?ensureContactNames():null]);   // the board's stale threshold and its cards' people ride the same wave (best-effort; neither ever rejects)
     if(gen!==REQ_SEQ)return;   // a newer request started — this response is stale, never paint it
-    DEALS=res.data||[];DEALS_LOADED=true;
+    DEALS=res.data||[];DEALS_LOADED=true;DEALS_FOR=viewKey();
     BOARD_OPEN_ONLY=board;BOARD_CAPPED=!!(board&&res.capped);ANY_DEALS=board?!!res.any:DEALS.length>0;
     LIST_MORE=!board&&DEALS.length>=FETCH_LIMIT;SRCH=null;askSoon(0);   // item 188
     // item 66: a deal whose contact sits outside the newest 100 gets its name too
@@ -1399,12 +1400,21 @@ async function showMoreDeals(){
   }catch(e){toast(nice(e),true);return false;}
   finally{LIST_BUSY=false;}
 }
-// Print and Download take the whole list: the rest of it loads first (up to 1,000 more deals)
-async function loadWholeList(){
-  if(VIEW==='board'||!LIST_MORE||srchNow())return;
-  toast('Getting every deal in this view…');
-  for(let i=0;i<10&&LIST_MORE;i++){if(!(await showMoreDeals()))break;}
-  renderCurrent();
+// Print and Download take the whole view, or nothing (sales item 532). What isn't read yet is read again from the first
+// deal, each page from the last deal of the one before, so one moved or removed meanwhile is noticed.
+async function readWholeView(){
+  const board=VIEW==='board',key=viewKey(),seq=REQ_SEQ,all=new Map();
+  for(let off=0,last='',more=true;more;){
+    const qs=new URLSearchParams({limit:String(FETCH_LIMIT),offset:String(off)});if(board)qs.set('open','1');else if(FILTER)qs.set('stage',FILTER);
+    const page=((await api('/sales/deals?'+qs.toString()))||{}).data;
+    if(!Array.isArray(page)||seq!==REQ_SEQ||viewKey()!==key||(last&&String((page[0]||{}).id)!==last))return false;
+    const had=all.size;page.forEach(d=>{if(!all.has(String(d.id)))all.set(String(d.id),d);});
+    more=page.length>=FETCH_LIMIT;
+    if(more){if(all.size===had)return false;last=String(page[page.length-1].id);off+=page.length-1;}
+  }
+  DEALS=[...all.values()];DEALS_LOADED=true;DEALS_FOR=key;BOARD_OPEN_ONLY=board;BOARD_CAPPED=LIST_MORE=false;SRCH=null;LOADED_AT=Date.now();
+  if(!board||DEALS.length)ANY_DEALS=DEALS.length>0;
+  return true;
 }
 // item 188: with deals still unread, a search asks the server as well (a short wait after typing)
 function askSoon(ms){
@@ -1482,6 +1492,14 @@ async function fillMissingNames(){
   if(names!==CONTACT_NAME)return false;   // the cache was reset meanwhile (a contact was edited)
   let any=false;for(const r of found)for(const c of ((r&&r.data)||[])){nameOf(c);any=true;}
   return any;
+}
+// sales item 532: who every loaded deal is for, or false. Not by NAMES_ASKED: that says asked, not answered
+async function namesOfAll(){
+  await ensureContactNames();
+  if(CONTACT_FAILED)return false;
+  const miss=[...new Set(DEALS.concat(SRCH?SRCH.rows:[]).map(d=>d.contact_id).filter(Boolean).map(String))].filter(id=>!(id in CONTACT_NAME));
+  for(let i=0;i<miss.length;i+=100)for(const c of (await api('/sales/contacts?limit=100&include_deleted=1&ids='+miss.slice(i,i+100).map(encodeURIComponent).join(','))).data)nameOf(c);
+  return true;
 }
 // ── the .lhead search: ONE client-side filter across every display. Matches the
 // deal title plus the contact's name/email/company (the same cached
@@ -1684,20 +1702,32 @@ function printOrder(list){
   return [...list].sort((a,b)=>BOARD_STAGES.indexOf(a.stage)-BOARD_STAGES.indexOf(b.stage)||String(a.expected_close||'9999').localeCompare(String(b.expected_close||'9999')));
 }
 // item 213: Print and Download share one sheet: the deals in view, in the order on screen (item 188: the whole list)
-async function dealsSheet(){
-  await loadWholeList();
-  await ensureContactNames().catch(()=>{});   // the Contact column; if the names can't load it prints empty
+let NOT_ALL=null;   // the last try's “nothing was downloaded”: it goes as the next one starts
+async function dealsSheet(id,done){
+  if(LIST_BUSY){toast('Your deals are still loading. Try again in a moment.');return null;}
+  if(NOT_ALL)NOT_ALL.remove();
+  let all=true;
+  if(DEALS_FOR!==viewKey()||(VIEW==='board'?BOARD_CAPPED:LIST_MORE)){
+    toast('Getting every deal in this view…');LIST_BUSY=true;
+    try{all=await readWholeView();}catch(_){all=false;}
+    LIST_BUSY=false;
+  }
+  // the Contact column, and a search by a person's name: without who they are for, such a search leaves deals out
+  const named=all&&await namesOfAll().catch(()=>false);
+  if(all)renderCurrent();
+  if(!all||(!named&&Q.trim())){NOT_ALL=toast('We couldn’t get every deal in this view, so nothing was '+done+'.',true,{label:'Try again',ms:15000,onClick:()=>{const b=$(id);if(b){b.focus();b.click();}}});return null;}
   const list=printOrder(dealsInView()),n=list.length,q=Q.trim();
   const sum=list.reduce((a,d)=>a+worthOf(d),0);   // sales item 493: on paper as on the page
   return {
     title:'Pipeline · '+printName(),
-    sub:[n+' deal'+(n===1?'':'s'),money0(sum),q?'matching “'+q+'”':'',listCapped()&&!srchNow()?'from your newest '+DEALS.length:'','printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
+    sub:[n+' deal'+(n===1?'':'s'),money0(sum),q?'matching “'+q+'”':'',named?'':NO_NAMES,'printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
     cols:[{label:'Deal'},{label:'Contact'},{label:'Stage'},{label:'Value',num:true},{label:'Close date'},{label:'Next step'}],
     rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(d.stage),worthOf(d)?money0(worthOf(d)):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
   };
 }
-async function printDeals(){const k=KIT();if(!k)return;k.printList(await dealsSheet());}
-async function downloadDeals(){const k=KIT();if(!k||!k.downloadList)return;const o=await dealsSheet();k.downloadList(o);toast('Downloaded '+o.rows.length+' deal'+(o.rows.length===1?'':'s')+' as a spreadsheet.');}
+const NO_NAMES='the contacts’ names couldn’t load';
+async function printDeals(){const k=KIT(),o=k&&await dealsSheet('printBtn','printed');if(o)k.printList(o);}
+async function downloadDeals(){const k=KIT(),o=k&&k.downloadList&&await dealsSheet('dlBtn','downloaded');if(!o)return;k.downloadList(o);toast('Downloaded '+o.rows.length+' deal'+(o.rows.length===1?'':'s')+' as a spreadsheet.'+(o.sub.includes(NO_NAMES)?' The contacts’ names couldn’t load, so that column is empty.':''));}
 $('chartsBtn').onclick=()=>{CHARTS=!CHARTS;try{localStorage.setItem(CHARTS_KEY,CHARTS?'1':'0');}catch(_){/* storage may be denied */}paintCharts();};
 $('printBtn').onclick=()=>{printDeals().catch(()=>toast('That couldn’t print just now.',true));};
 $('dlBtn').onclick=()=>{downloadDeals().catch(()=>toast('That couldn’t download just now.',true));};

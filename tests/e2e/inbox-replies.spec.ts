@@ -233,3 +233,18 @@ test.describe('Inbox — saved replies that couldn’t load', () => {
     expect(puts).toBe(0);
   });
 });
+
+// builder item 1228: on an upright iPad the page has the side menu, and the sheet lay under it: the menu stayed bright and
+// could be pressed, over the sheet's own edge
+test('the Saved replies sheet lies over everything, the side menu too', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await installApp(page, { api: API() });
+  await page.goto('/inbox.html');
+  const dots = page.locator('header.dds-ph .dds-ph-dots');
+  if (await dots.isVisible()) await dots.click();
+  await page.locator('#ovfSaved').click();
+  const sheet = page.locator('.sheet-back');
+  await expect(sheet.getByRole('dialog', { name: 'Saved replies' })).toBeVisible();
+  const on = await page.evaluate(() => [[20, 20], [20, 600], [20, innerHeight - 20], [innerWidth - 20, 20]].map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.sheet-back')));
+  expect(on, 'top left, left, bottom left, top right').toEqual([true, true, true, true]);
+});

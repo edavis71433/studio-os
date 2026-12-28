@@ -166,6 +166,16 @@ eq('priorMonthIso: January → previous December', priorMonthIso(Date.parse('202
   eq('invoices: empty input → honest zeros', invoiceBuckets([], today, start).outstanding_cents, 0);
   const apart = invoiceBuckets([{ status: 'open', amount_cents: 5000, due_date: '2026-07-01', not_sent: true }, { status: 'open', amount_cents: 2000, due_date: '2026-07-01', processing_since: '2026-07-16T00:00:00Z' }], today, start);
   eq('invoices: one never sent counts nowhere, and one being paid is neither owed nor overdue (sales item 450)', [apart.sent_count, apart.overdue_count, apart.outstanding_cents, apart.processing_cents, apart.processing_count], [0, 0, 0, 2000, 1]);
+  // sales item 532: money that was given back isn't Paid, by the formula every other page goes by
+  const at = '2026-07-10T00:00:00Z', paid = (more) => ({ id: 'a', status: 'paid', amount_cents: 60000, paid_at: at, ...more });
+  const said = (list) => { const b = invoiceBuckets(list, today, start); return [b.paid_cents, b.paid_count, b.back_count || 0]; };
+  eq('invoices: one refunded in full isn’t Paid, and is there to be told', said([paid({ refunded_cents: 60000 })]), [0, 0, 1]);
+  eq('invoices: part refunded, only what was kept is', said([paid({ refunded_cents: 20000 })]), [40000, 1, 0]);
+  eq('invoices: nor is one the client’s bank is asking back, or has got back', said([paid({ dispute_status: 'open' }), paid({ id: 'b', dispute_status: 'lost' }), paid({ id: 'c', dispute_status: 'won' })]), [60000, 1, 2]);
+  const part = { id: 'p', status: 'paid', amount_cents: 40000, paid_at: at, payment_for: 'a' };
+  eq('invoices: paid in two parts, more given back than the last part: the rest comes off the first', said([paid({ refunded_cents: 80000 }), part]), [20000, 2, 0]);
+  eq('invoices: …and all of it given back leaves nothing', said([paid({ refunded_cents: 100000 }), part])[0], 0);
+  eq('invoices: …while a first part paid before the period isn’t in it, so nothing comes off it', said([paid({ refunded_cents: 80000 }), { ...part, paid_at: '2026-06-10T00:00:00Z' }])[0], 0);
 }
 
 // ── recentWins ──

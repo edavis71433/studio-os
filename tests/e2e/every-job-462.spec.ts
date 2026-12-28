@@ -147,6 +147,23 @@ test.describe('A customer with two jobs: their record', () => {
     await expect(page.locator('#allDeals .rrow .rt')).toHaveText([/^Spring booking page/, /^Website rebuild.*shown above/]);
   });
 
+  // sales item 533: somebody with two deals and no customer yet read as one with a single deal
+  test('somebody who isn’t a customer yet has both their deals here too', async ({ page }) => {
+    const nobody = { identity: { contact_id: ROSA, deal_id: D(2), client_id: null, customer_site_id: null, project_id: null, person_id: ROSA }, header: { name: 'Rosa Lind', company: '', email: 'rosa@example.com', phone: '', status: 'contact' },
+      highlights: { value_cents: 20000, stage: 'proposal', owed_cents: 9000, other_owed_cents: 6000 }, sections: { overview: false, messages: false, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'deal', value: D(2) } };
+    await installApp(page, { api: API({ '/crm/record': record([row(2, BOOKING), row(1, REBUILD, { stage: 'proposal' })], 2, nobody) }) });
+    const asked = await byWhatIsAsked(page, () => ({ body: { data: { items: ITEMS.slice(0, 3), upcoming: UPCOMING, reply_to: null, reply_support_to: null } } }));
+    await page.goto(`/crm.html?deal=${D(2)}`);
+    await expect(page.locator('#whichjob')).toHaveText('You’re looking at Spring booking page. Their other deal: Website rebuild. Activity shows both.');
+    await page.getByRole('tab', { name: 'Activity', exact: true }).click();
+    await expect(page.locator('#timeline .ti-job')).toHaveText(['· ' + BOOKING, '· ' + REBUILD]);
+    await expect(band(page).filter({ hasText: /Unpaid invoice/ })).toHaveCount(2);
+    await expect(page.locator('#hlpanel')).toContainText('$60 on their other deals');
+    expect([asked[0].get('deal'), asked[0].get('contact')]).toEqual([D(2), ROSA]);
+    const to = new URL((await page.locator('#whichjob a').getAttribute('href')) || '', 'https://app.example').searchParams;
+    expect([to.get('deal'), to.get('contact')]).toEqual([D(1), null]);
+  });
+
   test('two jobs of one name are told apart by the day each was started, at the top, in the list and beside the lines', async ({ page }) => {
     const NAME = 'Rosa Lind — project', A = `${NAME} (Nov 1, 2026)`, B = `${NAME} (Dec 2, 2026)`;
     await installApp(page, { api: API({ '/crm/record': record([row(2, NAME, { name: B }), row(1, NAME, { name: A })]) }) });

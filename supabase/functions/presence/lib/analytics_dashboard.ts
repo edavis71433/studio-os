@@ -6,7 +6,7 @@
 // no Date.now()) so tests/presence/analytics_dashboard_test.mjs can pin it.
 // The stage ladder itself stays in lib/sales_lifecycle.ts (summarizePipeline)
 // — this file never re-invents stage math.
-import { moneyState } from './money_state.ts';
+import { moneyState, moneyBuckets, partsCentsById } from './money_state.ts';
 
 
 const DAY = 86_400_000;
@@ -163,10 +163,10 @@ export function searchPagePath(url: unknown): string {
 }
 
 // ── invoice buckets (the donut: paid / sent / overdue, total outstanding in the hole) ──
-export interface InvoiceRowForDash { status?: string | null; amount_cents?: number | null; due_date?: string | null; paid_at?: string | null; processing_since?: string | null; not_sent?: boolean; }
+export interface InvoiceRowForDash { id?: string; status?: string | null; amount_cents?: number | null; due_date?: string | null; paid_at?: string | null; processing_since?: string | null; not_sent?: boolean; refunded_cents?: number | null; dispute_status?: string | null; payment_for?: string | null; }
 export interface InvoiceBuckets {
   paid_cents: number; sent_cents: number; overdue_cents: number; outstanding_cents: number; processing_cents: number;
-  paid_count: number; sent_count: number; overdue_count: number; processing_count: number;
+  paid_count: number; sent_count: number; overdue_count: number; processing_count: number; back_count: number;
 }
 /** Bucket invoices for the donut. Paid = paid_at inside the period (period
  *  money, like the card's subtitle). Sent/overdue are POINT-IN-TIME (what's
@@ -175,16 +175,18 @@ export interface InvoiceBuckets {
  *  end, so a payment after it isn't counted in it. Sales item 450: an open one is
  *  told by the one formula Home, Invoices and the record go by (lib/money_state.ts):
  *  one never sent (`not_sent`) counts nowhere, and a payment on its way is said on
- *  its own, neither owed nor overdue. */
+ *  its own, neither owed nor overdue. Sales item 532: Paid is what was kept of it, by the same
+ *  formula; an invoice whose money went back, or is being asked back, is only counted (`back_count`). */
 export function invoiceBuckets(invoices: InvoiceRowForDash[], todayIsoDate: string, periodStartMs: number, periodEndMs = Infinity): InvoiceBuckets {
-  const out: InvoiceBuckets = { paid_cents: 0, sent_cents: 0, overdue_cents: 0, outstanding_cents: 0, processing_cents: 0, paid_count: 0, sent_count: 0, overdue_count: 0, processing_count: 0 };
+  const out: InvoiceBuckets = { paid_cents: 0, sent_cents: 0, overdue_cents: 0, outstanding_cents: 0, processing_cents: 0, paid_count: 0, sent_count: 0, overdue_count: 0, processing_count: 0, back_count: 0 };
+  const paidIn: InvoiceRowForDash[] = [];
   for (const iv of invoices || []) {
     if (!iv || typeof iv !== 'object') continue;
     const amt = Math.max(0, Math.trunc(Number(iv.amount_cents) || 0));
     const status = String(iv.status || '');
     if (status === 'paid') {
       const t = Date.parse(String(iv.paid_at || ''));
-      if (Number.isFinite(t) && t >= periodStartMs && t < periodEndMs) { out.paid_cents += amt; out.paid_count++; }
+      if (Number.isFinite(t) && t >= periodStartMs && t < periodEndMs) paidIn.push(iv);
     } else if (status === 'open') {
       const state = moneyState(iv, todayIsoDate);
       if (state === 'processing') { out.processing_cents += amt; out.processing_count++; }
@@ -193,6 +195,10 @@ export function invoiceBuckets(invoices: InvoiceRowForDash[], todayIsoDate: stri
     }
     // 'void' (and anything unknown) never counts anywhere
   }
+  const parts = partsCentsById(invoices), kept = moneyBuckets(paidIn.map((iv) => ({ ...iv, parts_cents: parts.get(String(iv.id)) || 0 })), todayIsoDate).paid;
+  out.paid_cents = Math.max(0, kept.cents);
+  out.paid_count = kept.count;
+  out.back_count = paidIn.length - kept.count;
   out.outstanding_cents = out.sent_cents + out.overdue_cents;
   return out;
 }

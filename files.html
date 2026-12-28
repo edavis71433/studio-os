@@ -487,18 +487,21 @@ const TCOLS=[
 // that is blank or whitespace; a failed client-names hop; more customers than that
 // hop returned). The distinction that matters is not "do we have a name" but "is
 // there a client at all": a file with a client_id belongs to that client whether or
-// not we can name them. Only a file with NO client is the studio's own.
+// not we can name them. Only a file with NO client is the studio's own, and (builder
+// item 1229) not one the server says nobody can tell (`whose_unknown`): a copy whose
+// first file is gone, or one a client sent before the portal wrote down which.
 // a client card's initials, as an avatar draws them: first and last word
 function initialsOf(name){const w=String(name||'').trim().split(/\s+/).filter(Boolean).filter((x,i,a)=>!(i>0&&i===a.length-1&&/^(co|inc|llc|ltd|corp)\.?$/i.test(x)));return w.length?((w[0][0]||'')+(w.length>1?(w[w.length-1][0]||''):'')).toUpperCase():'?';}
+const UNTOLD='Can’t tell whose';
 function clientLabel(a){
   const nm=String((a&&a.client_name)||'').trim();
   if(nm)return nm;
-  return (a&&a.client_id)?'A client':'Studio';
+  return (a&&a.client_id)?'A client':(a&&a.whose_unknown)?UNTOLD:'Studio';
 }
 // Whose work a file belongs to. Shown only once the studio actually has client
 // files — a column of nothing but "Studio" is noise. '~~~' sorts Studio last;
 // a client we can't NAME sorts under its label, not with the studio's own files.
-const TCOL_CLIENT=['client','Client',(a)=>a&&a.client_id?clientLabel(a).toLowerCase():'~~~'];
+const TCOL_CLIENT=['client','Client',(a)=>a&&a.client_id?clientLabel(a).toLowerCase():a&&a.whose_unknown?'~~':'~~~'];
 // STATUS earns its column only where it can say something. Under the 'immediate'
 // policy there is no approval step (see stateShown below), so the column would be
 // nothing but em-dashes — dead width that pushed Where-used off the screen once
@@ -542,18 +545,26 @@ function deriveRailCounts(rows,total){
 // photography. They live under "Studio".
 let RAILC=[];        // [{id,name,n}] sorted by count desc
 let RAILC_STUDIO=0;  // files with no client
+let RAILC_UNTOLD=0;  // files nobody can tell the client of (builder item 1229)
 let CLIENTS_OPEN=false;
 const CLIENT_CAP=8;  // show the busiest few; the rest ride behind More…
 function deriveClientRail(rows){
-  const by=new Map();let studio=0;
+  const by=new Map();let studio=0,untold=0;
   rows.forEach(r=>{
     const id=String(r.client_id||'');
-    if(!id){studio++;return;}
+    if(!id){if(r.whose_unknown)untold++;else studio++;return;}
     const e=by.get(id)||{id,name:clientLabel(r),n:0};   // the SAME fallback the table cell uses — they can never disagree
     e.n++;by.set(id,e);
   });
   RAILC=[...by.values()].sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name));
-  RAILC_STUDIO=studio;
+  RAILC_STUDIO=studio;RAILC_UNTOLD=untold;
+}
+// builder item 1229: whose the files are couldn't be read (the server says so only of a website that has clients). It is
+// said, on each file too: none may pass for the studio's own, and a client picked would show an empty list
+function takeWhose(d,full){
+  if(!(d&&d.whose_unread))return;
+  full.forEach(a=>{a.whose_unknown=true;});S.client='';
+  toast('We couldn’t read whose each file is just now, so all of them are showing. Refresh to try again.','err');
 }
 function railN(key){
   // counts render ONLY once a collections read has SUCCEEDED (countsOk) — unknown
@@ -705,7 +716,8 @@ function applyFilters(){
   // collection and under its own client's filter — never in a shared view
   if(c&&c.priv)rows=rows.filter(r=>r.client_private);
   else if(!S.client)rows=rows.filter(r=>!r.client_private);
-  if(S.client==='studio')rows=rows.filter(r=>!r.client_id);
+  if(S.client==='studio')rows=rows.filter(r=>!r.client_id&&!r.whose_unknown);
+  else if(S.client==='unknown')rows=rows.filter(r=>!r.client_id&&r.whose_unknown);
   else if(S.client)rows=rows.filter(r=>String(r.client_id||'')===S.client);
   if(S.use)rows=rows.filter(r=>r.in_use);   // bold redesign: a lens like the client's, over the list in hand
   S.assets=rows;
@@ -742,6 +754,7 @@ async function load(soft,browse){
     renderTrouble(a);return;
   }
   const full=(a.body.data&&a.body.data.assets)||[];
+  takeWhose(a.body.data,full);
   S.full=full;
   S.policy=(a.body.data&&a.body.data.policy)||'immediate';
   S.storage=(a.body.data&&a.body.data.storage)||null;   // absent on a server from before the meter: no meter, never a guess
@@ -825,7 +838,7 @@ function clientRailHtml(){
   if(!RAILC.length)return'';
   const card=(key,label,n,studio)=>{
     const on=S.client===key;
-    const lead=studio?`<span class="fi">${svg(IC.studio)}</span>`:`<i class="av" aria-hidden="true">${esc(initialsOf(label))}</i>`;
+    const lead=studio?`<span class="fi">${svg(IC.studio)}</span>`:`<i class="av" aria-hidden="true">${key==='unknown'?'?':esc(initialsOf(label))}</i>`;
     return `<button class="fcard" data-client="${esc(key)}"${on?' aria-current="true"':''}>${lead}<span class="ft"><b>${esc(label)}</b>${n===undefined?'':`<small><span class="n">${n}</span> file${n===1?'':'s'}</small>`}</span></button>`;
   };
   const shown=CLIENTS_OPEN?RAILC:RAILC.slice(0,CLIENT_CAP);
@@ -835,6 +848,7 @@ function clientRailHtml(){
   return `<div class="railsec" role="group" aria-label="Clients"><span class="railhead">Clients</span>`+
     `<button class="fcard all" data-client=""${S.client===''?' aria-current="true"':''}><span class="ft"><b>All clients</b></span></button>`+
     shown.map(c=>card(c.id,c.name,c.n,false)).join('')+
+    (RAILC_UNTOLD?card('unknown',UNTOLD,RAILC_UNTOLD,false):'')+
     (RAILC_STUDIO?card('studio','Studio',RAILC_STUDIO,true):'')+
     more+`</div>`;
 }
@@ -1109,7 +1123,7 @@ function tile(a){
   const t=a.thumb?`data-thumb="${esc(a.thumb)}" data-ic="${esc(ic)}" style="background-image:url('${esc(a.thumb)}')"`:'';
   const inner=a.thumb?'':ic;
   // bold redesign: a pill when it's on the site, the plain words when not (they say what was measured)
-  const who=a.client_id?`<div class="who"><i class="av" aria-hidden="true">${esc(initialsOf(clientLabel(a)))}</i><span>${esc(clientLabel(a))}</span></div>`:'';
+  const who=a.client_id||a.whose_unknown?`<div class="who"><i class="av" aria-hidden="true">${a.client_id?esc(initialsOf(clientLabel(a))):'?'}</i><span>${esc(clientLabel(a))}</span></div>`:'';
   const why=S.col==='attn'?attnWhy(a.id):'';
   const meta=`<div class="meta"><div class="nm" title="${esc(a.name)}">${esc(a.name)}</div><div class="use">${a.in_use?'<span class="pill good">On your site</span>':'Not on your site'}${a.brand?'<span class="pill brand">Brand</span>':''}</div>${why?`<div class="why">${esc(why)}</div>`:''}${who}</div>`;
   // the Pending badge obeys the SAME honesty rule as the table's Status column
@@ -1373,6 +1387,7 @@ function renderDetail(){
     <div class="pv" data-pvhost>${pv}</div>
     <h2 class="ptitle">${esc(a.name)}</h2>
     <div style="font-size:12.5px;color:var(--faint)">${esc(a.kind==='document'?'PDF document':'Photo')} · ${bytes(a.bytes)}${a.width?` · ${a.width}×${a.height}`:''}${a.client_id?` · ${esc(clientLabel(a))}’s work`:''}${a.collection?' · In '+esc(folderLabel(a.collection)):''}</div>
+    ${a.whose_unknown?`<div class="amuted" id="whoseUnknown">We can’t tell whose this file is. It may be a client’s.</div>`:''}
     <div>${stateBadge}</div>${approvedLine}${approveCtrls}
     ${ed&&S.stays&&S.stays.id===a.id?`<div class="vrow info" id="staysWords">${esc(S.stays.words)}</div>`:''}
     ${ed&&S.kept&&S.kept.id===a.id?`<div class="vrow info" id="keptWords">It kept the old file’s ${esc(S.kept.what)}. If it shows something else now, change ${S.kept.what==='name'?'it':'them'} here.</div>`:''}
@@ -1380,7 +1395,7 @@ function renderDetail(){
     ${ed&&a.kind==='image'?`<div class="pacts"><button class="btn primary" id="editPhoto">Edit photo</button>${a.client_private||a.asset_status==='archived'?'':`<a class="btn" id="useUpdate" href="/broadcasts.html?photo=${esc(a.id)}">Use in an update</a>`}</div>`:''}
     <div class="where" id="whereUsed"><div class="hl">Where it’s used</div>${usage}${usageNote}<div style="font-size:12.5px;color:var(--faint);margin-top:8px">${esc((d.summary&&d.summary.headline)||'')}</div>${inProject&&ed?'<div class="amuted">Delivered in a project, so it stays the version that was sent. Upload a new version to the project instead of replacing it here.</div>':''}</div>
     ${a.kind==='image'?`<div class="field"><label for="f-alt">Description (alt text)</label><textarea id="f-alt" ${ed?'':'disabled'} placeholder="What’s in this photo? Helps search & screen readers."${altLooksLikeName?' aria-describedby="f-alt-hint"':''}>${esc(a.alt_text||'')}</textarea>${altLooksLikeName?`<div class="althint" id="f-alt-hint">This is still the file name. Say what’s in the photo — screen readers read it out, and search engines use it.</div>`:''}</div>`:''}
-    ${a.client_id?`<div class="field privfield"><label class="switch${a.client_private?'':' off'}" for="f-private"><input type="checkbox" id="f-private"${a.client_private?' checked':''}${ed?'':' disabled'}><i aria-hidden="true"></i>Private to this client</label><div class="amuted" id="f-private-note">${a.client_private?`Only shows under ${esc(clientLabel(a))} and on their record. Never offered when you pick images for a site.`:'In the shared library and the site picker like any other file.'}</div></div>`:''}
+    ${a.client_id?`<div class="field privfield"><label class="switch${a.client_private?'':' off'}" for="f-private"><input type="checkbox" id="f-private"${a.client_private?' checked':''}${ed?'':' disabled'}><i aria-hidden="true"></i>Private to this client</label><div class="amuted" id="f-private-note">${a.client_private?`Only shows under ${esc(clientLabel(a))}${a.project_id?' and on their record':''}. Never offered when you pick images for a site.`:'In the shared library and the site picker like any other file.'}</div></div>`:''}
     <div class="field"><label for="f-name">Name</label><input id="f-name" value="${esc(a.name)}" ${ed?'':'disabled'}></div>
     <div class="field"><label for="f-cap">Caption</label><input id="f-cap" value="${esc(meta.caption||'')}" ${ed?'':'disabled'}></div>
     <div class="field"><label for="f-col">Folder</label><input id="f-col" list="f-col-list" value="${esc(a.collection||'')}" placeholder="No folder — type or pick one" ${ed?'':'disabled'}><datalist id="f-col-list">${[...new Set([...folderNames(),...FIXED_FOLDERS])].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
@@ -1446,7 +1461,7 @@ async function loadSocial(id){
   // builder item 596: on the studio's own Files these set the studio's own website, so a client's
   // work (or a file private to a client) doesn't offer them: one press changed the studio's share picture
   const cur=S.current&&S.current.asset&&S.current.asset.id===id?S.current.asset:null;
-  const theirs=!scope()&&!!(cur&&(cur.client_id||cur.client_private));
+  const theirs=!scope()&&!!(cur&&(cur.client_id||cur.client_private||cur.whose_unknown));
   const isOg=r.body.data.is_share_image;const ed=S.canEdit&&!theirs;
   const ogBtn=ed?`<button class="btn ogbtn" onclick="setShareImage('${id}',${isOg?'true':'false'})">${isOg?'✓ This is your share image':'Use as share image'}</button>`:'';
   // builder list item 158: the site's own small icon, shown the way a browser tab shows it
@@ -1455,7 +1470,7 @@ async function loadSocial(id){
   const icSrc=[(S.current&&S.current.asset&&S.current.asset.thumb)||'',fb].filter(Boolean).map((u)=>`url('${esc(u)}')`).join(',');
   const icBtn=ed?`<div class="tabpv" aria-hidden="true"><span class="tabic" style="background-image:${icSrc||'none'}"></span><span>${esc(siteTabName())}</span></div><button class="btn ogbtn icbtn" onclick="setSiteIcon('${id}',${isIc?'true':'false'})">${isIc?'✓ This is your site icon':'Use as site icon'}</button>`:'';
   slot.innerHTML=`<div class="hl">Social sizes</div><div class="row">${cells}</div>
-    <div style="font-size:11.5px;color:var(--faint);margin-top:6px">Cropped from your focus point. Set the focus in the Website editor.</div>${ogBtn}${icBtn}${theirs&&S.canEdit?`<div class="amuted" id="notOwnSite">This is ${esc(clientLabel(cur))}’s, so it isn’t offered as your studio website’s share picture or icon.</div>`:''}`;
+    <div style="font-size:11.5px;color:var(--faint);margin-top:6px">Cropped from your focus point. Set the focus in the Website editor.</div>${ogBtn}${icBtn}${theirs&&S.canEdit?`<div class="amuted" id="notOwnSite">${cur.whose_unknown?'We can’t tell whose this is':`This is ${esc(clientLabel(cur))}’s`}, so it isn’t offered as your studio website’s share picture or icon.</div>`:''}`;
   wirePreviews(slot);
 }
 // ── G31: branded cards — the photo re-laid-out per platform (Instagram / story /
@@ -1850,7 +1865,7 @@ async function refreshLibrary(){
   let a,col;try{[a,col]=await Promise.all([api('/assets?'+p.toString()),api('/assets/collections')]);}catch(_){return;}
   if(gen!==REQ_SEQ||!a||!a.ok)return;   // a newer read is on its way, or this one failed: Refresh still works
   const d=a.body.data||{},full=d.assets||[];
-  S.full=full;deriveRailCounts(full,d.total);deriveClientRail(full);
+  takeWhose(d,full);S.full=full;deriveRailCounts(full,d.total);deriveClientRail(full);
   if(d.storage)S.storage=d.storage;   // the Trash's count stays the Trash list's own, which is exact (trashFocusAfter)
   if(col&&col.ok){S.countsOk=true;S.counts=buildCounts(col.body.data||[]);}
   KEPT_SIDE=null;applyFilters();
@@ -1972,6 +1987,7 @@ async function uploadFiles(files){
   const skipNote=skipped?` · skipped ${skipped} already in Files`:'';
   // builder item 596: an upload goes to the studio's own files; a file shows under a client once it is
   // delivered on their project. With a client picked, it seemed to vanish: Studio is shown, and said.
+  if(ok&&S.client==='unknown')S.client='studio';   // builder item 1229: what was just added is the studio's own
   const away=ok&&S.client&&S.client!=='studio'?((RAILC.find(c=>c.id===S.client)||{}).name||'this client'):'';
   if(away)S.client='studio';
   const whereNote=away?`. ${ok===1?'It went':'They went'} to your studio’s own files, not ${away}’s, so Studio is showing.`:'';

@@ -229,11 +229,11 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   if (!UUID_RE.test(clientId)) return notYours(cors);
   const links = await studioLinks(site.id, clientId);
   if (!links.length) return notYours(cors);
-  const [client, ws, leaving, own, people] = await Promise.all([
-    svc(`clients?id=eq.${clientId}&select=id,name,email,contact_email,contact_id&limit=1`).then(one),
+  const [client, ws, leaving, theirOwn, people] = await Promise.all([
+    svc(`clients?id=eq.${clientId}&select=id,name,email,contact_email,contact_id,status&limit=1`).then(one),
     siteOfClient(clientId),
     leavingState(site.id, clientId),
-    ownPersonOf(site.id, clientId).catch(() => undefined),   // sales item 453: their main contact; undefined when that couldn't be read
+    ownPeople(site.id, [clientId]).then((x) => x.of.get(clientId)).catch(() => undefined),   // sales item 453: their main contact; undefined when that couldn't be read
     // sales item 377: everyone there, oldest first, each with their Good to know (0287): a draft reads them all
     (async () => {
       const read = (cols: string) => svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=${cols}&order=created_at.asc&limit=25`);
@@ -242,6 +242,8 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     })().catch(() => [] as any[]),
   ]);
   if (!client) return notYours(cors);
+  const gone = client.status === 'deleted';   // sales item 533: a closed account left a stand-in for a name and an address, and nobody signs in or reads it
+  const own = theirOwn && theirOwn.own;
   // sales item 377: the deals a Delete leaves on the board, so its question can say so; null when they can't be read
   const theirs = (people as any[]).map((p) => String(p.id)).filter((x) => UUID_RE.test(x));
   const openDeals = await svc(`presence_deals?site_id=eq.${site.id}&or=(converted_client_id.eq.${clientId}${theirs.length ? `,contact_id.in.(${theirs.join(',')})` : ''})&stage=not.in.(won,lost)&deleted_at=is.null&select=id,title&order=created_at.asc&limit=20`)
@@ -256,24 +258,26 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const am = await studioMember(principal).catch(() => null);
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
   // round ten (builder item 807): their one next job, for a record with no deal on it (a deal's comes with the deal read)
-  const next_job = await customerNextJob(site, principal, clientId, links, { state: website, live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' }).catch(() => null);
+  const next_job = gone ? null : await customerNextJob(site, principal, clientId, links, { state: website, live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' }).catch(() => null);
   // sales item 421: what the site's hand-over leaves the studio to say
   const new_owner = await import('../lib/new_owner.ts').then((m) => m.newOwnerQuestions(site.id, clientId)).catch(() => null);
   return json({ data: {
     client_id: clientId,
     next_job,
     ...(new_owner ? { new_owner } : {}),
-    business_name: String(client.name || ''),
+    business_name: gone ? '' : String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
     ...(own === undefined ? {} : { main_contact: own && { id: String(own.id), name: String(own.name || own.email || '') } }),
     people: (people as any[]).map((p) => ({ id: String(p.id), name: String(p.name || ''), email: String(p.email || ''), ...(p.good_to_know === undefined ? {} : { good_to_know: String(p.good_to_know ?? '') }) })),
+    // sales item 533: who is on a job of theirs and with no customer, so they can be made the main contact too
+    job_people: (theirOwn?.people || []).filter((p) => !p.client_id).map((p) => ({ id: String(p.id), name: String(p.name || ''), email: String(p.email || '') })),
     open_deals: openDeals,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
     website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed',
       moving_from: website === 'ours' && elsewhere && !sameSiteName(ws?.custom_domain, elsewhere) ? elsewhere : null },
-    portal: { state: portalState, email: pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null,
-      gets_email: !!String(client.email || '').trim() },   // sales item 466: what a project sends goes to this address alone (lib/service_bridge.ts), never to a contact's
-    offers: { ...customerOffers(website, portalState, leaving), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
+    portal: { state: portalState, email: gone ? '' : pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null,
+      gets_email: !gone && !!String(client.email || '').trim() },   // sales item 466: what a project sends goes to this address alone (lib/service_bridge.ts), never to a contact's
+    offers: { ...customerOffers(website, portalState, gone ? 'closed' : leaving), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
@@ -621,7 +625,8 @@ export async function inRecentlyDeleted(studioSiteId: string, o: { email: string
 /** Sales item 375: POST /sales/customers/:id/people adds someone to a customer: a new contact tied to them, or
  *  someone already in the contacts who is no other customer's. Nobody is emailed, and it opens no portal.
  *  Sales item 453: `main` says whether they are the customer's main contact, whose name and phone stand on the record and
- *  who "Hi …," means (lib/own_person.ts); { contact_id, main: true } makes it somebody who is on them already. A page that
+ *  who "Hi …," means (lib/own_person.ts); { contact_id, main: true } makes it somebody who is on them already, or on a job
+ *  of theirs, who is put on them with it (sales item 533). A page that
  *  doesn't ask yet gets the form's own answer: yes while they have nobody. */
 export async function handleCustomerPerson(req: Request, site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId) || !(await studioLinks(site.id, clientId)).length) return notYours(cors);
@@ -629,8 +634,13 @@ export async function handleCustomerPerson(req: Request, site: SiteRow, principa
   const by = principal.email || 'studio', unsaved = () => json({ error: 'write_failed', message: 'That didn’t save just now. Please try again.' }, 502, cors);
   if (b?.contact_id !== undefined) {
     const c = UUID_RE.test(String(b.contact_id)) && b.main === true
-      ? mustRows<any>(await svc(`presence_contacts?id=eq.${b.contact_id}&site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name&limit=1`), 'their person')[0] : null;
-    if (!c) return json({ error: 'not_found', message: 'That person isn’t with this customer any more. Reload the page to see who is.' }, 404, cors);
+      ? mustRows<any>(await svc(`presence_contacts?id=eq.${b.contact_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,client_id,phone&limit=1`), 'their person')[0] : null;
+    const theirs = !!c && String(c.client_id || '') === clientId, onAJob = !!c && !theirs && !!(await ownPeople(site.id, [clientId])).of.get(clientId)?.people.some((p) => String(p.id) === String(c.id));
+    if (onAJob) {
+      const name = String(c.name || ''), put = await withAnother(site.id, clientId, c, false) || await putOnCustomer(site.id, clientId, { id: String(c.id), person: c, name, email: '', phone: '', find: () => Promise.resolve(c) });
+      if ('error' in put) return json({ error: put.error, message: put.message }, put.status, cors);
+    }
+    if (!theirs && !onAJob) return json({ error: 'not_found', message: 'That person isn’t with this customer any more. Reload the page to see who is.' }, 404, cors);
     if (!(await noteIsMain(site.id, clientId, String(c.id), true, by))) return unsaved();
     return json({ data: { id: String(c.id), name: String(c.name || ''), added: false, main: true } }, 200, cors);
   }
@@ -664,14 +674,15 @@ async function whoToAdd(siteId: string, clientId: string, b: { name?: unknown; e
   const person = await find();
   return person && await withAnother(siteId, clientId, person) || { id: person ? String(person.id) : crypto.randomUUID(), person, name, email, phone, find };
 }
-const withAnother = async (siteId: string, clientId: string, person: any): Promise<Refused | null> => (String(person.client_id || '') !== clientId && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(siteId, String(person.client_id))).length
-  ? no(409, 'other_customer', `That email belongs to ${String(person.name || 'somebody')}, who is with another of your customers.`) : null);
+/** Refused: they are with another of the studio's customers. `typed`: an email was typed, so the answer says whose it is. */
+const withAnother = async (siteId: string, clientId: string, person: any, typed = true): Promise<Refused | null> => (String(person.client_id || '') !== clientId && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(siteId, String(person.client_id))).length
+  ? no(409, 'other_customer', typed ? `That email belongs to ${String(person.name || 'somebody')}, who is with another of your customers.` : `${String(person.name || 'That person')} is with another of your customers.`) : null);
 /** Puts the person found on the customer, made first when they are new. */
 async function putOnCustomer(siteId: string, clientId: string, found: ToAdd): Promise<AddedPerson | Refused> {
   const { name, email, phone } = found, failed = no(502, 'write_failed', 'That didn’t save just now. Please try again.');
   let person = found.person;
   if (!person) {
-    const company = String(one(await svc(`clients?id=eq.${clientId}&select=name&limit=1`).catch(() => null))?.name || '').slice(0, 160);
+    const company = await (await import('../lib/their_business.ts')).businessToPutDown(siteId, clientId, name);   // sales item 533: never a person's own name
     const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ id: found.id, site_id: siteId, name, email, phone, company, notes: '', client_id: clientId }) });
     if (ins.ok && one(ins)) return { id: String(one(ins).id), name, added: true, created: true };
     person = isUniqueViolation(ins) ? await found.find() : null;   // saved by someone else a moment ago

@@ -60,10 +60,10 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
   if (!ownSite && !(await agencySiteIds(member.agency_id, true)).includes(site.id)) {
     return json({ error: 'not_found', message: 'This site isn’t one of your studio’s.' }, 404, cors);
   }
-  const q = await svc(`presence_saved_pages?id=eq.${savedId}&agency_id=eq.${member.agency_id}&select=name,payload&limit=1`);
+  const q = await svc(`presence_saved_pages?id=eq.${savedId}&agency_id=eq.${member.agency_id}&select=name,payload,created_from_site&limit=1`);
   if (!q.ok) return tableMissing(q) ? json({ ...NOT_SWITCHED_ON, message: 'Saved pages aren’t switched on yet. Nothing was added.' }, 503, cors)
     : json({ error: 'read_failed', message: 'We couldn’t read that saved page just now. Nothing was added.' }, 502, cors);
-  const saved = rows<{ name?: string; payload?: unknown }>(q)[0];
+  const saved = rows<{ name?: string; payload?: unknown; created_from_site?: string | null }>(q)[0];
   if (!saved) return json({ error: 'not_found', message: 'That saved page isn’t one of your studio’s.' }, 404, cors);
   const payload = normalizePayload(saved.payload);
   if (!payload || !payload.blocks.length) return json({ error: 'empty_page', message: 'That saved page has no sections.' }, 422, cors);
@@ -85,13 +85,14 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
   const by = principal.email || principal.userId || null;
   const map: Record<string, string> = {};
   // the photos and files: this site's own copies, never a file shared with the studio's folder
+  const notes = await (await import('../lib/page_photo_owners.ts')).landedNotes(member, site.id, payload.media, String(saved.created_from_site || ''));   // builder item 1229: whose each was, on the studio's own website only
   const made = await inBatches(payload.media, 6, async (m) => {
     const path = await copyObject(site.id, m.storage_path, m.mime || 'image/jpeg');
     if (!path) return null;
     const ins = await svc('presence_media', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       site_id: site.id, storage_path: path, alt_text: String(m.alt_text || '').trim().length >= 3 ? m.alt_text : 'Photo', mime: m.mime || '', bytes: m.bytes ?? null,
       width: m.width ?? null, height: m.height ?? null, focal_x: m.focal_x ?? null, focal_y: m.focal_y ?? null,
-      metadata: { copied_from: label, ...(m.words ? { words_were: m.words } : {}) }, asset_status: 'approved',
+      metadata: { copied_from: label, ...(m.words ? { words_were: m.words } : {}), ...notes(m) }, asset_status: 'approved',
     }) });
     const id = rows<{ id: string }>(ins)[0]?.id;
     if (!id) return null;

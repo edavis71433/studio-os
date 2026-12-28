@@ -52,7 +52,8 @@ export const RECORD_EMAIL_MAX = 8000;
 async function customersOwn(siteId: string, clientId: string, contactId: string): Promise<{ email: string; name: string; business: string } | null> {
   try {
     const { handedOver } = await import('../lib/customer_names.ts');
-    const [k, moved] = await Promise.all([svc(`clients?id=eq.${clientId}&select=name,email,contact_email&limit=1`).then((r) => mustRows(r, 'the customer')[0]), handedOver([clientId])]);
+    const [k, moved] = await Promise.all([svc(`clients?id=eq.${clientId}&select=name,email,contact_email,status&limit=1`).then((r) => mustRows(r, 'the customer')[0]), handedOver([clientId])]);
+    if (k?.status === 'deleted') return { email: '', name: '', business: '' };   // sales item 533: their account is closed, and nobody reads the address it left
     let email = String((k && (k.contact_email || k.email)) || '').trim();
     if (email && contactId) {
       const theirs = (await ownPeople(siteId, [clientId])).of.get(clientId), whose = await whoseAddress(siteId, theirs?.people || [], email);
@@ -171,13 +172,15 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   const picked = await pickRecordFiles(site.id, b.files);
   if ('error' in picked) return json({ error: 'bad_files', message: picked.error }, 422, cors);
   // sales item 391: another customer's file goes only with a yes to that very file; when whose it is can't be read, nothing goes.
-  // 518: nor does a copy nobody can tell the owner of, without that yes
+  // 518: nor does a copy nobody can tell the owner of, without that yes. 529: which holds for that customer from then on (`newYes`)
+  let newYes: string[] = [];
   if (picked.rows.length) {
     const { filesFor, filesToAsk } = await import('../lib/file_owners.ts');
     const whose = await filesFor(site.id, to, picked.rows).catch((e) => { console.error(`[record-email] whose file: ${String((e as Error)?.message || e)}`); return null; });
     if (!whose) return json({ error: 'try_again', message: 'We couldn’t check whose files these are just now, so nothing went out. Try again in a moment.' }, 503, cors);
     const yes = new Set((Array.isArray(b.other_files_ok) ? b.other_files_ok : []).map((x: unknown) => String(x).toLowerCase()));
-    const others = filesToAsk(whose).filter((f) => !yes.has(String(f.id).toLowerCase()));
+    const asked = filesToAsk(whose), others = asked.filter((f) => !yes.has(String(f.id).toLowerCase()));
+    newYes = asked.filter((f) => f.unknown).map((f) => f.id);
     if (others.length) return json({ error: 'other_customer_file', files: others,
       message: `Not sent. ${others.map((f) => (f.unknown ? `We can’t tell whose “${f.name}” is.` : `“${f.name}” is ${f.customer}’s file.`)).join(' ')} Take ${others.length === 1 ? 'it' : 'them'} off, or send again and say yes when it asks.` }, 409, cors);
   }
@@ -210,6 +213,7 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
     await giveBack();
     return json({ error: 'not_sent', message: 'We couldn’t send that just now. Nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
   }
+  if (newYes.length) await import('../lib/file_owners.ts').then((f) => f.rememberYes(site.id, to, newYes)).catch((e) => console.error(`[record-email] the yes to a file: ${String((e as Error)?.message || e)}`));
   const at = new Date().toISOString();
   if (sentId) await svc(`presence_sent_emails?id=eq.${sentId}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ sent_at: at }) }).catch(() => {});
   const actor = principal.email || principal.userId || 'system';

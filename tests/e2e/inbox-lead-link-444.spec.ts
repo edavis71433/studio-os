@@ -70,6 +70,17 @@ test.describe('the link in the email about an unanswered message (sales item 444
     await expect(page.locator('#vseg [data-vchip="needs"] .n')).toHaveText('1');   // the other one still waits
   });
 
+  // builder item 1228: nobody answered it, and the card said somebody had
+  test('one marked Not a fit says it no longer waits, never that it was answered', async ({ page }) => {
+    const { go } = await open(page, LINK, ctx());
+    await page.route('**/functions/v1/presence/forms/inbox/**', (route) => (route.request().method() === 'POST' ? route.fulfill(json({ ok: true })) : route.fallback()));
+    await go();
+    await expect(pane(page).locator('#siteEnqWaits')).toHaveText('It waits for a reply until someone answers it.');
+    await pane(page).getByRole('button', { name: 'Not a fit' }).click();
+    await expect(pane(page).locator('.stchip')).toHaveText('Not a fit');
+    await expect(pane(page).locator('#siteEnqWaits')).toHaveText('It no longer waits for a reply.');
+  });
+
   test('a message that isn’t on the studio’s list opens in that client’s own Inbox', async ({ page }) => {
     const { go } = await open(page, LINK, ctx());
     await page.route('**/functions/v1/presence/agency/site-enquiries**', (route) => route.fulfill(json(list([other]))));

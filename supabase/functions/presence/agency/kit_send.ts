@@ -178,7 +178,7 @@ export async function handleKitSend(req: Request, route: string, method: string,
     // the set-up is read before any photo is copied (round eight, PR 695's review): a read that fails
     // stops the update with nothing left in the template folder
     const setup = await setupFromSite(from);
-    payload.layout = await layoutFromSite(from, { label: `your “${kit.name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
+    payload.layout = await layoutFromSite(from, { label: `your “${kit.name}” template`, keepPhotosIn: `templates/${member.agency_id}`, studio: member });
     const c = layoutCounts(payload.layout.settings);
     payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length, ...(payload.layout.left || {}) };
     payload.setup = setup;

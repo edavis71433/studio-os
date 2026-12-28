@@ -8,7 +8,7 @@ import { svc, mustRows } from '../lib/db.ts';
 import { decidePlan, claimApprovedPlan, releaseApprovedPlanClaim } from '../lib/approved_plan.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { BUCKET } from '../lib/media.ts';
-import type { VisualPlan, Variation } from './contract.ts';
+import type { VisualPlan, Variation, PictureSource } from './contract.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -156,10 +156,19 @@ export async function promoteToLibrary(siteId: string, id: string, principal: Pr
   const chosen = (claimed.variations || []).find((v: Variation) => v.id === claimed.chosen_variation);
   if (!chosen) { await releaseApprovedPlanClaim('presence_visual_plans', id, 'claimed_at'); return { ok: false, error: 'no_variation' }; }
 
+  // builder item 1229: one made from a photo says which, and whose that was; a client's private photo makes a private one
+  const from = (claimed.brand_snapshot || {}).source as PictureSource | undefined;
+  let made: Record<string, unknown> = {};
+  if (from && from.made_from) {
+    const notes = { made_from: from.made_from, original_owners: from.original_owners };
+    const { originalOwners } = await import('../lib/file_owners.ts');
+    const who = await originalOwners(siteId, notes);
+    made = { metadata: { made_from: from.made_from, ...(Object.keys(who).length ? { original_owners: who } : {}) }, ...(from.client_private === true ? { client_private: true } : {}) };
+  }
   const media = await svc('presence_media', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     // builder item 744 (review L16 #9): the picture's own bytes, so storage totals count it (an older draft has none: 0)
-    body: JSON.stringify({ site_id: siteId, storage_path: chosen.storage_path, alt_text: claimed.alt_text, mime: 'image/png', width: chosen.width, height: chosen.height, bytes: Number(chosen.bytes) > 0 ? Math.trunc(Number(chosen.bytes)) : 0 }),
+    body: JSON.stringify({ site_id: siteId, storage_path: chosen.storage_path, alt_text: claimed.alt_text, mime: 'image/png', width: chosen.width, height: chosen.height, bytes: Number(chosen.bytes) > 0 ? Math.trunc(Number(chosen.bytes)) : 0, ...made }),
   });
   const mediaId = media.ok ? media.json?.[0]?.id : null;
   if (!mediaId) { await releaseApprovedPlanClaim('presence_visual_plans', id, 'claimed_at'); return { ok: false, error: 'store_failed' }; }

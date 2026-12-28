@@ -81,6 +81,10 @@ ok('…unread, neither figure is given: never a smaller number', r.status === 20
   ok('…a payment on its way is said on its own: not outstanding, never overdue', iv?.processing_cents === 2000 && iv.processing_count === 1 && iv.outstanding_cents === 100000 && iv.overdue_cents === 60000 && home?.total_cents === 100000 && home.processing_cents === 2000, [iv, home?.total_cents, home?.processing_cents]);
   seed({ presence_invoices: [four[2]] }); iv = await box();
   ok('…only a draft: nothing sent, nothing owed', iv?.sent_count === 0 && iv.overdue_count === 0 && iv.paid_count === 0 && iv.outstanding_cents === 0, iv);
+  // sales item 532: money given back isn't Paid
+  const paid = (n, more) => inv(n, 1, { status: 'paid', amount_cents: 60000, paid_at: new Date().toISOString(), customer_client_id: OAK, ...more });
+  seed({ presence_invoices: [paid(8, { refunded_cents: 20000 }), paid(9, { refunded_cents: 60000 }), paid(10, { dispute_status: 'open' })] }); iv = await box();
+  ok('…of three paid ones, one part refunded, one refunded whole and one asked back by the bank: $400 is Paid', iv?.paid_cents === 40000 && iv.paid_count === 1 && iv.back_count === 2, iv);
 }
 
 // ═══ Contacts, "owes you money" ═══

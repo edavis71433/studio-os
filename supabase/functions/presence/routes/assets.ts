@@ -26,6 +26,7 @@ import { mustRows, svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage, readMediaSettings, STILL_OPENS } from '../lib/media.ts';
 import { filePlaces, movePlaces, placesFor, OFF_WEBSITE, readMap, mapUse } from '../lib/file_places.ts';   // builder items 1010 and 1280
+import { originalsOf } from '../lib/file_copies.ts';   // builder item 1229
 import { readAll } from '../lib/db.ts';
 import { postImageIds, swapPostImage } from '../lib/blog.ts';   // builder item 927
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
@@ -44,7 +45,7 @@ import { checkAiCeiling, ceilingDenial, recordUsage, recordImageUsage } from '..
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { imageEditModel, editSizeFor } from '../visual/model.ts';
 import { pictureRefused, pictureWorked } from '../visual/refusal.ts';
-import type { VisualPlan } from '../visual/contract.ts';
+import type { VisualPlan, PictureSource } from '../visual/contract.ts';
 import { saveVisualPlan, attachVariations, getVisualPlan, withPreviews } from '../visual/store.ts';
 import {
   searchAssets, collectionsOf, assetHealth, usageMap,
@@ -86,7 +87,7 @@ const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pen
 const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
 const PAGE_META_BYTES = 8_000;
 SERVER_META_KEYS.add('copy_of').add('words_were');   // builder item 776: whose words a copied photo has
-SERVER_META_KEYS.add('original_owners');   // sales item 518: whose the files it was made from were (lib/file_owners.ts)
+SERVER_META_KEYS.add('original_owners').add('may_go_to').add('made_from');   // sales items 518 and 529, builder item 1229: what it was made from, whose that was, and who it may go to (lib/file_owners.ts)
 /** A copy's notes with that written in, from its own notes and what the file it is made of kept (`was`). */
 async function withOriginalOwners(siteId: string, meta: Record<string, unknown>, was: unknown = meta.original_owners): Promise<Record<string, unknown>> {
   const { original_owners: _, ...rest } = meta;
@@ -242,13 +243,39 @@ async function svcInChunks(pathFor: (ids: string) => string, ids: string[]): Pro
   return reads.flatMap((r) => arr(r));
 }
 
+/** Builder item 1229: the empty map a failed read gives, told apart from "no file is a client's" (couldNotRead). */
+const UNREAD = new WeakSet<Map<string, MediaClient>>();
+const unreadMap = (): Map<string, MediaClient> => { const none = new Map<string, MediaClient>(); UNREAD.add(none); return none; };
+/** Builder item 1229: whose the copies are, and what a client sent that is on no project now. The join above sees only the
+ *  files on a client's project, so a copy of one read "Studio", was offered for another client's proposal, and could be made the studio's own
+ *  share picture. Adds them to `byClient`; `unknown` holds the ones nobody can tell, or couldn't be read, never called the
+ *  studio's own; `unread`: whose any of them is couldn't be read (a website with no clients of its own has nothing to say
+ *  about that). Never costs the list: it only ever adds to it. */
+async function andCopies(site: SiteRow, files: Asset[], byClient: Map<string, MediaClient>): Promise<{ unknown: Set<string>; unread: boolean }> {
+  if (UNREAD.has(byClient)) {
+    const any = await svc(`presence_service_links?agency_site_id=eq.${site.id}&select=project_id&limit=1`).catch(() => null);
+    return { unknown: new Set(), unread: !any?.ok || arr(any).length > 0 };
+  }
+  const ask = files.filter((f) => !byClient.has(f.id) && (originalsOf(f.metadata).length || isClientUpload(f)));
+  if (!ask.length) return { unknown: new Set(), unread: false };
+  try {
+    const { ownersToShow } = await import('../lib/file_owners.ts');
+    const { by, unknown } = await ownersToShow(site.id, ask);
+    for (const [id, c] of by) byClient.set(id, { ...c, project_id: '', title: '' });
+    return { unknown, unread: false };
+  } catch (e) {
+    console.error(`[assets] whose the copies are: ${String((e as Error)?.message || e)}`);
+    return { unknown: new Set(ask.map((f) => f.id)), unread: false };
+  }
+}
+
 /** Whose work each file is; with `only`, that one file's (builder item 596: its own panel asks too). */
 async function clientByMedia(site: SiteRow, only?: string): Promise<Map<string, MediaClient>> {
   // one log, naming the hop — the silence this replaces made a whole-library
   // mislabel look exactly like a studio that simply has no client files
   const bail = (hop: string): Map<string, MediaClient> => {
     console.error(`[assets] client dimension unavailable — ${hop} failed. The file list is unaffected; files are simply not grouped by client this read.`);
-    return new Map();
+    return unreadMap();
   };
   try {
     // Hop 1 — this site's LIVE deliverables. `deleted_at=is.null` is load-bearing:
@@ -296,7 +323,7 @@ async function clientByMedia(site: SiteRow, only?: string): Promise<Map<string, 
   } catch (e) {
     // the client dimension is an ORGANIZER — its failure must never cost the owner their file list
     console.error(`[assets] client dimension unavailable — ${String((e as Error)?.message || e)}. The file list is unaffected.`);
-    return new Map();
+    return unreadMap();
   }
 }
 
@@ -310,7 +337,7 @@ async function policyFor(site: SiteRow): Promise<ApprovalPolicy> {
 }
 
 /** Shape one asset for the UI (calm, customer-facing fields). */
-function present(a: Asset, opts: { in_use?: boolean; thumb?: string | null; client?: MediaClient | null } = {}) {
+function present(a: Asset, opts: { in_use?: boolean; thumb?: string | null; client?: MediaClient | null; whose_unknown?: boolean } = {}) {
   const meta = (a.metadata || {}) as Record<string, unknown>;
   const c = opts.client || null;
   return {
@@ -334,6 +361,9 @@ function present(a: Asset, opts: { in_use?: boolean; thumb?: string | null; clie
     client_id: c?.client_id || undefined,
     client_name: c?.client_name || undefined,
     project_id: c?.project_id || undefined,
+    // builder item 1229: nobody can tell whose it is (a copy whose first file is gone, with nothing written down), so it is
+    // never shown as the studio's own. Additive like the three above.
+    whose_unknown: opts.whose_unknown ? true : undefined,
     // 0131: private to that client — out of the shared views and the site picker.
     // Additive like the two above: omitted when false, absent pre-migration.
     client_private: a.client_private === true ? true : undefined,
@@ -360,10 +390,11 @@ export async function handleAssetsList(req: Request, site: SiteRow, cors: Record
   const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '160', 10) || 160, 1), 500);
   const page = rows.slice(0, limit);
   // sign thumbnails for the visible page only (bounded), in parallel
-  const thumbs = await Promise.all(page.slice(0, LIST_THUMB_CAP).map((a) => signThumb(a.storage_path, a.mime || '')));
+  const [thumbs, copies] = await Promise.all([Promise.all(page.slice(0, LIST_THUMB_CAP).map((a) => signThumb(a.storage_path, a.mime || ''))), andCopies(site, page, byClient)]);
   const used = usageMap(page, refs);
   return json({ data: {
-    assets: page.map((a, i) => present(a, { in_use: used[a.id], thumb: i < LIST_THUMB_CAP ? thumbs[i] : null, client: byClient.get(a.id) })),
+    assets: page.map((a, i) => present(a, { in_use: used[a.id], thumb: i < LIST_THUMB_CAP ? thumbs[i] : null, client: byClient.get(a.id), whose_unknown: copies.unknown.has(a.id) })),
+    ...(copies.unread ? { whose_unread: true } : {}),   // builder item 1229: whose each file is couldn't be read, so no page takes one for the studio's own
     total: assets.length, shown: page.length,
     live_count: [...live].length,
     policy: await policyFor(site),
@@ -643,8 +674,9 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
     if (p) prior = { id: p.id, name: fileName(p), created_at: p.created_at };
   }
   const supersededBy = typeof meta.replaced_by === 'string' ? String(meta.replaced_by) : null;
+  const copies = await andCopies(site, [asset], byClient);
   return json({ data: {
-    asset: present(asset, { in_use: usage.some((u) => u.site !== false), thumb, client: byClient.get(asset.id) }),
+    asset: present(asset, { in_use: usage.some((u) => u.site !== false), thumb, client: byClient.get(asset.id), whose_unknown: copies.unread || copies.unknown.has(asset.id) }),
     usage, summary: usageSummary(usage), usage_complete: refInfo.complete && !!places && drawn !== undefined, repeats,
     on_live: live.has(id),   // item 218: Delete says the live site keeps it until the next publish
     versions: { prior, superseded_by: supersededBy, has_history: !!prior },
@@ -715,6 +747,13 @@ async function fetchOriginalBytes(url: string): Promise<Uint8Array | null> {
   } catch { return null; }
 }
 
+/** Builder item 1229: the photo a picture is made from, and whose it is now, for the file it may be saved as later. */
+async function pictureSource(siteId: string, asset: Asset): Promise<PictureSource> {
+  const { originalOwners } = await import('../lib/file_owners.ts');
+  const who = await originalOwners(siteId, { made_from: asset.id });
+  return { made_from: asset.id, ...(Object.keys(who).length ? { original_owners: who } : {}), ...(asset.client_private === true ? { client_private: true as const } : {}) };
+}
+
 export async function handleAssetRemoveBackground(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   const asset = await loadAsset(site.id, id);
   if (!asset) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
@@ -747,7 +786,7 @@ export async function handleAssetRemoveBackground(site: SiteRow, principal: Prin
     requires_approval: true,
     brief: `Remove the background from “${name}”`,
     prompt: REMOVE_BG_PROMPT,
-    brand_snapshot: { palette: [], personality: '', vocabulary: [], avoid: [], industry: '' },
+    brand_snapshot: { palette: [], personality: '', vocabulary: [], avoid: [], industry: '', source: await pictureSource(site.id, asset) },
     width: dims.width,
     height: dims.height,
     variations: [],

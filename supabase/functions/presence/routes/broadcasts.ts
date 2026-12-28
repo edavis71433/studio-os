@@ -322,7 +322,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   // rest goes back in the queue for the next run, and one cut off is picked up again.
   if (sendable.recipients.length > INLINE_CAP) {
     await afterResponseOrNow(runClaimedBroadcast(row));
-    return json({ data: { status: 'queued', recipient_count: sendable.recipients.length, skipped_count: sendable.suppressed, note: 'Sending now — it goes out over the next few minutes.' } }, 200, cors);
+    return json({ data: { status: 'queued', recipient_count: sendable.recipients.length, skipped_count: sendable.suppressed, note: 'Sending now. It goes out over the next few minutes.' } }, 200, cors);
   }
   try {
     const res = await dispatchBroadcast(row);

@@ -168,7 +168,7 @@ test.describe('Starting a proposal on a deal (sales item 178)', () => {
     await expect(dialog(page).locator('.pp-design', { hasText: 'Studio color' })).toContainText('Your color across the top');
     await expect(dialog(page)).not.toContainText(/colour/i);
   };
-  test('Start a proposal stands in the middle of the window, on the Pipeline and on a customer’s record', async ({ page }) => {
+  const openRecord = async (page: Page) => {
     const write = { step: 'proposal', done: ['enquiry'], state: 'todo', key: 'proposal:write', title: 'Write the proposal.', words: 'Start it from what they asked for.', button: { label: 'Write the proposal', act: 'write_proposal' }, after: [], note_stage: null, value_cents: 0 };
     const contact = { id: 'c1', name: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '' };
     await installApp(page, { api: { ...api({ next_job: write }),
@@ -176,12 +176,30 @@ test.describe('Starting a proposal on a deal (sales item 178)', () => {
       '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
       '/sales/contacts/c1': { data: { contact, custom_fields: [], deals: [] } },
     } });
+  };
+  test('Start a proposal stands in the middle of the window, on the Pipeline and on a customer’s record', async ({ page }) => {
+    await openRecord(page);
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await page.locator('#addProp').click();
     await inTheMiddle(page);
     await page.goto(`/crm.html?deal=${DEAL}`);
     await page.locator('#nxGo').click();
     await inTheMiddle(page);
+  });
+
+  // Sales item 531: the record reads your services before the box opens, with the button off meanwhile. A button that is off
+  // loses the keyboard's place, so Escape left you at the top of the page.
+  test('Escape in Start a proposal goes back to the button that opened it, on the record and on the Pipeline', async ({ page }) => {
+    await openRecord(page);
+    for (const [at, id] of [[`/crm.html?deal=${DEAL}`, '#nxGo'], [`/pipeline.html?deal=${DEAL}&dtab=billing`, '#addProp']]) {
+      await page.goto(at);
+      await page.locator(id).focus();
+      await page.keyboard.press('Enter');
+      await expect(dialog(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(page.locator(id)).toBeFocused();
+    }
   });
 
   test('Start a proposal passes the accessibility checks', async ({ page }) => {
