@@ -34,7 +34,8 @@
   .file:hover{background:var(--p-soft);color:var(--ink)}
   .file.active{background:var(--p-soft);color:var(--p);font-weight:600}
   .file .ic{width:15px;flex:0 0 auto;opacity:.7}
-  .file .lock{margin-left:auto;font-size:10px;color:var(--faint)}
+  .file .nm{min-width:0;overflow-wrap:anywhere}   /* builder item 1005: a long file name wraps in its card */
+  .file .lock{flex:0 0 auto;margin-left:auto;font-size:10px;color:var(--faint)}
   /* editor column */
   .edwrap{padding:0}
   .edhead{display:flex;align-items:center;justify-content:space-between;gap:var(--dds-s3,12px);padding:var(--dds-s4,16px) var(--dds-s5,20px);border-bottom:1px solid var(--line)}
@@ -104,15 +105,25 @@ const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let TOKEN="";
 sb.auth.onAuthStateChange((_e,s)=>{ if(s&&s.access_token) TOKEN=s.access_token; });
-// builder item 83: ?client= is also how someone with places in two businesses opens their second one, and these
-// tools are then that business's: its reads and saves carry it. A studio inside a client still works on its own
-// site here, as before. The shell tells the two apart (ddsScopeInfo), once the page has waited for its context.
-const ownBusiness=()=>{const id=new URLSearchParams(location.search).get('client')||'';return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)&&window.ddsScopeInfo&&!window.ddsScopeInfo()?id:'';};
+// The website these tools are for is the one the address names: a second business of your own (builder item 83), or the
+// client whose site a studio has open. That one was left out until builder item 1005: with a client's site open the page
+// read the studio's own website, and saved to it. With nothing in the address it is your own, and the page says whose.
+const openSite=()=>{const id=new URLSearchParams(location.search).get('client')||'';return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)?id:'';};
+const here=(path)=>openSite()?`${path}?client=${openSite()}`:path;
 const SHELL_READY=document.readyState==='loading'?new Promise((r)=>document.addEventListener('DOMContentLoaded',r,{once:true})):Promise.resolve();   // shell.js (deferred) is in by DOMContentLoaded. Made now, while the page parses: after an await, readyState can already say 'interactive' with shell.js still on its way
-async function businessKnown(){if(!new URLSearchParams(location.search).get('client'))return;await SHELL_READY;if(window.ddsContext)await window.ddsContext().catch(()=>null);}
-// the shell's one API helper (shell-kit.js), sending your own business (ownBusiness) as the scope;
+let CTX=null;
+const contextIn=(async()=>{await SHELL_READY;if(window.ddsContext)CTX=await window.ddsContext().catch(()=>null);})();
+/** Whose website this is, for the page's head: a client's by name, your own business's (many: which one), or the studio's own. */
+function whose(){
+  const client=openSite()&&(window.ddsScopeInfo?window.ddsScopeInfo():{name:''}),own=CTX&&Array.isArray(CTX.businesses)&&CTX.businesses.length>1&&CTX.businesses.find((x)=>x&&x.current);
+  if(client)return{name:client.name||'',line:`${client.name?`${client.name}’s website`:'Your client’s website'}: its colors and type, its own styles and a block of its own HTML. Changes save as you go.`};
+  if(CTX&&CTX.is_agency&&!openSite())return{name:'',line:'Your studio’s own website: its colors and type, your own styles and a block of your own HTML. For a client’s, open their website, then Look, Custom CSS. Changes save as you go.'};
+  return{name:own?own.name||'':'',line:'Your site’s colors and type, your own styles and a block of your own HTML. These are for you, not your clients. Changes save as you go.'};
+}
+function nameSite(){const w=whose(),h=$('pagehead'),l=$('whoseLine');if(h)h.textContent='Developer tools'+(w.name?` — ${w.name}`:'');if(l)l.textContent=w.line;}
+// the shell's one API helper (shell-kit.js), sending the open site as the scope;
 // a dropped connection answers as a failed save (status 0), never a throw
-const api=(path,method,body)=>ddsApi(path,{method,body,scope:ownBusiness()});
+const api=(path,method,body)=>ddsApi(path,{method,body,scope:openSite()});
 
 // ── state ──
 let STATE={files:[],template:{},cust:{theme_tokens:{},custom_css:'',custom_html:'',allowed_tokens:[]},active:'theme/tokens.json'};
@@ -131,7 +142,7 @@ function fileList(){
     h+=`<div class="grp">${esc(title)}</div>`;
     for(const f of items){
       const on=f.path===STATE.active?' active':'';
-      h+=`<button class="file${on}" data-path="${esc(f.path)}"><span class="ic">${iconFor(f.kind)}</span>${esc(f.path)}${f.editable?'':'<span class="lock">read-only</span>'}</button>`;
+      h+=`<button class="file${on}" data-path="${esc(f.path)}"><span class="ic">${iconFor(f.kind)}</span><span class="nm">${esc(f.path)}</span>${f.editable?'':'<span class="lock">read-only</span>'}</button>`;
     }
   }
   if(!STATE.files.length)h+='<p class="mut" style="padding:10px 12px;margin:0">No files to show yet.</p>';
@@ -184,7 +195,7 @@ function htmlEditor(){
     <p class="hint" style="margin-top:6px">Never on the privacy and accessibility pages, the thank-you pages, search, or the “not found” page.</p>${previewBlock()}${approvalBlock()}`;
 }
 function assetView(){
-  return `<div class="readonly"><h2>Photos and documents</h2><div class="box">Your photos and documents live in Files. <a class="link" href="/files.html">Open Files →</a><br><br>The styles here change how your site shows them; they don’t replace Files.</div></div>`;
+  return `<div class="readonly"><h2>Photos and documents</h2><div class="box">Your photos and documents live in Files. <a class="link" href="${here('/files.html')}">Open Files →</a><br><br>The styles here change how your site shows them; they don’t replace Files.</div></div>`;
 }
 function readonlyView(path){
   // item 165: plain words (this said "Template render logic is authored with the Presence SDK…
@@ -228,9 +239,9 @@ const EDITABLE=['theme/tokens.json','styles/custom.css','blocks/custom.html'];
 function paint(){
   const showSaved=EDITABLE.includes(STATE.active);
   $('main').innerHTML=`
-    <header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/settings.html">Settings</a><span aria-hidden="true">›</span></nav>
+    <header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="${here('/settings.html')}">Settings</a><span aria-hidden="true">›</span></nav>
       <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="developer" aria-hidden="true"></span>
-        <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Developer tools</h1></div><p class="dds-ph-line">Your site’s colors and type, your own styles and a block of your own HTML. These are for you, not your clients. Changes save as you go.</p></div></div>
+        <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Developer tools</h1></div><p class="dds-ph-line" id="whoseLine"></p></div></div>
     </header>
     <div class="grid">
       <div class="panel">${fileList()}</div>
@@ -241,7 +252,7 @@ function paint(){
         </div>
       </div>
     </div>`;
-  wire();refreshPreview();
+  nameSite();wire();refreshPreview();
   if(SAID)said(SAID.ok,SAID.words);   // a file switch keeps what the last save said
 }
 function wire(){
@@ -263,7 +274,7 @@ async function loadRealPreview(){
   await save();
   if(btn)btn.textContent='Rendering…';
   try{
-    const r=await ddsApi.raw('/preview?version=draft&page=/',{scope:ownBusiness()});   // the page as HTML, read as text
+    const r=await ddsApi.raw('/preview?version=draft&page=/',{scope:openSite()});   // the page as HTML, read as text
     if(!r.ok){if(note)note.textContent='Couldn’t render the real page just now — the sample above still reflects your theme.';}
     else{const html=await r.text();if(f)f.srcdoc=html;if(note)note.textContent='This is your real site, rendered through the publishing pipeline with your saved customization. Publish from your workspace to take it live.';}
   }catch(_){if(note)note.textContent='Couldn’t render the real page just now.';}
@@ -359,7 +370,7 @@ async function load(){
 }
 (async function(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";
-    if(!TOKEN){signedOut();return;}await businessKnown();await load();
+    if(!TOKEN){signedOut();return;}if(openSite())await contextIn;else contextIn.then(nameSite);await load();   // a site named in the address is named in the first paint
   }catch(_){trouble();}
 })();
 </script>

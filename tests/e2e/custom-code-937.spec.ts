@@ -55,6 +55,12 @@ test.describe('the editor: a pick keeps the site’s own code (builder item 937)
     await code.locator('summary').click();
     await expect(box).toHaveValue(CSS);
     await box.fill('.hero h1 { color: red; }');
+    // builder item 1005: the door to Developer tools, where a block of HTML is; it doesn't leave CSS behind that isn't saved
+    const door = code.getByRole('link', { name: 'Developer tools' });
+    await expect(door).toHaveAttribute('href', '/developer.html');
+    await door.click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Save your custom CSS first' })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/presence.html');
     await code.getByRole('button', { name: 'Save custom CSS' }).click();
     await expect.poll(() => site.puts.at(-1)).toEqual({ custom_css: '.hero h1 { color: red; }' });
     await settled(page);

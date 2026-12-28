@@ -31,8 +31,8 @@ export async function addPublishStops<V extends Validation>(siteId: string, cont
   // builder item 1244: the owner's own text for AI tools goes out as they wrote it, so a page it names that not everyone can
   // open (gone, private, behind a password) is said here, never taken out of their words
   if (s?.llms_txt) {
-    const { closedLinks, closedWords } = await import('./footer_words.ts');
-    const words = closedWords(closedLinks(s.llms_txt, content as never, siteVocab(s.industry, templateSlug).offeringPath, hosts));
+    const { closedLinks, closedLinkWords } = await import('./footer_words.ts');
+    const words = closedLinkWords(closedLinks(s.llms_txt, content as never, siteVocab(s.industry, templateSlug).offeringPath, hosts));
     if (words) v.warnings?.push({ field: 'settings.llms_txt', message: `Your text for AI tools ${words} Change it on the Google tab, under llms.txt.` });
   }
   return v;

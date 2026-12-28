@@ -188,7 +188,7 @@ export function closedLinks(text: unknown, c: Parameters<typeof sitePaths>[0], o
   return [...out];
 }
 /** What is said about them, after "This text" or "Your text for AI tools"; '' with none. Pure. */
-export function closedWords(list: string[]): string {
+export function closedLinkWords(list: string[]): string {
   if (!list.length) return '';
   const named = list.length > 5 ? [...list.slice(0, 4), `${list.length - 4} more`] : list;
   return `links to ${named.length > 1 ? `${named.slice(0, -1).join(', ')} and ` : ''}${named[named.length - 1]}, which ${list.length > 1 ? 'aren’t pages' : 'isn’t a page'} anyone can open.`;

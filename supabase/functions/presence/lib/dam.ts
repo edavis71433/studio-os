@@ -224,7 +224,7 @@ export function clientsByMedia(
 // media_manifest). The route supplies the labelled refs + the live set.
 // `site` (item 115): false for a use that isn't on the website at all — the Brand
 // Kit's email logo, a saved section no page shows, a project file. Absent = true.
-export interface UsageRef { surface: string; label: string; live: boolean; site?: boolean }
+export interface UsageRef { surface: string; label: string; live: boolean; site?: boolean; holds?: false }   // holds: false, it can be deleted all the same (builder item 1280)
 export interface UsageSummary { total: number; live: number; sensitive: boolean; headline: string }
 
 /** Summarize a file's usage into a calm, plain-English headline + a replace-risk

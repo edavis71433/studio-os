@@ -270,7 +270,7 @@ export async function handleLlmsDraft(site: SiteRow, cors: Record<string, string
     city: loc.city, region: loc.region, phone: ident.phone || loc.phone, email: ident.email, street: loc.address_line1, postal: loc.postal_code,
     pages: openPages(c, { path: v.offeringPath, label: v.offeringLabel }).filter((p) => !offGoogle.has(p.key)).map((p) => ({ title: menu.get(p.path) || p.title, path: p.path })),
   });
-  const { closedLinks, closedWords } = await import('../lib/footer_words.ts');
-  const closed = closedWords(closedLinks(set.llms_txt, c, v.offeringPath, siteHosts(site)));
+  const { closedLinks, closedLinkWords } = await import('../lib/footer_words.ts');
+  const closed = closedLinkWords(closedLinks(set.llms_txt, c, v.offeringPath, siteHosts(site)));
   return json({ data: { text, max: LLMS_TXT_MAX, ...(closed ? { note: `This text ${closed}` } : {}) } }, 200, cors);
 }

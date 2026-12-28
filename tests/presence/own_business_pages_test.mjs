@@ -229,7 +229,7 @@ function kitCalls(html, scopeOf) {
   const line = (html.match(/^const api=\([^)]*\)=>ddsApi\([^\n]*?\);/m) || [])[0];
   if (!line) return null;
   const seen = [];
-  const api = new Function('ddsApi', 'scope', 'ownBusiness', `${line}\nreturn api;`)((path, o) => { seen.push({ path, ...o }); return Promise.resolve({ ok: true, status: 200, body: {} }); }, scopeOf, scopeOf);
+  const api = new Function('ddsApi', 'scope', 'ownBusiness', 'openSite', `${line}\nreturn api;`)((path, o) => { seen.push({ path, ...o }); return Promise.resolve({ ok: true, status: 200, body: {} }); }, scopeOf, scopeOf, scopeOf);
   api('/read'); api('/save', 'POST', { x: 1 });
   return seen;
 }
@@ -237,8 +237,17 @@ const sendsScope = (calls) => !!calls && calls.length === 2 && calls.every((c) =
 
 // ── developer.html and get-started.html: their reads and saves carry your own business, never a client's ──
 // They sent no business at all, so in a second business they read and saved the first one's website code and
-// setup. A studio inside a client still works on its own site there, as before.
-for (const page of ['developer', 'get-started']) {
+// setup. A studio inside a client still works on its own site in Get started, as before; in Developer tools it works on
+// the client's (builder item 1005: the page read and saved the studio's own website with a client's open).
+{
+  const html = read('developer.html');
+  const src = grab(html, /const openSite=\(\)=>\{[^\n]*\};/, 'developer openSite');
+  const sent = (c) => new Function('location', 'window', `${src}\nreturn openSite();`)({ search: search(c) }, { ...c.win });
+  const wrong = [...CASES, ODD].filter((c) => sent(c) !== (c === ODD ? '' : c.client || '')).map((c) => c.n);
+  ok('developer: sends the site the address names with every read and save, your own business or a client’s', wrong.length === 0, wrong.join('; '));
+  ok('developer: …through the shell’s API helper, and the real page’s preview too', sendsScope(kitCalls(html, () => SITE)) && /ddsApi\.raw\('\/preview\?version=draft&page=\/',\{scope:openSite\(\)\}\)/.test(html) && !/ownBusiness/.test(html));
+}
+for (const page of ['get-started']) {
   const html = read(`${page}.html`);
   const src = grab(html, /const ownBusiness=\(\)=>\{[^\n]*\};/, `${page} ownBusiness`);
   const sent = (c) => new Function('location', 'window', `${src}\nreturn ownBusiness();`)({ search: search(c) }, { ...c.win });
