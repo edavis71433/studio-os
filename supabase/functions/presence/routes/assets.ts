@@ -174,10 +174,11 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
 /** Ids used ON THE WEBSITE — the "On your site" column, health's "not on your
  *  site", and whether a Replace touches the live site. Builder item 1280: with the map drawn of the address (mapOf), which
  *  is never in `map` itself: what is there can't be deleted, and the sweep would put a deleted one back (draftUses). */
-function siteRefs(map: Map<string, UsageRef[]>, drawn: ReturnType<typeof mapUse>): Set<string> {
+function siteRefs(map: Map<string, UsageRef[]>, drawn?: ReturnType<typeof mapUse>): Set<string> {
   return new Set([...[...map].filter(([, refs]) => refs.some((r) => r.site !== false)).map(([id]) => id), ...(drawn ? [drawn.id] : [])]);
 }
-const mapOf = async (site: Pick<SiteRow, 'id'>, uses: Promise<Refs>) => { const [read, u] = await Promise.all([readMap(site.id), uses]); return mapUse(read, u.settings, u.library); };
+/** The map drawn of the address where a page shows it, null when none does, undefined when that couldn't be read. */
+const mapOf = async (site: Pick<SiteRow, 'id'>, uses: Promise<Refs>) => { const [read, u] = await Promise.all([readMap(site.id), uses]); return read ? mapUse(read, u.settings, u.library) : undefined; };
 
 /** The media ids actually on the CURRENT live site — the live snapshot's manifest.
  *  Lets "where used" distinguish live vs pending-next-publish. */
@@ -644,7 +645,7 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
   const supersededBy = typeof meta.replaced_by === 'string' ? String(meta.replaced_by) : null;
   return json({ data: {
     asset: present(asset, { in_use: usage.some((u) => u.site !== false), thumb, client: byClient.get(asset.id) }),
-    usage, summary: usageSummary(usage), usage_complete: refInfo.complete && !!places, repeats,
+    usage, summary: usageSummary(usage), usage_complete: refInfo.complete && !!places && drawn !== undefined, repeats,
     on_live: live.has(id),   // item 218: Delete says the live site keeps it until the next publish
     versions: { prior, superseded_by: supersededBy, has_history: !!prior },
     thumb_fallback: thumbFallback,

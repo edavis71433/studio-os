@@ -157,8 +157,8 @@ export async function readMap(siteId: string): Promise<MapRead | null> {
 }
 /** Which photo is the map and where the site shows it, by the rule its pages are drawn with (placeMapShown); null when no
  *  page does: the address changed, or every place for a map has a picture of its own. Pure. */
-export function mapUse(read: MapRead | null, settings: Record<string, unknown> | null, library: Array<{ id: string; payload?: unknown }>): { id: string; label: string } | null {
-  const map = read && placeMapFor(read.note, read.loc);
+export function mapUse(read: MapRead, settings: Record<string, unknown> | null, library: Array<{ id: string; payload?: unknown }>): { id: string; label: string } | null {
+  const map = placeMapFor(read.note, read.loc);
   if (!map) return null;
   const saved = new Map(library.map((it) => [String(it.id).toLowerCase(), it.payload]));
   // the sections as they are stored: one linked to a saved section shows what that holds, and a picture is named by its id

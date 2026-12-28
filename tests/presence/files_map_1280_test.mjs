@@ -79,6 +79,9 @@ const mapHere = (over = {}) => ({ id: 'b1', type: 'map', title: 'Find us', addre
   start(); db.fail.add('presence_sales_templates');
   const l = await list(), p = await panel();
   ok('1280: when the note can’t be read the list still answers, and the panel says it couldn’t check every place', l?.assets?.length === 2 && p.usage_complete === false, JSON.stringify([l?.assets?.length, p.usage_complete]));
+  start(); db.fail.add('presence_locations');
+  const l2 = await list(), p2 = await panel();
+  ok('1280: …and the same when only the address can’t be read', l2?.assets?.length === 2 && p2.usage_complete === false, JSON.stringify([l2?.assets?.length, p2.usage_complete]));
 }
 
 const bad = results.filter((r) => !r.p);
