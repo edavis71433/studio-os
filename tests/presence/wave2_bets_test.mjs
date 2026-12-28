@@ -66,7 +66,7 @@ const X = await import('../../supabase/functions/presence/commerce/example_data.
 const PROV = await import('../../supabase/functions/presence/commerce/provision.ts');
 const W = await import('../../supabase/functions/presence/routes/workspace.ts');
 const C = await import('../../supabase/functions/presence/routes/concierge.ts');
-const { aiMonth } = await import('../../supabase/functions/presence/lib/studio_clock.ts');   // the month the AI use is counted in (builder 1013); London's failed here on a month's last evening
+const { aiMonth } = await import('../../supabase/functions/presence/lib/studio_clock.ts');
 
 // the real index.ts, with std's serve() handed a fake listener: no socket opens (scoped_commerce_test's way)
 const queue = []; let wake = null;
@@ -258,7 +258,7 @@ const groundingWorld = (usage) => ({
     { id: 'ev-b1', type: 'page', human: 'BRAVO evidence', confidence: 0.9 },
   ],
   presence_entitlements: [{ client_id: CLIENT_A, product: 'presence', plan: 'presence', status: 'active', founder: false }],
-  presence_ai_usage: usage ? [{ client_id: CLIENT_A, period: aiMonth(new Date()), input_tokens: 0, output_tokens: 0, images: 1000 }] : [],
+  presence_ai_usage: usage ? [{ client_id: CLIENT_A, period: aiMonth(new Date()), input_tokens: 0, output_tokens: 0, images: 1000 }] : [],   // the month as the server counts it: world time is a month ahead on a month's last evening
 });
 const SITE_ROW_A = { id: SITE_A, client_id: CLIENT_A, status: 'live', last_published_at: '2026-10-01T00:00:00Z' };
 const ask = async (body) => {
