@@ -2829,9 +2829,10 @@ const postState = (p) => (p.status === "published" ? "live" : p.status === "sche
 const siteIsLive = () => (S.live && typeof S.live.published === "boolean") ? S.live.published : !!(S.site && S.site.status === "live");
 // builder item 921: a post put back after a publish went without it, or brought by an older version, is on the site from the
 // next publish. The server says so as it comes back (on_live), the publish list from then on. One dated after the last
-// publish is on its way there
+// publish is on its way there for a quarter of an hour; one still not on the site after that waits too (item 1243: a post
+// kept from the writing help came in as published, and its card said Live)
 const postNew = (p) => ((S.changes && S.changes.changes) || []).some((c) => c.new_post && c.entity_id === p.id);
-const postWaits = (p) => p.status === "published" && p.on_live !== true && (p.on_live === false || (postNew(p) && Date.parse(p.published_at) < Date.parse(S.site && S.site.last_published_at)));
+const postWaits = (p) => p.status === "published" && p.on_live !== true && (p.on_live === false || (postNew(p) && Date.parse(p.published_at) < Math.max(Date.parse(S.site && S.site.last_published_at) || 0, Date.now() - 9e5)));
 const postOnSite = (p) => p.status === "published" && siteIsLive() && !postWaits(p);
 function paintBlogFilters() {
   const host = $("blFilters"); if (!host) return;
