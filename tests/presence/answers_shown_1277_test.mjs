@@ -109,6 +109,11 @@ const acks = () => emails.filter((e) => JSON.stringify(e.to).includes('visitor.e
   const html = alerts()[0]?.html || '';
   ok('the alert email shows the same', html.includes('What do you need? A new project<br>Rough budget: $1,000–$5,000'), html.slice(0, 600));
   ok('…with everything a visitor typed made harmless', html.includes('Seven lanterns, &lt;b&gt;please&lt;/b&gt;.') && !html.includes('<b>please</b>'));
+  // the same email's plain part, as a reader with no pictures or colours gets it: each answer on its own line, what a
+  // visitor typed as they typed it (it is plain text, so nothing in it can act)
+  const plain = alerts()[0]?.text || '';
+  ok('…and so does its plain part, one answer a line', plain.includes('Seven lanterns, <b>please</b>.\n\nWhat do you need? A new project\nRough budget: $1,000–$5,000'), plain.slice(0, 600));
+  ok('one alert, with both parts', alerts().length === 1 && !!html && !!plain);
   const back = acks()[0]?.html || '';
   ok('the automatic reply quotes their own words back, not a list of their answers', /You wrote:/.test(back) && back.includes('Seven lanterns, &lt;b&gt;please&lt;/b&gt;.') && !/budget|What do you need/i.test(back), back.slice(0, 800));
 }
@@ -119,6 +124,8 @@ const acks = () => emails.filter((e) => JSON.stringify(e.to).includes('visitor.e
   const html = alerts()[0]?.html || '';
   ok('another box’s words are made harmless in the email too', html.includes('Name of the building: &lt;img src=x onerror=alert(1)&gt;') && !html.includes('<img src=x'), html.slice(0, 700));
   ok('a tick box’s choices are all there', html.includes('What to do: Clean it, New glass'));
+  const plain = alerts()[0]?.text || '';
+  ok('…in the plain part too, with every question', plain.includes('Name of the building: <img src=x onerror=alert(1)>') && plain.includes('What to do: Clean it, New glass'), plain.slice(0, 700));
 }
 
 // ═══ C · the same words about something else are a second message ═══
