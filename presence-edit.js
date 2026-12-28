@@ -1329,7 +1329,11 @@ async function mountDevCssCard() {
     } catch (err) { toast(nice(err), true); }
     finally { save.disabled = false; }
   });
-  wrap.appendChild(save); wrap.appendChild(note);
+  // builder item 1005: a block of HTML, which a Developer or a saved template left on every page, could be seen nowhere here
+  const more = el("p", "hint", "A block of your own HTML, and every setting by name, are in "), door = el("a", null, "Developer tools"); more.style.marginTop = "8px";
+  door.id = "devToolsDoor"; door.href = withClient("/developer.html"); door.style.color = "var(--plum-deep,#3a2470)"; more.append(door, ".");
+  door.addEventListener("click", (e) => { if (ta.value !== stored) { e.preventDefault(); toast("Save your custom CSS first, then open Developer tools."); } });
+  wrap.append(save, note, more);
   host.appendChild(wrap);
 }
 // ── FD-T-LIB: the "Add a section" library — purpose-grouped, with familiar-name

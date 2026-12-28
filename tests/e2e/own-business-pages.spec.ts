@@ -281,7 +281,7 @@ const DEV_API = {
   '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: true, updated_at: null, updated_by: null } },
 };
 
-test('Developer and Get started: your second business reads its own; a studio inside a client works on its own site, as before', async ({ page }) => {
+test('Developer and Get started: your second business reads its own; a studio inside a client reads the client’s code (builder 1005), and its own setup', async ({ page }) => {
   test.slow();   // six pages opened in turn
   const errors = errorsOf(page);
   const rec = recorder(page);
@@ -289,7 +289,8 @@ test('Developer and Get started: your second business reads its own; a studio in
     const mine = who === SECOND ? B2 : '';
     rec.reset();
     await open(page, who, '/developer.html', DEV_API);
-    await expect.poll(() => rec.asked('/dev/customization').map((s) => s.scope), { message: `developer, ${who.name}` }).toEqual([mine]);
+    await expect.poll(() => rec.asked('/dev/customization').map((s) => s.scope), { message: `developer, ${who.name}` }).toEqual([who.client]);
+    await expect(page.locator('#pagehead')).toHaveText(`Developer tools — ${{ [B2]: 'Juniper Floral Co.', [CLIENT]: 'Marlow’s Kitchen' }[who.client] || 'Maple & Main Realty'}`);
     rec.reset();
     await open(page, who, '/get-started.html', { '/settings': { data: { industry_key: 'generic' } }, '/offerings': { data: [] } });
     await expect.poll(() => rec.asked('/settings').map((s) => s.scope), { message: `get started, ${who.name}` }).toEqual([mine]);
