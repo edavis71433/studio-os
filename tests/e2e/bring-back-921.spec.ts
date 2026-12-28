@@ -181,6 +181,7 @@ test.describe('builder 921: Undo beside Removed, on a blog post', () => {
     await expect(toast(page, 'is back')).toContainText('“Wine dinner” is back. It goes out Mon, Dec 28');
     await expect(card(page, 'Wine dinner').locator('.bl-chip')).toContainText('Goes out');
     await removeFromCard(page, 'Wine dinner');
+    await expect.poll(() => !!w.gone[WINE]).toBe(true);   // the press shows at once, and its delete arrives a moment after
     w.gone[WINE].row.published_at = daysFrom(NOW, -1);   // it was removed over its own time
     await toast(page, 'Removed').getByRole('button', { name: 'Undo' }).last().click();
     await expect(toast(page, 'as a draft')).toContainText('“Wine dinner” is back as a draft: its time to go out has passed.');

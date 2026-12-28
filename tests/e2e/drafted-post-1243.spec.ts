@@ -22,6 +22,7 @@ async function open(page: Page, posts: Post[], onSite: string[]) {
   await installApp(page, { api: {
     '/site': SITE, '/health': { data: {} }, '/media': { data: [] }, '/settings': { data: { blocks: [], section_meta: {}, pages: [], post_categories: [], post_authors: [] } },
     '/dev/customization': { data: { theme_tokens: {}, font_library: [] } }, '/publishes': { data: [] }, '/schedule': { data: { scheduled: [] } },
+    '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] },
   } as never });
   await page.route('**/functions/v1/presence/**', async (route: Route) => {
     const req = route.request(), method = req.method(), path = new URL(req.url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
@@ -45,6 +46,7 @@ async function open(page: Page, posts: Post[], onSite: string[]) {
     return json(200, { data: row });
   });
   await page.goto('/presence.html#updates');
+  await expect(page.locator('#view-updates')).toBeVisible();
   return calls;
 }
 const card = (page: Page, title: string) => page.locator('.bl-card', { has: page.getByRole('heading', { name: title, exact: true }) });
