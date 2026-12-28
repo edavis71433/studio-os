@@ -5,6 +5,7 @@
 // bypass it. Seeds usage via service role, drives a real request, then restores.
 // Env: SALES_E2E_TARGET · SALES_E2E_ANON · CUSTOMER_JWT (a drafting-capable owner)
 //      · CUSTOMER_CLIENT · BRIDGE_SR · BRIDGE_REST
+import { aiMonth } from '../../supabase/functions/presence/lib/studio_clock.ts';
 const TARGET = Deno.env.get('SALES_E2E_TARGET');
 const ANON = Deno.env.get('SALES_E2E_ANON');
 const CJ = Deno.env.get('CUSTOMER_JWT');
@@ -17,7 +18,7 @@ const H = () => ({ 'Content-Type': 'application/json', 'Authorization': 'Bearer 
 const sr = (extra = {}) => ({ apikey: SR, Authorization: 'Bearer ' + SR, 'Content-Type': 'application/json', ...extra });
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
-const period = new Date().toISOString().slice(0, 7); // YYYY-MM UTC
+const period = aiMonth(new Date());   // YYYY-MM, as the server counts it
 async function call(path, method, body) { const r = await fetch(TARGET + path, { method: method || 'GET', headers: H(), body: body ? JSON.stringify(body) : undefined }); let b = {}; try { b = await r.json(); } catch { /* */ } return { status: r.status, ok: r.ok, body: b }; }
 async function ent(patch) { return fetch(`${REST}/presence_entitlements?client_id=eq.${CLIENT}&product=eq.presence`, { method: 'PATCH', headers: sr({ Prefer: 'return=minimal' }), body: JSON.stringify(patch) }); }
 
