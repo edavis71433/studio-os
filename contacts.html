@@ -173,7 +173,7 @@
   .impstrip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:0 0 12px;padding:10px 14px;border-radius:var(--dds-r-lg,12px);background:var(--good-soft);color:var(--ink);font-size:14px}
   .impstrip .ok{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--good);color:#fff;font-size:12px;flex:0 0 auto}
   .impstrip .t{flex:1 1 220px}
-  .impstrip .muted{font-size:12.5px}
+  .impstrip .muted{font-size:12.5px} .impstrip .why{flex:1 1 100%}
   /* items 86 + 105: merge two records */
   #mergeDlg{max-width:760px}
   .mgrid .av,.mpick .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--dds-grad-brand,var(--p));color:#fff;font-size:13px;font-weight:700;flex:0 0 auto}
@@ -328,7 +328,7 @@
 <!-- items 86 + 105: two records for one person, merged into the one you keep. Built from the
      server's dry run (POST …/merge without confirm), so what moves is the database's word. -->
 <dialog id="mergeDlg" aria-labelledby="merge-h"><div class="dbody" id="mergeBody"></div></dialog>
-<script src="/shell-kit.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script>
 <script src="/customer-add.js"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -447,26 +447,25 @@ function paintCharts(){
   ],n?(moreToLoad()?'From the '+n+' contacts loaded so far'+(total!=null?', out of '+total:'')+'. Show more to count the rest.':'From the '+n+' contact'+(n===1?'':'s')+' in this view.'):'');
   k.chartTips(host);
 }
-// Print takes the whole view: the rest of it loads first (up to 1,000 people), then it prints
-// item 213: Print and Download share one sheet, the whole view
-async function printContacts(){const o=await contactsSheet();if(o)KIT().printList(o);}
-async function downloadContacts(){const o=await contactsSheet();if(o&&KIT().downloadList){KIT().downloadList(o);toast('Downloaded '+o.rows.length+' contact'+(o.rows.length===1?'':'s')+' as a spreadsheet.');}}
-async function contactsSheet(){
-  const k=KIT();if(!k||MORE_BUSY)return null;
-  if(moreToLoad()){
+// item 213: Print and Download share one sheet. Sales item 445: it holds the whole view, or there is none: when
+// somebody couldn't be read, that is said with Try again, and nothing is printed or downloaded
+async function printContacts(){const o=await contactsSheet('printBtn','printed');if(o)KIT().printList(o);}
+async function downloadContacts(){const o=await contactsSheet('dlBtn','downloaded');if(o&&KIT().downloadList){KIT().downloadList(o);toast('Downloaded '+o.rows.length+' contact'+(o.rows.length===1?'':'s')+' as a spreadsheet.');}}
+async function contactsSheet(id,done){
+  if(!KIT())return null;
+  if(MORE_BUSY){toast('Your contacts are still loading. Try again in a moment.');return null;}
+  const s=srchNow();
+  if(s?s.more:!haveAll()){
     toast('Getting everyone in this view…');
     MORE_BUSY=true;renderListZone();
-    for(let i=0;i<10&&moreToLoad();i++){
-      const s=srchNow();
-      let r;try{r=await readPage(s?s.rows.length:NEXT_OFF,s?s.q:'');}catch(_){r={ok:false};}
-      if(!r.ok||!takePage(r,s))break;
-    }
+    const all=await readWhole().catch(()=>false);
     MORE_BUSY=false;renderListZone();
+    if(!all){toast('We couldn’t get everyone in this view, so nothing was '+done+'.','err',{label:'Try again',ms:15000,onClick:()=>{const b=$(id);if(b){b.focus();b.click();}}});return null;}
   }
-  const rows=sortedRows(),n=rows.length,s=srchNow(),total=s?s.total:TOTAL,q=Q.trim(),part=moreToLoad()&&total!=null;
+  const rows=sortedRows(),n=rows.length,q=Q.trim();
   return ({
     title:'Contacts · '+viewLabel()+(TAG?', tagged '+TAG:''),
-    sub:[(part?n+' of '+total:String(n))+' contact'+((part?total:n)===1?'':'s'),q?'matching “'+q+'”':'','printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
+    sub:[n+' contact'+(n===1?'':'s'),q?'matching “'+q+'”':'','printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
     cols:[{label:'Name'},{label:'Company'},{label:'Email'},{label:'Phone'},{label:'Tags'}],
     rows:rows.map(c=>[c.name||'',[c.job_title,c.company].filter(Boolean).join(', '),c.email||'',[c.phone,c.phone2].filter(Boolean).join(', '),Array.isArray(c.tags)?c.tags.join(', '):'']),
   });
@@ -591,7 +590,7 @@ const qDigits=(q)=>{const t=String(q||'').trim();if(!/^[\d\s().+\-]+$/.test(t))r
 function findsQ(c,q){
   if(!q)return true;
   const city=c.address&&typeof c.address==='object'?(c.address.city||''):'';
-  if(((c.name||'')+' '+(c.email||'')+' '+(c.company||'')+' '+(c.job_title||'')+' '+city).toLowerCase().includes(q))return true;
+  if(ddsFinds((c.name||'')+' '+(c.email||'')+' '+(c.company||'')+' '+(c.job_title||'')+' '+city,q))return true;
   const tag=q.replace(/[,;#]/g,' ').replace(/\s+/g,' ').trim();
   if(tag&&Array.isArray(c.tags)&&c.tags.includes(tag))return true;
   const d=qDigits(q);
@@ -745,7 +744,7 @@ function reorder(focusSel){
   SRCH=null;
   return load().then(back).catch(()=>toast('We couldn’t load your contacts in that order just now.','err'));
 }
-// one more page of people joins the list (Show more, and Print's "the rest of them")
+// one more page of people joins the list (Show more)
 function takePage(r,s){
   const page=(r.body&&r.body.data)||[],tot=(r.body&&typeof r.body.total==='number')?r.body.total:null;
   if(s){if(SRCH!==s)return false;const have=new Set(s.rows.map(c=>String(c.id)));s.rows=s.rows.concat(page.filter(c=>!have.has(String(c.id))));s.total=tot;s.more=tot!=null?s.rows.length<tot:page.length>=PAGE;}
@@ -762,6 +761,25 @@ async function showMore(){
   if(!takePage(r,s)){renderListZone();return;}
   renderListZone();
   const nb=$('moreBtn');if(nb)nb.focus();else{const z=$('listZone');const last=z&&z.querySelectorAll('[data-see]');if(last&&last.length)last[last.length-1].focus();}
+}
+// The whole view onto the page, or false. It is read again from its first page: with somebody deleted or added since the
+// list was drawn, the pages after it would skip people. Each page starts with the last person of the one before, or
+// somebody came or went meanwhile; and the server's own count says whether everybody is in.
+async function readWhole(){
+  const q=Q.trim(),key=serverKey(),seq=REQ_SEQ,all=new Map();   // seq: the list was read again meanwhile, after a save say
+  for(let off=0,last='',more=true,total=null;more;){
+    const r=await readPage(off,q),page=(r.body&&r.body.data)||[],had=all.size;
+    if(!r.ok||r.body.partial||seq!==REQ_SEQ||Q.trim()!==q||serverKey()!==key||(last&&String((page[0]||{}).id)!==last))return false;
+    total=typeof r.body.total==='number'?r.body.total:null;
+    page.forEach(c=>{if(!all.has(String(c.id)))all.set(String(c.id),c);});
+    more=total!=null?off+page.length<total:page.length>=PAGE;
+    if(more?all.size===had:all.size<total)return false;
+    if(more){last=String(page[page.length-1].id);off+=page.length-1;}
+  }
+  const rows=[...all.values()];
+  if(q){SRCH={q,key,rows,total:rows.length,more:false};SRCH_ERR='';}
+  else{ALL=rows;NEXT_OFF=TOTAL=rows.length;LAST_FULL=false;LOADED_KEY=key;LOADED_AT=Date.now();}
+  return true;
 }
 // a search typed while some people are not loaded asks the server (debounced by the input)
 async function searchServer(){
@@ -1038,7 +1056,7 @@ async function openImport(){
   if(mine!==IMPORT_PRESS||!z.innerHTML.trim())return;   // pressed again meanwhile, or closed: a file chosen since was wiped, and a closed sheet came back
   // builder item 165: on a phone Import sits in the header's ⋯ sheet, which closes once it is picked,
   // so closing the panel gives focus back to the ⋯ that opened it
-  let cutNotes=0;   // people whose note from the file didn't all fit
+  let cutNotes=0,unread='';   // people whose note from the file didn't all fit; what this import left as it was, for its letters
   const inSheet=(()=>{try{return matchMedia('(max-width:760.98px)').matches&&CSS.supports('selector(:popover-open)');}catch(_){return false;}})();
   k.importPanel(z,{back:inSheet?'header.dds-ph .dds-ph-dots':'#importCsv',
     title:'Import contacts from a spreadsheet',
@@ -1063,23 +1081,23 @@ async function openImport(){
     // row. An older server answers without counts, having only made the import: then the rows go one by
     // one against it, as they used to. start and send stay for a shell.js from before sendAll.
     sendAll:async(items,ctx)=>{
-      let r;try{r=await api('/sales/contacts/imports','POST',{file_name:ctx.fileName||'',on_existing:ctx.onExisting,rows:items});}catch(_){r={ok:false,status:0,body:{}};}
+      cutNotes=0;unread='';let r;try{r=await api('/sales/contacts/imports','POST',{file_name:ctx.fileName||'',on_existing:ctx.onExisting,rows:items});}catch(_){r={ok:false,status:0,body:{}};}
       const d=r.ok&&r.body&&r.body.data;
       if(!d){if(r.body&&r.body.message)toast(r.body.message,'err');return{failed:items.length};}
       ctx.importId=d.id||null;
-      if(d.counts){cutNotes=Number(d.counts.notes_cut)||0;return d.counts;}
+      unread=String(d.unread||'');UNREAD=unread?{id:d.id,say:unread}:null;if(d.counts){cutNotes=Number(d.counts.notes_cut)||0;return d.counts;}
       const c={added:0,updated:0,existed:0,failed:0};
       for(let i=0;i<items.length;i+=5)await Promise.all(items.slice(i,i+5).map(async it=>{let k='failed';try{k=await sendOne(it,ctx);}catch(_){}c[k]=(c[k]||0)+1;}));
       return c;},
     start:async(o)=>{let r;try{r=await api('/sales/contacts/imports','POST',{file_name:o.fileName||'',on_existing:o.onExisting});}catch(_){return null;}return r.ok&&r.body&&r.body.data?r.body.data.id:null;},
     send:(it,ctx)=>sendOne(it,ctx),
-    summary:(c)=>`${c.added} added${c.updated?`, ${c.updated} updated`:''}${c.existed?`, ${c.existed} already here and left as they were`:''}${c.failed?`, ${c.failed} couldn’t be imported`:''}.${cutNotes?` ${cutNotes===1?'1 note':cutNotes+' notes'} didn’t all fit: a contact holds 2,000 characters.`:''}`,
+    summary:(c)=>`${c.added} added${c.updated?`, ${c.updated} updated`:''}${c.existed?`, ${c.existed} already here and left as they were`:''}${c.failed?`, ${c.failed} couldn’t be imported`:''}.${cutNotes?` ${cutNotes===1?'1 note':cutNotes+' notes'} didn’t all fit: a contact holds 2,000 characters.`:''}${unread?' '+unread:''}`,
     done:()=>{load().catch(()=>{});loadImportStrip();},
   });
 }
 // ── item 86: Undo an import, for a day. The newest import of the day shows above the
 //    list with what it did and one button that takes it back. ──
-let IMPORT=null,IMPORT_ASKED=false;
+let IMPORT=null,IMPORT_ASKED=false,UNREAD=null;   // UNREAD: what the import just done left as it was, for its letters (sales item 420)
 async function loadImportStrip(){
   if(inClient())return;
   let r;try{r=await api('/sales/contacts/imports');}catch(_){return;}
@@ -1092,7 +1110,7 @@ function paintImportStrip(){
   if(!IMPORT){h.innerHTML='';return;}
   const at=new Date(IMPORT.created_at),when=at.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
   const day=new Date().toDateString()===at.toDateString()?'today':'yesterday';
-  h.innerHTML=`<div class="impstrip" role="status"><span class="ok" aria-hidden="true">✓</span><span class="t">Imported ${day} at ${esc(when)}: ${IMPORT.added} added${IMPORT.updated?`, ${IMPORT.updated} updated`:''}.</span><span class="muted">Undo works for a day</span><button type="button" class="btn ghost" id="undoImport" data-needs="delete">Undo this import</button></div>`;
+  h.innerHTML=`<div class="impstrip" role="status"><span class="ok" aria-hidden="true">✓</span><span class="t">Imported ${day} at ${esc(when)}: ${IMPORT.added} added${IMPORT.updated?`, ${IMPORT.updated} updated`:''}.</span><span class="muted">Undo works for a day</span><button type="button" class="btn ghost" id="undoImport" data-needs="delete">Undo this import</button>${UNREAD&&UNREAD.id===IMPORT.id?`<span class="why">${esc(UNREAD.say)}</span>`:''}</div>`;
   $('undoImport').onclick=undoImport;
 }
 // sales item 382: only what happened is asked about ("the 0 updated go back as they were")

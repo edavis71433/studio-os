@@ -5,7 +5,7 @@
 // as pictures, the three that suit that kind first; the Templates tab lists them too.
 //
 // Pure data and two lookups. The kind is saved as the site's industry_key, the same
-// setting as Settings → Kind of business, so every key here is one lib/industry_vocab.ts
+// setting as Settings → Kind of business and Business details → What kind of business, so every key here is one lib/industry_vocab.ts
 // knows (that file decides the words a site uses: Menu or Services, Book or Get a quote).
 // The designs are the template registry's own (lib/render.ts listTemplates); this file
 // adds the words a studio reads on each card. The pictures are thumbs/templates/<slug>.jpg
@@ -162,6 +162,10 @@ export function suggestedFor(industryKey: string | null | undefined): readonly s
 export function galleryIndustryKeys(): string[] {
   return [...new Set(BUSINESS_KINDS.flatMap((k) => [k.key, ...k.exact.map((e) => e.key)]))];
 }
+
+/** The same kinds for the pickers in Business details and Settings, in + New site's order: one list, so a kind chosen at
+ *  the start is never missing from the box later (builder item 1192). A saved key that isn't here is the page's to show. */
+export const kindGroups = (): Array<{ label: string; kinds: Array<[string, string]> }> => BUSINESS_KINDS.map((k) => ({ label: k.label, kinds: k.exact.map((e): [string, string] => [e.key, e.label]) }));
 
 /** What GET /agency/designs answers: the registry's designs with their words, the kinds,
  *  and the suggestions. A template with no words yet still shows, with its name only.

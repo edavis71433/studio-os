@@ -6,7 +6,7 @@
 // server, which reads its list a page at a time (routes/sales.ts). Pure: the route
 // reads the rows, this decides.
 import { normalizeFoundVia } from './found_via.ts';
-import { isDealActivityKind } from '../crm/deal_kinds.ts';
+import { isTalkKind } from '../crm/deal_kinds.ts';
 
 export const QUIET_DAYS = [30, 60, 90] as const;
 export type QuietDays = typeof QUIET_DAYS[number];
@@ -30,14 +30,14 @@ export function quietCutoff(days: number, nowMs: number): string {
   return new Date(nowMs - days * 86_400_000).toISOString();
 }
 
-/** The people contacted on or after `cutoffIso`: a call, email, meeting or dated note
+/** The people contacted on or after `cutoffIso`: a call, email or meeting
  *  logged on one of their deals (the deals list's own "Last contacted" rule), by the
  *  day it happened. `dealContact` names each deal's person. */
 export function contactedContactIds(events: any[], dealContact: Map<string, string>, cutoffIso: string): Set<string> {
   const out = new Set<string>();
   for (const e of Array.isArray(events) ? events : []) {
     const d = e && e.detail && typeof e.detail === 'object' ? e.detail : null;
-    if (!d || !isDealActivityKind(d.activity_kind)) continue;
+    if (!d || !isTalkKind(d.activity_kind)) continue;
     const at = (typeof d.occurred_at === 'string' && d.occurred_at) || String(e.created_at || '');
     if (!at || at < cutoffIso) continue;
     const who = dealContact.get(String(e.deal_id || ''));

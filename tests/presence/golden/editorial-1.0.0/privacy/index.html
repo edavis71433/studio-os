@@ -121,6 +121,8 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <p>This website belongs to Hale &amp; Morrow. You can reach us at: 38 E Colorado Blvd, Suite 210, Pasadena, CA 91105 · (626) 555-0128 · office@halemorrow.example.</p>
 <h2>What this website collects</h2>
 <p>This website has no forms and collects nothing you type.</p>
+<h2>Videos</h2>
+<p>Some pages here can play a video from YouTube. Nothing from YouTube loads until you press the video. Then YouTube’s player loads from its own website, inside this page, and its own privacy policy applies to what it collects.</p>
 <h2>Tools from other companies</h2>
 <p>Some pages here can show a tool from another company: Example Tables. Nothing from it loads until you press its button. Then it loads from that company’s own website, inside this page, and that company’s own privacy policy applies to what you do in it.</p>
 <h2>Reviews</h2>
@@ -144,7 +146,9 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <p>
 <a href="tel:6265550128">(626) 555-0128</a>
 <br>
-<a href="mailto:office@halemorrow.example">office@halemorrow.example</a>
+<a href="mailto:office@halemorrow.example">
+<span>office@<wbr>halemorrow.<wbr>example</span>
+</a>
 </p>
 <address class="place2">
 <strong>Glendale</strong>
@@ -152,7 +156,7 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <a href="tel:5550100199">(555) 010-0199</a>
 </address>
 <p>
-<a href="https://linkedin.com/company/halemorrow.example" rel="noopener">Linkedin</a>
+<a href="https://linkedin.com/company/halemorrow.example" rel="noopener">LinkedIn</a>
 </p>
 </div>
     <div>
@@ -191,7 +195,7 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 </table>
 <div class="holiday" data-tz="America/Los_Angeles">
 <strong>Special hours</strong>
-<ul>
+<ul role="list">
 <li>
 <time datetime="2026-11-26">Thu Nov 26</time>: Closed<br>Thanksgiving</li>
 <li>

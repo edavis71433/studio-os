@@ -3,6 +3,7 @@
 // Pure tier: no network. The business's website, Google PageSpeed and Claude
 // are all stand-ins; the database is the in-memory fake from free_tools_fake.mjs.
 import { makeFake, setFakeEnv } from './fixtures/free_tools_fake.mjs';
+import { halfEmojiIn } from './fake_pgrst.mjs';
 
 setFakeEnv();
 Deno.env.set('PSI_KEY', 'psi-test');
@@ -314,6 +315,15 @@ r = await handler(req({ url: 'https://www.example-bistro.com/menu', business_typ
 const d2 = (await readAll(r)).find((e) => e.type === 'done');
 const row2 = fake.state.tables.tool_reports.find((x) => x.id === d2?.report_id);
 ok('function: PageSpeed and Claude both down → report still runs, Performance "Couldn\'t measure today"', !!row2 && row2.scores.pillars[0].score === null && row2.scores.pillars[0].note === "Couldn't measure today" && row2.raw_results.narrative.source === 'template' && row2.scores.notes.some((n) => /speed test/.test(n)));
+
+// A title is shown up to 79 letters, and this one has an emoji right there. The database refuses half an emoji, and the
+// whole report went with it: "Something went wrong on our side", every time, for that website.
+Object.assign(scanDeps, { psiFetch: () => Promise.resolve(new Response(JSON.stringify(PSI), { status: 200 })), claudeFetch: claudeOk });
+pages[`${SITE}/about`] = page({ title: `${'Fresh tacos, burritos and juices made by hand every day in downtown Burbank'.padEnd(78, '!')}\u{1F32E} since 1998`, desc: 'The story of our family kitchen, our chef and the farms we buy from across Southern California every week.', h1: 'About us', body: words(300) });
+r = await handler(req({ url: 'https://www.example-bistro.com/about', business_type: 'restaurant', turnstile_token: 'good-token' }, '203.0.113.56'));
+const d3 = (await readAll(r)).find((e) => e.type !== 'progress');
+const row3 = fake.state.tables.tool_reports.find((x) => x.id === d3?.report_id);
+ok('function: a page title cut in the middle of an emoji: the report is kept and shown, without the half', d3?.type === 'done' && !!row3 && JSON.stringify(row3.findings).includes('downtown Burbank!!!…') && !halfEmojiIn(row3), JSON.stringify(d3).slice(0, 300));
 
 // ── structural ──
 const read = (p) => Deno.readTextFileSync(new URL(`../../${p}`, import.meta.url));

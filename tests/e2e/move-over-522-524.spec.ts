@@ -119,7 +119,7 @@ const OLD_LIST = (checked = false) => ({ data: { ready: true, host: OLD, read_at
     { path: '/careers', source: 'sitemap', now: 'none', to: null, checked_at: checked ? '2026-11-30T11:00:00Z' : null, check: checked ? 'missing' : null, lands_at: '' },
   ] } });
 
-async function openSearch(page: Page) {
+async function openSearch(page: Page, list?: unknown) {
   const checks: unknown[] = [];
   let checked = false;
   await installApp(page, { api: {
@@ -135,7 +135,7 @@ async function openSearch(page: Page) {
       const b = r.postDataJSON(); checks.push(b); checked = true;
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { at: '2026-11-30T11:00:00Z', checked: (b.paths || []).map((p: string) => ({ path: p, check: p === '/careers' ? 'missing' : 'forwards', lands_at: '', checked_at: '2026-11-30T11:00:00Z' })) } }) });
     }
-    if (r.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OLD_LIST(checked)) });
+    if (r.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list || OLD_LIST(checked)) });
     return route.fallback();
   });
   await page.route(/\/functions\/v1\/presence\/redirects(\?.*)?$/, (route: Route) => route.request().method() === 'GET'
@@ -199,6 +199,29 @@ test.describe('item 524: the move’s steps and the old addresses', () => {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Not found');
     await expect(dlg.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
+  // builder item 873: one whose forward waits in the draft still read "Not found", with Add a forward beside it
+  test('an address the live check missed says what waits for it, and asks for a forward only when it has none', async ({ page }) => {
+    const at = '2026-11-30T11:00:00Z', was = '2026-11-28T11:00:00Z';   // the site was published between the two, on Nov 29
+    const row = (path: string, now: string, to: string | null, check = 'missing', checked_at = at, lands_at = '') => ({ path, source: 'sitemap', now, to, checked_at, check, lands_at });
+    const pages = [row('/contact-us', 'forward', '/contact/'), row('/our-team', 'page', '/our-team/'), row('/careers', 'none', null),
+      row('/find-us', 'forward', '/contact/', 'missing', was), row('/cakes', 'forward', '/gone/', 'missing', at, '/gone/'), row('/about-us', 'forward', '/about/', 'forwards', at, '/about/')];
+    const { card } = await openSearch(page, { data: { ready: true, host: OLD, read_at: '2026-11-28T10:00:00Z', total: pages.length, live: true, address: 'https://presence-eeeeeeee5220.netlify.app',
+      counts: { page: 1, forward: 4, none: 1 }, checked: { page: 0, forwards: 1, missing: 5, error: 0, at }, pages } });
+    await card.getByRole('button', { name: 'Forward them' }).click();
+    const dlg = page.locator('dialog.sv-dlg'), part = dlg.locator('.oa-part').first();
+    await dlg.getByRole('button', { name: 'All 6' }).click();
+    const says = (path: string) => part.locator('.oa-row', { has: page.locator('.oa-path', { hasText: new RegExp(`^${path}$`) }) });
+    await expect(says('/contact-us').locator('.oa-what')).toHaveText('Forwards to /contact/ when you publish');
+    await expect(says('/our-team').locator('.oa-what')).toHaveText('A page here when you publish');
+    await expect(says('/careers').locator('.oa-what')).toHaveText('Not found');
+    await expect(says('/find-us').locator('.oa-what')).toHaveText('Forwards to /contact/, not checked since you published');
+    await expect(says('/cakes').locator('.oa-what')).toHaveText('Forwards to /gone/, which isn’t there');
+    await expect(says('/about-us').locator('.oa-what')).toHaveText('Forwards to /about/');
+    await expect(part.getByRole('button', { name: 'Add a forward' })).toHaveCount(1);   // the server refuses a second forward from one address
+    await expect(says('/careers').getByRole('button', { name: 'Add a forward' })).toBeVisible();
+    expect(await part.locator('.oa-row.bad .oa-path').allTextContents(), 'only these two need something done').toEqual(['/careers', '/cakes']);
   });
 
   test('the addresses people tried that aren’t here, each with Add a forward to the page suggested', async ({ page }) => {

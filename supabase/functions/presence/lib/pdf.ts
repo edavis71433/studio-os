@@ -6,83 +6,41 @@
 // themselves are laid out in lib/doc_pdf.ts.
 //
 // Text is written in WinAnsi, the encoding those fonts use: Latin letters with
-// accents, curly quotes, dashes, the euro sign and the like print as typed; any
-// other character (an emoji, Chinese) prints as "?" rather than breaking the file.
+// accents, curly quotes, dashes, the euro sign and the like print as typed. What
+// becomes of any other letter or sign (never a "?") is _shared/pdf_letters.ts.
+import { LEFT_OUT, byteWidth, printed, printedBytes } from '../../_shared/pdf_letters.ts';
 
 export type PdfFont = 'R' | 'B';
 export type Rgb = [number, number, number];
 
-// Advance widths (thousandths of the font size) for codes 32–126, from the
-// standard Helvetica and Helvetica-Bold metrics.
-const W_R = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
-const W_B = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
-// WinAnsi's code points above 127 that differ from Latin-1, and their byte
-const WIN_ANSI: Record<string, number> = {
-  '€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e,
-  '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9a, '›': 0x9b, 'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f,
-};
-// widths for the bytes above 127 that aren't a letter with an accent (those take their letter's width)
-const HIGH_W: Record<number, [number, number]> = {
-  0x80: [556, 556], 0x82: [222, 278], 0x84: [333, 500], 0x85: [1000, 1000], 0x86: [556, 556], 0x87: [556, 556], 0x89: [1000, 1000], 0x8b: [333, 333],
-  0x91: [222, 278], 0x92: [222, 278], 0x93: [333, 500], 0x94: [333, 500], 0x95: [350, 350], 0x96: [556, 556], 0x97: [1000, 1000], 0x99: [1000, 1000], 0x9b: [333, 333],
-  0xa0: [278, 278], 0xa1: [333, 333], 0xa2: [556, 556], 0xa3: [556, 556], 0xa5: [556, 556], 0xa7: [556, 556], 0xa9: [737, 737], 0xab: [556, 556], 0xae: [737, 737],
-  0xb0: [400, 400], 0xb1: [584, 584], 0xb2: [333, 333], 0xb3: [333, 333], 0xb6: [537, 556], 0xb7: [278, 278], 0xb9: [333, 333], 0xbb: [556, 556],
-  0xbc: [834, 834], 0xbd: [834, 834], 0xbe: [834, 834], 0xbf: [611, 611], 0xd7: [584, 584], 0xf7: [584, 584],
-};
-// stand-ins for characters the fonts don't have
-const FOLD: Record<string, string> = { '−': '-', '‐': '-', '‑': '-', ' ': ' ', ' ': ' ', ' ': ' ', '​': '', '\t': ' ', '→': '->', '←': '<-', '✓': 'v', '★': '*', '·': '·' };
-
-/** One character → its WinAnsi byte, or 63 ("?") when the fonts can't show it. */
-function byteOf(ch: string): number {
-  const c = ch.codePointAt(0) || 63;
-  if (c >= 32 && c <= 126) return c;
-  if (WIN_ANSI[ch] !== undefined) return WIN_ANSI[ch];
-  if (c >= 0xa0 && c <= 0xff) return c;
-  return 63;
-}
-/** A string as WinAnsi bytes (folded stand-ins first; control characters dropped). Pure. */
-export function winAnsi(s: unknown): number[] {
-  const out: number[] = [];
-  for (const raw of String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')) {
-    const ch = FOLD[raw] !== undefined ? FOLD[raw] : raw;
-    for (const c of ch) out.push(byteOf(c));
-  }
-  return out;
-}
-function byteWidth(b: number, font: PdfFont): number {
-  if (b >= 32 && b <= 126) return (font === 'B' ? W_B : W_R)[b - 32];
-  const hw = HIGH_W[b];
-  if (hw) return font === 'B' ? hw[1] : hw[0];
-  if (b >= 0xc0) {   // a letter with an accent: its plain letter's width
-    const base = String.fromCharCode(b).normalize('NFD')[0];
-    const bc = base.charCodeAt(0);
-    if (bc >= 32 && bc <= 126) return (font === 'B' ? W_B : W_R)[bc - 32];
-  }
-  return 556;
-}
-/** The width of `s` in points at `size`. Pure. */
-export function textWidth(s: unknown, font: PdfFont, size: number): number {
+/** A string as the bytes the fonts print (_shared/pdf_letters.ts says what prints for what). Pure. */
+export const winAnsi = (s: unknown): number[] => printedBytes(printed(s));
+/** The width in points of words already as they print. */
+function widthOf(p: string, font: PdfFont, size: number): number {
   let w = 0;
-  for (const b of winAnsi(s)) w += byteWidth(b, font);
+  for (const b of printedBytes(p)) w += byteWidth(b, font === 'B');
   return (w * size) / 1000;
 }
+/** The width of `s` in points at `size`, as it prints. Pure. */
+export const textWidth = (s: unknown, font: PdfFont, size: number): number => widthOf(printed(s), font, size);
 /** Break `s` into lines no wider than `max` points: at spaces, and inside a
  *  word only when the word alone is wider than a line. Keeps the text's own
- *  line breaks; an empty line stays an empty line. Pure. */
+ *  line breaks; an empty line stays an empty line. The lines are the letters
+ *  that print. Pure. */
 export function wrapText(s: unknown, font: PdfFont, size: number, max: number): string[] {
   const out: string[] = [];
-  for (const para of String(s ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+  for (const para of printed(s).split('\n')) {
     if (!para.trim()) { out.push(''); continue; }
     let line = '';
     for (const word of para.split(/ +/)) {
       if (!word) continue;
       const tryLine = line ? line + ' ' + word : word;
-      if (textWidth(tryLine, font, size) <= max) { line = tryLine; continue; }
+      if (widthOf(tryLine, font, size) <= max) { line = tryLine; continue; }
       if (line) { out.push(line); line = ''; }
-      if (textWidth(word, font, size) <= max) { line = word; continue; }
+      if (widthOf(word, font, size) <= max) { line = word; continue; }
       let piece = '';   // a word longer than the line (a long link, a fingerprint): break it
       for (const ch of word) {
-        if (textWidth(piece + ch, font, size) > max && piece) { out.push(piece); piece = ''; }
+        if (widthOf(piece + ch, font, size) > max && piece) { out.push(piece); piece = ''; }
         piece += ch;
       }
       line = piece;
@@ -114,12 +72,19 @@ function pdfString(bytes: number[]): string {
   return s + ')';
 }
 
+/** The file's own title (a reader's tab): plain letters as they are, any other alphabet as UTF-16, whole. */
+const titleString = (t: string): string => /^[\x20-\x7e]*$/.test(t) ? pdfString(winAnsi(t)) : '<FEFF' + Array.from({ length: t.length }, (_, i) => t.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join('') + '>';
+/** A link's address in plain signs: a letter with an accent written the way addresses write it. */
+const plainUrl = (u: string): string => { if (/^[\x20-\x7e]*$/.test(u)) return u; try { return new URL(u).href; } catch { return encodeURI(u); } };
+
 interface Page { ops: string[]; links: Array<{ x: number; y: number; w: number; h: number; url: string }> }
 
 /** The page is US Letter (612 × 792 points); y counts up from the bottom, as in PDF. */
 export class PdfDoc {
   readonly width = 612;
   readonly height = 792;
+  /** Were words left out of what was drawn, because the fonts can't write them? (leftOutNote says what to say) */
+  leftOut = false;
   private pages: Page[] = [];
   private title: string;
   constructor(title = '') { this.title = title; this.addPage(); }
@@ -142,8 +107,9 @@ export class PdfDoc {
     this.cur.ops.push(`${col(stroke)} RG ${num(width)} w ${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S`);
   }
   text(x: number, y: number, s: unknown, o: { font?: PdfFont; size?: number; color?: Rgb } = {}): void {
-    const bytes = winAnsi(s);
+    const p = printed(s), bytes = printedBytes(p);
     if (!bytes.length) return;
+    if (p.includes(LEFT_OUT)) this.leftOut = true;
     const f = o.font === 'B' ? 'F2' : 'F1';
     this.cur.ops.push(`BT ${col(o.color || [0.106, 0.082, 0.145])} rg /${f} ${num(o.size || 10)} Tf ${num(x)} ${num(y)} Td ${pdfString(bytes)} Tj ET`);
   }
@@ -163,12 +129,12 @@ export class PdfDoc {
     const pagesId = add('');
     const fR = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     const fB = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
-    const info = add(`<< /Producer (Studio OS)${this.title ? ` /Title ${pdfString(winAnsi(this.title))}` : ''} >>`);
+    const info = add(`<< /Producer (Studio OS)${this.title ? ` /Title ${titleString(this.title)}` : ''} >>`);
     const kids: number[] = [];
     for (const p of this.pages) {
       const content = p.ops.join('\n');
       const cId = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
-      const annots = p.links.map((l) => add(`<< /Type /Annot /Subtype /Link /Rect [${num(l.x)} ${num(l.y)} ${num(l.x + l.w)} ${num(l.y + l.h)}] /Border [0 0 0] /A << /S /URI /URI ${pdfString(winAnsi(l.url))} >> >>`));
+      const annots = p.links.map((l) => add(`<< /Type /Annot /Subtype /Link /Rect [${num(l.x)} ${num(l.y)} ${num(l.x + l.w)} ${num(l.y + l.h)}] /Border [0 0 0] /A << /S /URI /URI ${pdfString(winAnsi(plainUrl(l.url)))} >> >>`));
       kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${this.width} ${this.height}] /Resources << /Font << /F1 ${fR} 0 R /F2 ${fB} 0 R >> >> /Contents ${cId} 0 R${annots.length ? ` /Annots [${annots.map((a) => a + ' 0 R').join(' ')}]` : ''} >>`));
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;

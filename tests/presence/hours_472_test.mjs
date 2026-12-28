@@ -5,7 +5,7 @@
 //
 //   deno run --allow-read --allow-env tests/presence/hours_472_test.mjs
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
-import { hasOpenHours } from '../../supabase/functions/presence/lib/template_kit.ts';
+import { hasOpenHours, OPEN_NOW_JS } from '../../supabase/functions/presence/lib/template_kit.ts';
 import { validateSnapshot } from '../../supabase/functions/presence/lib/manifest_validate.ts';
 import { getTemplate } from '../../supabase/functions/presence/lib/render.ts';
 const MANIFEST = getTemplate('harbor', '1.0.0').manifest;
@@ -82,6 +82,23 @@ const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(
   ok('E3: the 15-minute sweep republishes once Dec 24 is over in Los Angeles, not at midnight in London', !blocksNeedRewindow(blocks, '2026-12-20T00:00:00Z', '2026-12-25T07:59:00Z') && blocksNeedRewindow(blocks, '2026-12-20T00:00:00Z', '2026-12-25T08:01:00Z'));
   ok('E4: and the site is read again only then', nextWindowBoundary(blocks, '2026-12-20T00:00:00Z') === '2026-12-25T08:00:00.000Z');
   ok('E5: sections alone, as before', windowedBlocks({ blocks: [{ type: 'richtext' }] }).length === 1);
+}
+
+// ═══ F. a day typed as midnight to 11:59 PM is the whole day in the line at the top too (review of Dec 22, 13) ═══
+{
+  const week = (close, date) => { const fx = fixture('harbor'), all = [{ open: '00:00', close }]; fx.content.locations = fx.content.locations.map((l, k) => (k ? l : { ...l, timezone: 'America/Los_Angeles', hours: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: all })), holiday_exceptions: date ? [{ date, closed: false, intervals: all }] : [] })); return fx; };
+  // the page's own script over the page's own hours, at a minute it is handed: the evening run (PINNED_AT) moves every pinned clock
+  const at = async (iso, fx) => {
+    const home = String((await draw(fx))['index.html']), data = /<script id="hours-data" type="application\/json">([\s\S]*?)<\/script>/.exec(home)[1], el = { textContent: '', className: '' };
+    class Then extends Date { constructor(...given) { if (given.length) super(...given); else super(iso); } }
+    new Function('document', 'Date', OPEN_NOW_JS)({ getElementById: (id) => (id === 'open-now' ? el : { textContent: data }), querySelector: () => null }, Then);
+    return el.textContent;
+  };
+  // Mon Dec 7 2026 in Los Angeles, UTC-8: 11:59 PM there is 07:59Z on Tuesday
+  ok('F1: open at 11:59 PM, as the week under it says "Open 24 hours"', await at('2026-12-08T07:59:00Z', week('23:59')) === 'Open now', await at('2026-12-08T07:59:00Z', week('23:59')));
+  ok('F2: the same on a special date', await at('2026-12-08T07:59:00Z', week('23:59', '2026-12-07')) === 'Open now');
+  ok('F3: midnight to midnight, as before', await at('2026-12-08T07:59:00Z', week('00:00')) === 'Open now' && await at('2026-12-08T20:00:00Z', week('00:00')) === 'Open now');
+  ok('F4: 9 AM to 11:59 PM still closes at 11:59', await (async () => { const fx = week('23:59'); fx.content.locations[0].hours.forEach((d) => { d.intervals = [{ open: '09:00', close: '23:59' }]; }); return at('2026-12-08T07:59:00Z', fx); })() === 'Closed now · Opens tomorrow at 9am');
 }
 
 console.log(`\n════ BUILDER ITEMS 472, 589, 475: HOURS: ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

@@ -91,6 +91,58 @@ test.describe('item 98 — an older deal’s link opens that deal (B10)', () => 
     await expect(page.locator('#tabbody')).toContainText('Logo refresh (2025)');
   });
 
+  // sales item 453: the address with the customer's website in it opens their main contact's record, so a link to somebody
+  // else of theirs names that person in it, too
+  test('a link to one person of theirs stays that person’s record through the tidy-up', async ({ page }) => {
+    const ROBIN = 'ffffffff-6666-4666-8666-fffffffffff2', asked: URLSearchParams[] = [];
+    await installApp(page, { api: API({ [`/sales/contacts/${ROBIN}`]: { data: { contact: { id: ROBIN, name: 'Robin Helper', company: '', email: 'robin@harbor.example', phone: '' }, custom_fields: [], deals: [] } } }) });
+    await page.route('**/functions/v1/presence/crm/record**', (route) => {
+      const q = new URL(route.request().url()).searchParams, robin = q.get('contact') === ROBIN;
+      asked.push(q);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(record({
+        header: robin ? { ...HEADER, person: 'Robin Helper', email: 'robin@harbor.example' } : HEADER,
+        identity: { contact_id: robin ? ROBIN : CID, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: null },
+        canonical: { key: 'client', value: CLIENT, ...(robin ? { contact: ROBIN } : {}) } })) });
+    });
+    await page.goto(`/crm.html?contact=${ROBIN}&client=`);
+    await page.waitForURL((u) => u.searchParams.get('client') === CLIENT);
+    await expect(page.locator('#main')).toContainText('Robin Helper');
+    await expect.poll(() => asked.length).toBe(2);
+    expect([asked[1].get('contact'), asked[1].get('deal')]).toEqual([ROBIN, null]);
+    // …and the main contact's own link is the customer's record, as before
+    await page.goto(`/crm.html?contact=${CID}&client=`);
+    await page.waitForURL((u) => u.searchParams.get('client') === CLIENT && !u.searchParams.has('contact'));
+  });
+
+  test('a link to somebody who has left the customer since becomes the customer’s own address', async ({ page }) => {
+    const GONE = 'ffffffff-6666-4666-8666-fffffffffff3', KEPT = 'ffffffff-6666-4666-8666-fffffffffff4'; let kept = '';
+    await installApp(page, { api: API({ [`/sales/contacts/${KEPT}`]: { data: { contact: { id: KEPT, name: 'Kim Vale', company: '', email: 'kim@harbor.example', phone: '' }, custom_fields: [], deals: [] } } }) });
+    await page.route('**/functions/v1/presence/crm/record**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(record({
+      header: kept ? { ...HEADER, person: 'Kim Vale', email: 'kim@harbor.example' } : HEADER,
+      identity: { contact_id: kept || CID, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: null },
+      canonical: { key: 'client', value: CLIENT, ...(kept ? { contact: kept } : {}) } })) }));
+    await page.goto(`/crm.html?client=${CLIENT}&contact=${GONE}&tab=deal`);
+    await page.waitForURL((u) => !u.searchParams.has('contact') && u.searchParams.get('client') === CLIENT && u.searchParams.get('tab') === 'deal');
+    // …and when their record was merged into another of theirs, that one's
+    kept = KEPT;
+    await page.goto(`/crm.html?client=${CLIENT}&contact=${GONE}`);
+    await page.waitForURL((u) => u.searchParams.get('contact') === KEPT && u.searchParams.get('client') === CLIENT);
+    await expect(page.locator('#main')).toContainText('Kim Vale');
+  });
+
+  test('a project’s link goes on with the project alone: the deal that came with it is never one the link named', async ({ page }) => {
+    const asked: URLSearchParams[] = [];
+    await installApp(page, { api: API() });
+    await page.route('**/functions/v1/presence/crm/record**', (route) => {
+      asked.push(new URL(route.request().url()).searchParams);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(record({ identity: { contact_id: CID, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: OLD_PROJECT } })) });
+    });
+    await page.goto(`/crm.html?project=${OLD_PROJECT}&client=`);
+    await page.waitForURL((u) => u.searchParams.get('client') === CLIENT);
+    await expect.poll(() => asked.length).toBe(2);
+    expect([asked[1].get('project'), asked[1].get('deal')]).toEqual([OLD_PROJECT, null]);
+  });
+
   test('?act=invoice rides along and opens the invoice form once', async ({ page }) => {
     await installApp(page, { api: API({ '/crm/record': record({ canonical: { key: 'client', value: CLIENT } }) }) });
     await page.goto(`/crm.html?deal=${DEAL}&act=invoice&client=`);
@@ -115,6 +167,28 @@ test.describe('item 98 — the Money and Deal cards (B11, B12)', () => {
     await expect(money.locator('.sc-list li').nth(1)).toContainText('Deposit');
     await expect(money).not.toContainText('Old balance');
     await expect(money.getByRole('button', { name: 'All 3 under Invoices →' })).toBeVisible();   // the Invoices tab still has all three
+  });
+
+  // sales item 449: a deposit saved without sending read "Open" here and "Not sent yet" in the table beside it
+  test('each invoice has the word the table beside it has: one never sent is “Not sent yet”, never Open or Due', async ({ page }) => {
+    const inv = (n: number, title: string, over: Record<string, unknown>) => ({ id: 'w' + n, title, amount_cents: 40000, purpose: 'service', status: 'open', due_date: null, created_at: `2026-11-0${n}T12:00:00Z`, ...over });
+    const chips = async (invoices: unknown[]) => {
+      await page.unrouteAll({ behavior: 'wait' });
+      await installApp(page, { api: API({ [`/sales/deals/${DEAL}`]: dealRead({ invoices }) }) });
+      await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+      const money = page.locator('section.sc').filter({ has: page.locator('#sc-money') });
+      await expect(money.locator('.sc-list li')).toHaveCount(invoices.length);
+      return money.locator('.sc-list li').evaluateAll((rows) => Object.fromEntries(rows.map((r) => [r.querySelector('.sc-t')!.textContent, r.querySelector('.sc-chip')!.textContent])));
+    };
+    expect(await chips([
+      inv(1, 'Deposit', { not_sent: true }), inv(2, 'Balance', { not_sent: true, due_date: '2020-01-05' }), inv(3, 'Sent, no date', {}), inv(4, 'Sent, due later', { due_date: '2099-12-01' }),
+    ])).toEqual({ 'Sent, due later': 'Due Dec 1, 2099', 'Sent, no date': 'Open', Balance: 'Not sent yet', Deposit: 'Not sent yet' });
+    for (const t of ['Deposit', 'Balance']) await expect(page.locator('#tabbody tr.brow').filter({ hasText: t }).locator('.schip')).toHaveText('Not sent yet');   // the same word in the table
+    // money that went back, or is being asked back, was "Due" here too
+    expect(await chips([
+      inv(1, 'Given back', { status: 'paid', paid_at: '2026-11-02T12:00:00Z', refunded_cents: 40000, due_date: '2026-11-01' }), inv(2, 'Asked back', { status: 'paid', paid_at: '2026-11-02T12:00:00Z', dispute_status: 'open' }), inv(3, 'Went back', { status: 'paid', paid_at: '2026-11-02T12:00:00Z', dispute_status: 'lost' }), inv(4, 'Kept', { status: 'paid', paid_at: '2026-11-02T12:00:00Z' }),
+    ])).toEqual({ Kept: 'Paid', 'Went back': 'Dispute lost', 'Asked back': 'Disputed', 'Given back': 'Refunded' });
+    expect(await chips([inv(1, 'Late', { due_date: '2020-01-05' }), inv(2, 'Settling', { processing_since: '2026-11-02T12:00:00Z', due_date: '2020-01-05' })])).toEqual({ Settling: 'On its way', Late: 'Overdue' });
   });
 
   test('moving the stage on the path updates the Deal card beside it', async ({ page }) => {

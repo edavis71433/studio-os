@@ -17,6 +17,15 @@ import type { SnapshotContent, TemplateManifest } from './render_types.ts';
 
 /** The pages of its own a site holds. The save refuses one more, and the publish draws this many. */
 export const PAGES_MAX = 40;
+/** The sections one page holds, Home or a page of its own: what the save takes (routes/content.ts), what the
+ *  site draws (lib/site_blocks.ts) and what a page saved to the studio keeps (lib/saved_pages.ts). One number
+ *  since builder item 1193: a saved page kept the first 32 of 64 and said nothing. */
+export const SECTIONS_MAX = 64;
+/** The sentence for a page with more, by its name. Pure. */
+export const tooManySections = (title: string): string => `“${title}” has more than ${SECTIONS_MAX} sections, the most a page holds. Take one out, then save again.`;
+/** The photos and files that come along with one site's pages, a template or a saved page (lib/site_layout.ts). sites.html
+ *  and presence-edit.js say it too. */
+export const MAX_LAYOUT_MEDIA = 80;
 /** Each list's number, as the eight templates' manifests carry it. */
 export const LIST_LIMITS = { posts: 200, offerings: 200, testimonials: 50, faqs: 60, locations: 2, media: 500 } as const;
 export type ListKey = keyof typeof LIST_LIMITS;

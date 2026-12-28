@@ -54,7 +54,7 @@ test.describe('the “Join our list” box on a client’s page', () => {
     await page.getByLabel('Your email').fill('sam@customer.example');
     await page.getByLabel(SIGNUP_CONSENT).check();
     await page.getByRole('button', { name: 'Sign up' }).click();
-    await expect(page.locator('.ps-note')).toHaveText('That email doesn’t look right.', { timeout: TICKET_SETTLE_MS + 7000 });
+    await expect(page.locator('.nl-row + .ps-why')).toHaveText('That email doesn’t look right.', { timeout: TICKET_SETTLE_MS + 7000 });
     await expect(page.getByLabel('Your email')).toBeFocused();
   });
 

@@ -68,7 +68,7 @@ const page = (p) => { if (p === 'presence.html') return editorSource(); return D
 {
   const route = src('routes/analytics.ts');
   ok('the scoped board reads presence_monitor_connections for hosted sites too — until they publish',
-    /const needsExt = !\(hosted && site\.last_published_at\);/.test(route) && /const extConn = needsExt \?/.test(route));   // H7: read in the first batch now
+    /const needsExt = !\(hosted && site\.last_published_at\);/.test(route) && /needsExt \? addressAway\(site\) : null,/.test(route));   // H7: read in the first batch now
   ok('a published hosted site ignores any stale external record (its own domain is the property)',
     /Once a hosted site HAS published/.test(route));
   ok('the draft payload now carries record_href — the alternative door, not just publish_href',

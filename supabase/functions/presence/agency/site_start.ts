@@ -29,6 +29,7 @@ import { tradeWords, vocabFor } from '../lib/industry_vocab.ts';
 import { isHealthPractice } from '../lib/health_practice.ts';   // builder item 555: its Book a visit page names no treatment
 import { kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import { townParts } from './first_draft.ts';
+import { zoneOfPlace } from '../lib/business_clock.ts';   // builder item 998
 import { UUID_RE } from '../lib/uuid.ts';
 import { bookingPageBlocks, listWords, ownWordsPlace, startDescription, welcomePost, START_BOOKING_MIN } from '../lib/new_site_answers.ts';
 import { TYPICAL_HOURS } from '../lib/site_left.ts';   // builder item 809
@@ -103,7 +104,7 @@ export async function startSite(o: {
     const identRow = rowsOf<Record<string, string | null>>(identR)[0] || null, ident = identRow || {};
     const empty = (k: string) => !String(ident[k] || '').trim();
     const fill: Record<string, string> = {};
-    // their words: under the name when they fit its 140 characters, else whole as the opening's second line
+    // their words: under the name when they are short, else whole as the opening's second line
     const own = ownWordsPlace(ask.about.different);
     if (own.tagline && empty('tagline')) fill.tagline = own.tagline;
     if (own.opening_more && empty('opening_more')) fill.opening_more = own.opening_more;
@@ -154,6 +155,9 @@ export async function startSite(o: {
         const noWeek = !Array.isArray(loc?.hours) || !(loc!.hours as unknown[]).length;
         if (facts.hours === 'typical' && noWeek) { at.hours = TYPICAL_HOURS; if (String(loc?.hours_mode || '')) at.hours_mode = ''; }
         else if ((facts.hours === 'appointment' || facts.hours === 'always') && !String(loc?.hours_mode || '')) at.hours_mode = facts.hours;
+        // builder item 998: its town's own clock, for the site and for Bookings (a kit's settings may be in already); every site started on Pacific time
+        if ('city' in at) Object.assign(at, zoneOfPlace({ city: at.city, region: at.region ?? loc?.region }));
+        if (at.timezone) await svc(`presence_booking_settings?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ timezone: at.timezone }) }).catch(() => null);
         if (Object.keys(at).length) {
           const w = await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
             : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: siteId, ...at }) })).catch(() => null);

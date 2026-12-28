@@ -24,6 +24,7 @@ import { validEmail, findClientByEmail, pgrstQuoted, sendEmail } from '../commer
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from './email_brand.ts';
 import { mintSignInLink } from './workspace.ts';
 import { normEmail } from './contact_email.ts';
+import { linkedPerson } from './client_reach.ts';
 import { takeOldOwnerOff, tellStudioOfNewOwner, type Payer } from './new_owner.ts';
 
 export type TransferStatus = 'asked_owner' | 'asked_new' | 'done' | 'cancelled' | 'declined' | 'expired';
@@ -117,7 +118,7 @@ export async function ownerFacts(siteId: string): Promise<OwnerFacts | null> {
   const client = rowsOf<NonNullable<OwnerFacts['client']>>(await svc(`clients?id=eq.${s.client_id}&select=id,name,email,contact_email,contact_id&limit=1`))[0] || null;
   const [contact, person] = await Promise.all([
     client?.contact_id ? svc(`contacts?id=eq.${client.contact_id}&select=name,email,auth_user_id&limit=1`).then((q) => rowsOf<NonNullable<OwnerFacts['contact']>>(q)[0] || null) : Promise.resolve(null),
-    client ? svc(`presence_contacts?client_id=eq.${client.id}&deleted_at=is.null&email=neq.&select=name,email&order=created_at.asc&limit=1`).then((q) => rowsOf<NonNullable<OwnerFacts['person']>>(q)[0] || null).catch(() => null) : Promise.resolve(null),
+    client ? linkedPerson(client.id) : Promise.resolve(null),
   ]);
   return { client, contact, person };
 }

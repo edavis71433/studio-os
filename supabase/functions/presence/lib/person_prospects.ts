@@ -12,8 +12,8 @@ import { tableMissing } from './table_missing.ts';
 import { namesThem } from './customer_time.ts';
 import { businessKey, onSharedHost } from './prospect_keys.ts';
 import { UUID_RE } from './uuid.ts';
+import { phoneTails } from './person_copy.ts';
 
-const digits = (p: unknown) => { const d = String(p ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : ''; };
 const norm = (v: unknown) => String(v ?? '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
 
 /** A pitch pack for another business that names theirs as one nearby. */
@@ -44,10 +44,10 @@ export function prospectIs(p: any, who: ProspectWho, shops: Set<string> = new Se
   // a record named after its business (one made by "→ Deal") has no surname to look for: "diner" is in every diner's notes
   const people = who.names.filter((x) => !shops.has(norm(x)) && !who.companies.some((c) => norm(c) === norm(x)));
   const inNotes = p.notes ? namesThem(String(p.notes), { names: people, emails: who.emails }, false) : '';
-  const tel = digits(p.phone), name = norm(p.business_name), site = p.website && !onSharedHost(p.website) ? businessKey(p.website) : '';
+  const tel = phoneTails(p.phone), name = norm(p.business_name), site = p.website && !onSharedHost(p.website) ? businessKey(p.website) : '';
   const carries = who.own.some((n) => words(p.business_name).includes(words(n)));
   const hard = [
-    tel && who.phones.some((x) => digits(x) === tel) ? 'it has their phone number' : '',
+    who.phones.flatMap(phoneTails).some((x) => tel.includes(x)) ? 'it has their phone number' : '',
     site && who.emails.some((e) => e.split('@')[1] === site) ? 'its website matches their email address' : '',
     atTheirs(p.address, who.addresses || []) ? 'it is at their address' : '',
     inNotes === 'sure' ? 'its notes have their email address' : '',

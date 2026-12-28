@@ -239,7 +239,7 @@ const before0145 = (fn) => async (...a) => {
     && WS.noticeHrefFor({ kind: 'deal_followup', period: `estdeclined:${DEAL}:${EST}` }) === `/pipeline.html?deal=${DEAL}&dtab=billing`
     && WS.noticeHrefFor({ kind: 'deal_followup', period: `recurpause:${DEAL}:${EST}:2026-12-01` }) === `/pipeline.html?deal=${DEAL}&dtab=billing`
     && WS.noticeHrefFor({ kind: 'invoice_upcoming', period: `recurnext:${DEAL}:${EST}:2026-12-01` }) === `/pipeline.html?deal=${DEAL}&dtab=billing`);
-  ok('10: …and the old shapes keep theirs', WS.noticeHrefFor({ kind: 'deal_signed', period: `signed:${DEAL}` }) === `/pipeline.html?deal=${DEAL}#convert` && WS.noticeHrefFor({ kind: 'deal_followup', period: `deal:${DEAL}:w3` }) === '/pipeline.html');
+  ok('10: …and the old shapes keep theirs (sales item 482: "Follow up on" opens its deal, not the whole Pipeline)', WS.noticeHrefFor({ kind: 'deal_signed', period: `signed:${DEAL}` }) === `/pipeline.html?deal=${DEAL}#convert` && WS.noticeHrefFor({ kind: 'deal_followup', period: `deal:${DEAL}:w3` }) === `/pipeline.html?deal=${DEAL}`);
   ok('10: the heads-up is news (Updates); the approval and the pause ask (Needs you)', FEED.noticeTier('invoice_upcoming') === 'update' && FEED.noticeTier('deal_signed') === 'needs_you' && FEED.noticeTier('deal_followup') === 'needs_you');
   const rows = NY.buildNeedsYou({ nowIso: new Date().toISOString(), own: { notices: [sig(`estimate:${DEAL}:${EST}`)], deals: { [DEAL]: { stage: 'qualified' } } } });
   const row = rows.find((x) => x.key === `deal:estimate:${EST}`);

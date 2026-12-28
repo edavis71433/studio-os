@@ -31,8 +31,8 @@ import { logUsage, spendCapReached } from '../../_shared/tools/guard.ts';
 import { CLAUDE_ENGINE_MODEL } from '../../_shared/tools/ai_visibility/engines.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
-import { resolveSite, type SiteRow } from '../lib/site.ts';
-import { resolveMemberSite } from '../lib/workspace.ts';
+import type { SiteRow } from '../lib/site.ts';
+import { callerOwnSiteId } from '../lib/studio_book.ts';
 import { studioMember } from '../agency/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { WARMER_MAX, WARMER_TOKENS, splitMessage, warmerAgain, warmerMessages, warmerText, type Warmer } from '../lib/warmer.ts';
@@ -57,11 +57,7 @@ const say = (status: number, error: string, message: string, cors: Record<string
  *  inside a client, the studio's own (the same way the record finds the studio's book). */
 async function payerOf(jwt: string, site: SiteRow, principal: Principal): Promise<string> {
   if (!principal.scope) return String(site.id);
-  // builder 783c: inside a client, the studio's book is its home, on record; the guess only while it has none
-  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
-  try { const s = await resolveSite(jwt); if (s?.id) return String(s.id); } catch { /* try the seat */ }
-  try { const m = await resolveMemberSite(principal as any); if (m?.site?.id) return String(m.site.id); } catch { /* none */ }
-  return '';
+  return callerOwnSiteId(jwt, principal);
 }
 
 /** The studio's owner: never a seat, and of a studio's team only its owner. Inside a client
@@ -300,26 +296,28 @@ async function recordFacts(jwt: string, site: SiteRow, principal: Principal, pay
   if (rr.status === 403) return { status: 403, error: 'forbidden', message: 'Only your studio can use AI help on a record.' };
   const rec = (await rr.json().catch(() => null))?.data, act = (await ar.json().catch(() => null))?.data;
   if (!rr.ok || !rec?.canonical?.value) return { status: rr.status === 404 ? 404 : 502, error: 'read_failed', message: 'Couldn’t read this record just now. Try again.' };
-  if (!ar.ok || !act) return { status: 502, error: 'read_failed', message: 'Couldn’t read this record just now. Try again.' };
+  if (!ar.ok || !act || act.partial) return { status: 502, error: 'read_failed', message: 'Couldn’t read this record just now. Try again.' };
   const h = rec.header || {}, hl = rec.highlights || {};
   const items: any[] = Array.isArray(act.items) ? act.items : [];
   const said = items.filter((i) => i && (i.type === 'message' || i.type === 'email'));
   const rest = items.filter((i) => i && !(i.type === 'message' || i.type === 'email'));
   const dealId = rec.identity?.deal_id;
-  const dealTitle = dealId && Array.isArray(rec.related_deals) ? (rec.related_deals.find((d: any) => d && d.id === dealId)?.title || '') : '';
+  const dealTitle = dealId && Array.isArray(rec.related_deals) ? (rec.related_deals.map((d: any) => d && d.id === dealId ? d.name || d.title : '').find(Boolean) || '') : '';
+  const on = (x: any) => `${x?.title || ''}${x?.job ? ` (${x.job})` : ''}`;   // sales item 462: which of their jobs a line is about
   const facts: SalesFacts = {
     zone: await (await import('../lib/studio_clock.ts')).studioZone(site.id).catch(() => null),   // sales item 345
     ...biz,
     person: { name: h.person || h.name || '', company: h.company || '', email: h.email || '' },
     deal: dealId ? { title: dealTitle, stage: hl.stage ? (DEFAULT_STAGE_LABEL as Record<string, string>)[hl.stage] || hl.stage : '', value_cents: Number(hl.value_cents) || null, next_step: hl.next_step || '' } : null,
     owed_cents: Number(hl.owed_cents) || null,
-    upcoming: (Array.isArray(act.upcoming) ? act.upcoming : []).map((x: any) => ({ title: String(x?.title || ''), due: x?.due || null, overdue: !!x?.overdue })).filter((x: any) => x.title),
-    thread: said.slice(0, 12).reverse().map((i) => ({ at: i.at, who: String(i.title || ''), text: String(i.body || '') })),
-    timeline: rest.slice(0, 40).map((i) => ({ at: i.at, text: `${i.title || ''}${i.body ? `: ${i.body}` : ''}` })),
+    upcoming: (Array.isArray(act.upcoming) ? act.upcoming : []).map((x: any) => ({ title: on(x), due: x?.due || null, overdue: !!x?.overdue })).filter((x: any) => x.title),
+    thread: said.slice(0, 12).reverse().map((i) => ({ at: i.at, who: on(i), text: String(i.body || '') })),
+    timeline: rest.slice(0, 40).map((i) => ({ at: i.at, text: `${on(i)}${i.body ? `: ${i.body}` : ''}` })),
   };
   // items 211 and 248: every note on the people there, read on the studio's book (where the record's people live)
   noteFacts(facts, await goodToKnowNotes(payer, { contactId: rec.identity?.person_id || rec.identity?.contact_id, clientId: rec.identity?.client_id }));
-  return { facts, subject: `${rec.canonical.key}:${rec.canonical.value}`, lastCallAt: rest.find((i) => i.type === 'call')?.at || null };
+  // sales item 453: kept under the person, when the record is about somebody who isn't the customer's main contact (crm.html asks the same way)
+  return { facts, subject: rec.canonical.contact ? `contact:${rec.canonical.contact}` : `${rec.canonical.key}:${rec.canonical.value}`, lastCallAt: rest.find((i) => i.type === 'call')?.at || null };
 }
 
 /** A website enquiry's facts: what they wrote, and the business's services. */
@@ -350,14 +348,14 @@ async function supportFacts(jwt: string, site: SiteRow, principal: Principal, id
   const q = d.request, msgs: any[] = Array.isArray(d.messages) ? d.messages : [];
   // a request keeps who asked as a key (an address, or a sign-in id); their messages carry a name
   const email = /@/.test(String(q.requester || '')) ? String(q.requester) : '';
-  const named = String(msgs.find((m) => m && m.author_kind === 'client' && m.author)?.author || '');
+  const named = String(msgs.find((m) => m && m.from === 'client' && m.author)?.author || '');
   const asker = named || email || 'The client';
   const good = await goodToKnowNotes(site.id, { email });   // items 211 and 248
   return {
     facts: noteFacts({ ...biz, person: { name: named, email }, deal: null, upcoming: [], timeline: [],
       thread: [
         { at: q.created_at, who: `${asker} asked for help: ${String(q.subject || 'a request')}`, text: String(q.body || '') },
-        ...msgs.map((m) => ({ at: m.created_at, who: m.author_kind === 'client' ? asker : 'You', text: String(m.body || '') })),
+        ...msgs.map((m) => ({ at: m.created_at, who: m.from === 'client' ? asker : 'You', text: String(m.body || '') })),
       ] }, good),
     subject: `support:${id}`, lastCallAt: null,
   };

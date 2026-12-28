@@ -72,7 +72,7 @@ const cssOf = (f) => f[Object.keys(f).find((k) => k.startsWith('assets/site-') &
   // item 99: the Open now line, its hours data and its first-party script, rides on the home page only
   const noOpenNow = (h) => String(h).replace(/<script id="hours-data" type="application\/json">[\s\S]*?<\/script>\n<script>\(function\(\)\{var el=document\.getElementById\('open-now'\)[\s\S]*?<\/script>/, '');
   // item 131: the page holding the site's form also carries the page's sender (lib/site_send.ts)
-  const noSender = (h) => String(h).replace(senderTag(SITE.formEndpoint), '');
+  const noSender = (h) => String(h).replace(senderTag(SITE.formEndpoint, false), '');
   const noSiteJs = (h) => String(h).replace(/<script src="\/assets\/site-[0-9a-f]+\.js" defer><\/script>\n/, '');   // items 288 and 298: the site's own script file
   const noSpecial = (h) => String(h).replace(`<script>${SPECIAL_JS}</script>\n`, '');   // item 432: the special dates' small script rides with the list
   ok('editorial keeps ZERO client JavaScript (except first-party search, tag filter, Open now, the form’s sender, the special dates’ and the site’s own script file)', !Object.entries(f).some(([k, v]) => k.endsWith('.html') && k !== 'search/index.html' && k !== 'updates/index.html' && /<script(?![^>]*application\/ld\+json)/.test(noSiteJs(noOpenNow(noSender(noSpecial(v)))))));

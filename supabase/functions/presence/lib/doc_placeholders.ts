@@ -13,7 +13,8 @@
 // the price. A missing name falls back through company → name → "the client".
 
 export interface PlaceholderInput {
-  deal: { title?: string | null; expected_value_cents?: number | null } | null;
+  /** `work`: the client's name for the work (sales item 488); the deal's own title is the studio's and is never printed */
+  deal: { work?: string | null; expected_value_cents?: number | null } | null;
   contact: { name?: string | null; company?: string | null } | null;
   studioName?: string | null;
   now?: Date;
@@ -91,7 +92,7 @@ export function buildPlaceholderValues(input: PlaceholderInput): Record<string, 
   return {
     client_name: name || 'the client',
     client_company: company || name || 'the client',
-    deal_title: String(deal.title || '').trim() || 'the project',
+    deal_title: String(deal.work || '').trim() || 'the project',
     deal_value: hasValue ? formatMoney(cents, withCents) : '[project fee]',
     deposit_amount: hasValue ? formatMoney(deposit, withCents) : '[50% deposit]',
     balance_amount: hasValue ? formatMoney(balance, withCents) : '[50% balance]',

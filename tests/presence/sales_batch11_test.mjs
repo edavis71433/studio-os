@@ -44,7 +44,9 @@ const world = (over = {}) => {
   const w = world();
   const r = await N.loadCustomerNames(AS, [{ clientId: CL, clientName: 'Jordan Ellis', customerSiteId: SITE }], w.read);
   eq('the contact is found through the won deal (it has no client stamp)', r[CL], { name: 'Larkspur Kitchen + Wine Bar', business_name: 'Larkspur Kitchen + Wine Bar', person_name: 'Jordan Ellis', contact_id: DEALCT, phone: '(555) 010-0000' });
-  const scopedReads = w.paths.filter((p) => !p.startsWith('presence_identity'));
+  // (a website's own name and whether it changed hands are read by the customer's and the website's id: they belong to no studio)
+  const scopedReads = w.paths.filter((p) => !/^presence_(identity|site_transfers)\?/.test(p));
+  ok('…and what isn’t is asked for by this customer’s own id alone', w.paths.filter((p) => !scopedReads.includes(p)).every((p) => p.includes(SITE) || p.includes(CL)));
   ok('every read is scoped to the studio\'s own site', scopedReads.length > 0 && scopedReads.every((p) => p.includes(`site_id=eq.${AS}`)));
 }
 {
@@ -74,7 +76,7 @@ ok('the details card\'s Edit opens the editor (it looked for a [data-edit] that 
 
 // ── item 50: a closed deal's old next step ──
 const NOW = '2026-11-08T12:00:00Z';
-const ns = (deal) => A.buildUpcoming({ deal }, NOW).filter((u) => u.kind === 'next_step');
+const ns = (deal) => A.buildUpcoming({ deals: [deal] }, NOW).filter((u) => u.kind === 'next_step');
 eq('won, dated in the past: not listed', ns({ id: 'd', stage: 'won', next_step: 'Sign Contract', next_step_at: '2026-08-06' }).length, 0);
 eq('won, no date: not listed', ns({ id: 'd', stage: 'won', next_step: 'Sign Contract' }).length, 0);
 eq('not a fit, dated in the past: not listed', ns({ id: 'd', stage: 'lost', next_step: 'Call back', next_step_at: '2026-10-01' }).length, 0);
@@ -116,8 +118,7 @@ const pipe = read('pipeline.html');
 // (sales item 37 adds the owner after it, with a second person on the team)
 ok('Pipeline: a won or not-a-fit deal never "closes"', /d\.expected_close&&d\.stage!=='won'&&d\.stage!=='lost'\?'closes '\+niceDay\(d\.expected_close\):''(,[^\]]*)?\]\.filter\(Boolean\)\.join\(' · '\)/.test(pipe) && /d\.expected_close&&d\.stage!=='won'&&d\.stage!=='lost'\?`<span class="fact">Closes/.test(pipe));
 ok('Send an update: a "Your customers" list', B.SEGMENTS[0].key === 'customers' && B.isSegmentKey('customers') && B.isAudienceKey('customers'));
-const bl = read('supabase/functions/presence/lib/broadcast.ts');
-ok('…its people are this studio\'s active customers', /presence_service_links\?agency_site_id=eq\.\$\{siteId\}&status=eq\.active&select=customer_client_id/.test(bl));
+// …its people are this studio's active customers: checked by behaviour in update_customers_440_test.mjs (sales items 440, 451)
 // …and it only shows when there are some: checked by behaviour in sales_reads_harness_test.mjs (final pass, batch D)
 
 // ── items 57–59 (phones) ──

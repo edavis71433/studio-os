@@ -66,7 +66,7 @@
 @media (max-width:760.98px){:root{--dds-s4:12px; --dds-s5:16px; --dds-s7:16px}}
 @media (prefers-reduced-motion:reduce){:root{--dds-t-fast:0ms; --dds-t-base:0ms; --dds-t-slow:0ms}}
 @media (prefers-color-scheme:dark){:root{
-  --dds-bg:#131120; --dds-card:#1d1a2e; --dds-ink:#edeaf7; --dds-soft:#b3aecb; --dds-faint:#9792b0; --dds-line:#2d2944;
+  --dds-cs:dark; --dds-bg:#131120; --dds-card:#1d1a2e; --dds-ink:#edeaf7; --dds-soft:#b3aecb; --dds-faint:#9792b0; --dds-line:#2d2944;
   --dds-line-strong:#403a5e;
   --dds-p:#b79cf5; --dds-p-deep:#d7c8fb; --dds-p-soft:#2c2347; --dds-good:#7fd3a5; --dds-good-soft:#1c2f26; --dds-warn:#e3b06b; --dds-warn-soft:#2f2514; --dds-bad:#f09a92; --dds-bad-soft:#35201f;
   --dds-info:#8ab8e8; --dds-info-soft:#1c2633;
@@ -81,10 +81,13 @@
    both explicit-toggle blocks, or a user whose toggle disagrees with the OS
    scheme gets mixed palettes (crm.html aliases --dds-good/--dds-warn for its
    timeline accents, plus --dds-*-soft and --dds-shadow). */
-:root[data-theme="light"]{--dds-bg:#f3f3f8;--dds-card:#fff;--dds-ink:#171522;--dds-soft:#55526a;--dds-faint:#69667d;--dds-line:#e7e6ef;--dds-line-strong:#d6d4e2;--dds-p:#6d3fd4;--dds-p-deep:#3d2185;--dds-p-soft:#f0ebfd;--dds-bad:#bf3535;--dds-bad-soft:#fdeaea;--dds-good:#11744a;--dds-good-soft:#e2f4ea;--dds-warn:#94530a;--dds-warn-soft:#fcefdb;--dds-info:#245fa0;--dds-info-soft:#e6effa;--dds-shadow:0 1px 2px rgba(23,21,34,.05),0 8px 24px -8px rgba(23,21,34,.10);--dds-shadow-pop:0 20px 48px -12px rgba(23,21,34,.24),0 2px 6px rgba(23,21,34,.06);--dds-up:#f7f6fb;--dds-chart:#6d3fd4;--dds-chart-none:#86829a;--dds-chart-track:#f0eef6;--dds-grad:linear-gradient(135deg,#4a2c8c 0%,#6436c4 55%,#7d3fb8 100%);--dds-grad-brand:linear-gradient(135deg,#6d3fd4 0%,#a63f86 100%);--dds-grad-btn:linear-gradient(135deg,#6d3fd4 0%,#7a4bdd 100%);--dds-on-p:#fff}
-:root[data-theme="dark"]{--dds-bg:#131120;--dds-card:#1d1a2e;--dds-ink:#edeaf7;--dds-soft:#b3aecb;--dds-faint:#9792b0;--dds-line:#2d2944;--dds-line-strong:#403a5e;--dds-p:#b79cf5;--dds-p-deep:#d7c8fb;--dds-p-soft:#2c2347;--dds-bad:#f09a92;--dds-bad-soft:#35201f;--dds-good:#7fd3a5;--dds-good-soft:#1c2f26;--dds-warn:#e3b06b;--dds-warn-soft:#2f2514;--dds-info:#8ab8e8;--dds-info-soft:#1c2633;--dds-shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px -10px rgba(0,0,0,.55);--dds-shadow-pop:0 20px 48px -12px rgba(0,0,0,.65),0 2px 6px rgba(0,0,0,.4);--dds-up:#262239;--dds-chart:#9677ee;--dds-chart-none:#77728f;--dds-chart-track:#2d2944;--dds-grad:linear-gradient(135deg,#3c2378 0%,#56309f 55%,#6f3aa6 100%);--dds-grad-brand:linear-gradient(135deg,#6d3fd4 0%,#a63f86 100%);--dds-grad-btn:linear-gradient(135deg,#c4b0fa 0%,#dcb4f0 100%);--dds-on-p:#171320}
+:root[data-theme="light"]{--dds-cs:light;--dds-bg:#f3f3f8;--dds-card:#fff;--dds-ink:#171522;--dds-soft:#55526a;--dds-faint:#69667d;--dds-line:#e7e6ef;--dds-line-strong:#d6d4e2;--dds-p:#6d3fd4;--dds-p-deep:#3d2185;--dds-p-soft:#f0ebfd;--dds-bad:#bf3535;--dds-bad-soft:#fdeaea;--dds-good:#11744a;--dds-good-soft:#e2f4ea;--dds-warn:#94530a;--dds-warn-soft:#fcefdb;--dds-info:#245fa0;--dds-info-soft:#e6effa;--dds-shadow:0 1px 2px rgba(23,21,34,.05),0 8px 24px -8px rgba(23,21,34,.10);--dds-shadow-pop:0 20px 48px -12px rgba(23,21,34,.24),0 2px 6px rgba(23,21,34,.06);--dds-up:#f7f6fb;--dds-chart:#6d3fd4;--dds-chart-none:#86829a;--dds-chart-track:#f0eef6;--dds-grad:linear-gradient(135deg,#4a2c8c 0%,#6436c4 55%,#7d3fb8 100%);--dds-grad-brand:linear-gradient(135deg,#6d3fd4 0%,#a63f86 100%);--dds-grad-btn:linear-gradient(135deg,#6d3fd4 0%,#7a4bdd 100%);--dds-on-p:#fff}
+:root[data-theme="dark"]{--dds-cs:dark;--dds-bg:#131120;--dds-card:#1d1a2e;--dds-ink:#edeaf7;--dds-soft:#b3aecb;--dds-faint:#9792b0;--dds-line:#2d2944;--dds-line-strong:#403a5e;--dds-p:#b79cf5;--dds-p-deep:#d7c8fb;--dds-p-soft:#2c2347;--dds-bad:#f09a92;--dds-bad-soft:#35201f;--dds-good:#7fd3a5;--dds-good-soft:#1c2f26;--dds-warn:#e3b06b;--dds-warn-soft:#2f2514;--dds-info:#8ab8e8;--dds-info-soft:#1c2633;--dds-shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px -10px rgba(0,0,0,.55);--dds-shadow-pop:0 20px 48px -12px rgba(0,0,0,.65),0 2px 6px rgba(0,0,0,.4);--dds-up:#262239;--dds-chart:#9677ee;--dds-chart-none:#77728f;--dds-chart-track:#2d2944;--dds-grad:linear-gradient(135deg,#3c2378 0%,#56309f 55%,#6f3aa6 100%);--dds-grad-brand:linear-gradient(135deg,#6d3fd4 0%,#a63f86 100%);--dds-grad-btn:linear-gradient(135deg,#c4b0fa 0%,#dcb4f0 100%);--dds-on-p:#171320}
 
-/* One keyboard-focus ring for every shelled page (audit E3: 17 pages had none). */
+/* a day or time box draws its little icon for the theme (builder item 1095) */
+[type^=date],[type=time]{color-scheme:var(--dds-cs)}
+
+/* One keyboard-focus ring for every shelled page. */
 html.dds-has-shell :focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
 html.dds-has-shell .dds-num{font-variant-numeric:tabular-nums}
 
@@ -639,11 +642,6 @@ html.dds-app dialog .row2{flex-wrap:wrap}
 .dds-tour-card button{font:inherit;font-size:13px;font-weight:600;cursor:pointer;
   padding:var(--dds-s2) var(--dds-s4);border:1px solid var(--dds-line);background:var(--dds-card);color:var(--dds-ink)}
 .dds-tour-card button.skip{border:none;background:none;color:var(--dds-faint);padding:var(--dds-s2) var(--dds-s1);font-weight:500}
-.dds-tour-card button:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
-/* dark mode: the accent lightens (#b79ceb), so the filled Next needs dark ink */
-@media (prefers-color-scheme:dark){}
-:root[data-theme="dark"] .dds-tour-card button.next{color:#171320}
-:root[data-theme="light"] .dds-tour-card button.next{color:#fff}
 @media (prefers-reduced-motion:reduce){.dds-tour-ring,.dds-tour-card{transition:none}}
 
 /* Skip link (shell-injected) — visually hidden until focused */
@@ -760,8 +758,8 @@ html.dds-app dialog .row2{flex-wrap:wrap}
 
 /* ── Phase 4 (delete safety): a toast that carries ONE action (Undo) ───────── */
 .dds-toast.has-act{pointer-events:auto}
-.dds-toast .act{margin-left:6px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:var(--dds-r-sm,6px);padding:var(--dds-s1) 10px;cursor:pointer}
-.dds-toast .act:hover{background:rgba(255,255,255,.26)}
+.dds-toast .act{margin-left:6px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:rgba(0,0,0,.14);border:1px solid rgba(255,255,255,.35);border-radius:var(--dds-r-sm,6px);padding:var(--dds-s1) 10px;cursor:pointer}   /* builder item 1039: darker than its message, never lighter: white on the lightened green read 4.2 to 1 */
+.dds-toast .act:hover{background:rgba(0,0,0,.26)}
 .dds-toast .act:focus-visible{outline:2px solid #fff;outline-offset:1px}
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .dds-toast.ok .act{color:#171320;background:rgba(23,19,32,.12);border-color:rgba(23,19,32,.45)}
@@ -823,8 +821,6 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
 .dds-req .acts{display:flex;flex-wrap:wrap;gap:8px}
 .dds-req button{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 18px;cursor:pointer;border:1px solid var(--dds-line-strong,#d2d2db);background:var(--dds-card);color:var(--dds-ink)}
 .dds-req button:disabled{opacity:.6;cursor:default}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dds-req button.yes{color:#171320}}
-:root[data-theme="dark"] .dds-req button.yes{color:#171320}
 
 /* "How did they find you?" (sales review item 69): one picker style for the
    deal page, Log an enquiry and the record. Safari ignores min-height on a

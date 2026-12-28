@@ -388,6 +388,7 @@
     .qtabs{display:flex;width:100%;box-sizing:border-box}
     .qtabs [role=tab]{flex:1 0 auto;padding:7px 6px;font-size:12.5px}   /* the tabs grow into any spare room; tight padding keeps "My to-dos" and its neighbours on a 375px phone */
     .need .t .what{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .need [data-need^=notice] .what{display:block}
     .qcard{padding:8px 14px 10px;border-radius:var(--dds-r-lg,16px)}
     .need .ra .qlink{display:none}           /* on a phone, Snooze and Done live in "Go through them" */
     .need .t .nm .kchip{display:none}
@@ -564,7 +565,7 @@
   </form>
 </dialog>
 
-<script src="/shell-kit.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script>
 <script src="/customer-add.js"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -696,7 +697,7 @@ async function loadArchived(){
 function sortedRows(){
   const q=Q.trim().toLowerCase();
   const src=VIEWNAME==='archived'?(ARCHIVED||[]):CLIENTS;
-  const list=src.filter(c=>VIEWNAME==='archived'||viewMatch(c)).filter(c=>!q||String(c.name||'').toLowerCase().includes(q)||String(c.domain||'').toLowerCase().includes(q)||String(c.email||'').toLowerCase().includes(q)||(c.tags||[]).some(t=>String(t).toLowerCase().includes(q)));
+  const list=src.filter(c=>VIEWNAME==='archived'||viewMatch(c)).filter(c=>!q||[c.name,c.domain,c.email].concat(c.tags||[]).some(t=>ddsFinds(t,q)));
   const col=COLS.find(x=>x[0]===SORT.key)||COLS[0];
   list.sort((a,b)=>{const av=col[2](a),bv=col[2](b);return av<bv?-SORT.dir:av>bv?SORT.dir:0;});
   return list;
@@ -1183,7 +1184,9 @@ function weekTodos(list){
   out.sort((a,b)=>(a.days==null?1:0)-(b.days==null?1:0)||(a.days||0)-(b.days||0)||String(a.deal).localeCompare(String(b.deal)));
   return out.slice(0,6);
 }
-function keyDeals(list){return(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&OPEN_STAGES.indexOf(d.stage)>=0).sort((a,b)=>(Number(b.expected_value_cents)||0)-(Number(a.expected_value_cents)||0)).slice(0,5);}
+function keyDeals(list){return(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&OPEN_STAGES.indexOf(d.stage)>=0).sort(byWorth).slice(0,5);}
+// sales item 493: a deal with no value typed is worth its invoices, as its column and Pipeline count it
+const worthOf=d=>Number(d.expected_value_cents)||d.invoiced_cents,byWorth=(a,b)=>(worthOf(b)||0)-(worthOf(a)||0);
 // Look refresh E: won · open · outstanding, each its own card. The won card
 // carries a six-month line and "vs last month", both the server's own figures, each win in the month it was won.
 const DEAL_PAGE=100;
@@ -1242,10 +1245,10 @@ function pipelineStripHtml(s,deals){
   let h=`<div class="pipe" id="pipeline-strip"><div class="nhead"><h2 class="qhead">Pipeline <span class="qsub">· ${esc(money((s.open&&s.open.value_cents)||0))} in play</span></h2><a class="nall" href="/pipeline.html" data-noscope="1">Open pipeline →</a></div><div class="pcols" role="list" aria-label="Open deals by stage">`;
   for(const st of stages){
     const cnt=Number(st.count)||0;
-    const ds=list.filter(d=>d&&d.id&&d.stage===st.stage&&!isWonDeal(d)).sort((a,b)=>(Number(b.expected_value_cents)||0)-(Number(a.expected_value_cents)||0)).slice(0,2);
+    const ds=list.filter(d=>d&&d.id&&d.stage===st.stage&&!isWonDeal(d)).sort(byWorth).slice(0,2);
     const more=Math.max(0,cnt-ds.length);
     h+=`<div class="pcol s-${esc(st.stage)}" role="listitem"><div class="ph"><span class="pdot" aria-hidden="true"></span>${esc(st.label||st.stage)}<span class="pct">${cnt}</span></div>${cnt?`<div class="pval">${esc(money(st.value_cents))}</div>`:''}`;
-    h+=ds.length?ds.map(d=>`<a class="pdeal" href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1"><span class="pn">${esc(d.title||'A deal')}</span><span class="pv">${esc(money(d.expected_value_cents))}</span></a>`).join(''):(cnt?'':'<p class="pnone">Nothing here</p>');
+    h+=ds.length?ds.map(d=>`<a class="pdeal" href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1"><span class="pn">${esc(d.title||'A deal')}</span><span class="pv">${esc(money(worthOf(d)))}</span></a>`).join(''):(cnt?'':'<p class="pnone">Nothing here</p>');
     if(more>0)h+=`<a class="pmore" href="/pipeline.html" data-noscope="1">+ ${more} more</a>`;
     h+='</div>';
   }
@@ -1352,7 +1355,7 @@ async function mountStudio(){
     h+='<div class="two">';
     if(todos.length){const late=todos.some(r=>r.days!=null&&r.days<0);
       h+=`<div class="rcard" id="this-week"><p class="rh">This week · ${todos.length}</p><div class="rrows">${todos.map(r=>`<a href="/crm.html?deal=${encodeURIComponent(r.id)}" data-noscope="1"><span${r.days!=null&&r.days<0?' class="late"':''}>${esc(r.title)}${r.deal?' <span style="color:var(--soft);font-weight:400">· '+esc(r.deal)+'</span>':''}</span><span class="rn${r.days!=null&&r.days<=0?' due':''}">${esc(dueLabel(r.at))}</span></a>`).join('')}</div>${late?'':'<p class="quiet">Nothing overdue.</p>'}<div class="rfoot"><a href="/pipeline.html">Pipeline →</a></div></div>`;}
-    if(top.length)h+=`<div class="rcard" id="key-deals"><p class="rh">Key deals</p><div class="rrows">${top.map(d=>`<a href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1">${esc(d.title||'A deal')}<span class="rn">${esc(money(d.expected_value_cents))}</span></a>`).join('')}</div><div class="rfoot"><a href="/pipeline.html">Pipeline →</a></div></div>`;
+    if(top.length)h+=`<div class="rcard" id="key-deals"><p class="rh">Key deals</p><div class="rrows">${top.map(d=>`<a href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1">${esc(d.title||'A deal')}<span class="rn">${esc(money(worthOf(d)))}</span></a>`).join('')}</div><div class="rfoot"><a href="/pipeline.html">Pipeline →</a></div></div>`;
     if(wins.length)h+=`<div class="rcard" id="recent-wins"><p class="rh">Recent wins</p><div class="rrows">${wins.map(d=>`<a href="/pipeline.html?deal=${encodeURIComponent(d.id)}" data-noscope="1">${esc(d.title||'A deal')}<span class="rn">${esc(money(d.value_cents))}</span></a>`).join('')}</div></div>`;
     h+='</div>';
   }

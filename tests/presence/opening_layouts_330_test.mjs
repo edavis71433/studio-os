@@ -93,7 +93,7 @@ for (const slug of SLUGS) {
       ok(`B1 ${label}: opens as ${want}`, w && w[1] === want, w ? w[1] : 'no new opening drawn');
       const sec = w ? w[0] : '';
       const i = s.content.identity;
-      ok(`B2 ${label}: the tagline is the headline; the name stays in the header and the page title`, sec.includes(`<h1${[...i.tagline].length > 60 ? ' class="op-long"' : ''} data-pr="identity.tagline">${escd(i.tagline)}</h1>`) && !sec.includes(`>${escd(i.business_name)}</h1>`)
+      ok(`B2 ${label}: the tagline is the headline; the name stays in the header and the page title`, ((h) => h.startsWith(`<h1${[...i.tagline].length > 60 ? ' class="op-long"' : ''} data-pr="identity.tagline"`) && h.replace(/<[^>]+>/g, '') === escd(i.tagline))((/<h1[\s\S]*?<\/h1>/.exec(sec) || [''])[0]) && !sec.includes(`>${escd(i.business_name)}</h1>`)
         && html.includes(`<span class="brand-name">${escd(i.business_name)}</span></a>`) && /<title>[^<]+<\/title>/.test(html));
       const boxes = [...sec.matchAll(/<div class="op-(?:photo|ph)">([\s\S]*?)<\/div>/g)];
       ok(`B3 ${label}: no empty photo box: every box holds its photo`, boxes.every((b) => /<img src="\/img\/p\d+-800\.webp"/.test(b[1])) && (want === 'type' ? boxes.length === 0 : boxes.length > 0));
@@ -108,7 +108,7 @@ for (const slug of SLUGS) {
   }
   // no tagline: the name is the headline
   const named = String((await draw(site(slug, 'type', (c) => { c.identity.tagline = '   '; })))['index.html']);
-  ok(`B8 ${slug}: with no tagline the business name is the headline`, welcome(named)?.[0].includes(`<h1 data-pr="identity.business_name">${escd(base(slug).content.identity.business_name)}</h1>`));
+  ok(`B8 ${slug}: with no tagline the business name is the headline`, ((h) => h.startsWith('<h1 data-pr="identity.business_name"') && h.replace(/<[^>]+>/g, '') === escd(base(slug).content.identity.business_name))((/<h1[\s\S]*?<\/h1>/.exec(welcome(named)?.[0] || '') || [''])[0]));
 }
 
 // ═══ C. the facts are only what the site really has ═══

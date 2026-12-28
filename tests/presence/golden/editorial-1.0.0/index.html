@@ -295,7 +295,7 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <section id="in-numbers" data-dds-sid="stats" data-dds-key="block_stats" data-dds-src="1" class="block alt block-stats">
 <div class="wrap">
 <h2 data-dds-field="title">In numbers</h2>
-<div class="cards stats">
+<div class="cards stats stats-fit" style="--fig:3.9">
 <div class="card stat">
 <div class="stat-v" data-dds-field="items.0.value">1,200+</div>
 <div class="stat-l" data-dds-field="items.0.label">Happy customers</div>
@@ -587,17 +587,12 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 <section id="book-a-table" data-dds-sid="tool" data-dds-key="block_tool" data-dds-src="14" class="block wrap block-tool">
 <h2 data-dds-field="title">Book a table</h2>
 <p class="tool-intro" data-dds-field="intro">Pick a time for tonight or later this week.</p>
-<div class="tool-box" data-tool="https://tables.example.com/widget" data-tool-name="Example Tables">
+<div class="tool-box">
 <p class="tool-go">
-<a class="btn" href="https://tables.example.com/widget" rel="noopener" target="_blank" data-dds-field="button">Open Example Tables</a>
+<a class="btn" href="https://tables.example.com/widget" rel="noopener" target="_blank" data-open="https://tables.example.com/widget" data-from="Example Tables" data-dds-field="button">Open Example Tables</a>
 </p>
 <p class="tool-note">Pressing it shows Example Tables here, from Example Tables’s own website. Example Tables’s own privacy policy applies to what you do in it.</p>
 </div>
-<script>(function(){if(window.ddsTool)return;window.ddsTool=1;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.tool-box .tool-go a');if(!a)return;var box=a.closest('.tool-box'),u=box&&box.getAttribute('data-tool');if(!u)return;e.preventDefault();var f=document.createElement('iframe');f.src=u;f.title=box.getAttribute('data-tool-name')||'';f.className='tool-frame';f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');f.setAttribute('allow','payment');while(box.firstChild)box.removeChild(box.firstChild);box.appendChild(f);box.classList.add('tool-on');try{f.focus();}
-catch(_){}
-}
-);}
-)();</script>
 </section>
 <section id="stay-in-the-loop" data-dds-sid="newsletter" data-dds-key="block_newsletter" data-dds-src="15" class="block wrap block-newsletter">
 <h2 data-dds-field="title">Stay in the loop</h2>
@@ -694,7 +689,9 @@ catch(_){}
 <p>
 <a href="tel:6265550128">(626) 555-0128</a>
 <br>
-<a href="mailto:office@halemorrow.example">office@halemorrow.example</a>
+<a href="mailto:office@halemorrow.example">
+<span>office@<wbr>halemorrow.<wbr>example</span>
+</a>
 </p>
 <address class="place2">
 <strong>Glendale</strong>
@@ -702,7 +699,7 @@ catch(_){}
 <a href="tel:5550100199">(555) 010-0199</a>
 </address>
 <p>
-<a href="https://linkedin.com/company/halemorrow.example" rel="noopener">Linkedin</a>
+<a href="https://linkedin.com/company/halemorrow.example" rel="noopener">LinkedIn</a>
 </p>
 </div>
     <div>
@@ -741,7 +738,7 @@ catch(_){}
 </table>
 <div class="holiday" data-tz="America/Los_Angeles">
 <strong>Special hours</strong>
-<ul>
+<ul role="list">
 <li>
 <time datetime="2026-11-26">Thu Nov 26</time>: Closed<br>Thanksgiving</li>
 <li>
@@ -795,5 +792,14 @@ catch(e){}
 )()</script>
 <script src="/assets/site-ecf44dc03465f1d4.js" defer>
 </script>
+<script>(function(){var back;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-open]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();var n=a.dataset.from,u=a.dataset.open,t=/tall/.test(a.className),w=(a.getAttribute('aria-label')||'').replace(/^Watch[^:]*:? ?/,''),b=a.closest('.tool-box'),i=a.querySelector('img'),p=a.parentNode,h=a.cloneNode(true),f=document.createElement('iframe'),s=function(k,v){f.setAttribute(k,v)}
+;s('referrerpolicy','strict-origin-when-cross-origin');f.src=u;if(b){f.className='tool-frame';s('title',n);s('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');s('allow','payment');b.insertBefore(f,b.firstChild);b.classList.add('tool-on');a.textContent='Not showing? Open '+n+' in a new tab'}
+else{if(back)back();f.className=a.className.replace('v-link','vid-frame');if(i&&i.height*16>i.width*9&&!t)f.style.aspectRatio=i.width+'/'+i.height;s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url("'+i.currentSrc+'") '+getComputedStyle(i).objectPosition+'/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}
+}
+a.className='way-out';delete a.dataset.open;a.removeAttribute('aria-label');f.focus({preventScroll:true}
+);if(t)f.scrollIntoView({block:'nearest'}
+)}
+)}
+)();</script>
 </body>
 </html>

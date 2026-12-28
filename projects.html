@@ -111,7 +111,7 @@ html.dds-embed #detailWrap{padding-top:0}
   .crumbs [aria-current="page"]{color:var(--ink);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .rhead{display:flex;gap:var(--dds-s4,16px);align-items:flex-start;flex-wrap:wrap}
   .rhead .obj-ic{width:44px;height:44px;border-radius:var(--dds-r-lg,10px);font-size:20px;box-shadow:var(--shadow)}
-  .rhead-t{min-width:0;flex:1}
+  .rhead-t{min-width:0;flex:1 1 min(260px,100% - 60px)}   /* the name keeps room for its words, beside its tile; the buttons go under it first */
   .rhead h1{font-family:var(--serif);font-weight:500;font-size:clamp(24px,4vw,32px);letter-spacing:-.01em;margin:0;line-height:1.2;overflow-wrap:anywhere}
   .rec-sub{color:var(--soft);font-size:14px;margin-top:var(--dds-s1,4px);display:flex;flex-wrap:wrap;gap:6px var(--dds-s3,12px);align-items:center}
   .rhead-acts{display:flex;gap:var(--dds-s2,8px);align-items:center;flex-wrap:wrap}
@@ -218,7 +218,9 @@ html.dds-embed #detailWrap{padding-top:0}
   .hl-b:focus-visible::after{outline:2px solid var(--p);outline-offset:-3px;border-radius:var(--dds-r-lg,10px)}
   #projMore .smore-b.tol{right:auto;left:0}
   #projMoreBtn{border-radius:999px}
-  #projMore .bad{color:var(--bad)}
+  .smore .bad{color:var(--bad)}
+  .step.chg>:not(.stepchg){display:none}   /* builder item 1072: a step being changed is its form, in its place */
+  .stepchg{flex:1;min-width:0}
   html[data-dds-lacks~="delete"] #projMore:not(:has(#hideProj)){display:none}   /* someone who may not delete, on a project for nobody: nothing under it */
   .hid-note{display:none}
   .hid .hid-note{display:block}
@@ -250,6 +252,7 @@ html.dds-embed #detailWrap{padding-top:0}
   .sp-has{display:block;font-size:11.5px;color:var(--soft);margin-top:1px}
   .stepnudge{display:flex;flex-wrap:wrap;gap:var(--dds-s2,8px);align-items:center;justify-content:space-between;padding:10px var(--dds-s3,12px);margin:2px 0 var(--dds-s2,8px);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);background:var(--bg);font-size:13.5px;color:var(--soft)}
   .stepnudge .sn-t{flex:1 1 190px;min-width:0}
+  .stepmore{margin:var(--dds-s2,8px) 0 0;font-size:13px}
   .mut{color:var(--soft);font-size:13px}
   a{color:var(--p)}
   /* Centering, mobile-safe (SS6 review; same doctrine as customers/contacts).
@@ -430,6 +433,10 @@ html.dds-embed #detailWrap{padding-top:0}
   .wrap-done{font-size:13px;font-weight:600;color:var(--good)}
   .wrap-list .btn{text-decoration:none;white-space:nowrap}
   .wrap-foot{justify-content:flex-end;margin-top:8px}
+  #namesCard{margin:0 0 var(--dds-s4,16px)}   /* sales item 476 */
+  #namesCard h2{font-family:var(--sans);font-size:15px;font-weight:700;margin:0 0 4px}
+  #namesCard h2:focus{outline:none}
+  #namesCard>.mut{margin:0 0 10px}
   .wrap-kit{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
   .wrap-leave{margin:10px 0 0;font-size:13px;border-top:1px solid var(--line);padding-top:10px}
   #askDlg{max-width:520px}
@@ -462,6 +469,8 @@ html.dds-embed #detailWrap{padding-top:0}
     <div class="chips" id="filters" role="group" aria-label="Show"></div>
     <input class="search" id="q" type="search" aria-label="Search projects" placeholder="Search project or customer…">
   </div>
+  <!-- sales item 476: the projects that still carry their deal's title, shown once (paintNames) -->
+  <section class="rsec" id="namesCard" aria-labelledby="namesH" hidden></section>
   <!-- Cross-client client messages now live in the Inbox (grouped by client). This
        page is the projects list view + the project record page; a customer's own
        general messages live INSIDE their record page (loadClientGeneral). -->
@@ -502,7 +511,7 @@ html.dds-embed #detailWrap{padding-top:0}
   <form id="askForm" novalidate><div id="askBody"></div></form>
 </dialog>
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -677,22 +686,22 @@ const REACH={};let PROJ_UNSEEN='';
 async function reachOf(cid){
   if(!STUDIO||!cid)return null;
   if(cid in REACH)return REACH[cid];
-  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{};REACH[cid]={unseen:pt.state==='none'&&!String(pt.email||'').trim(),invited:!!pt.state&&pt.state!=='none',email:!!String(pt.email||'').trim(),name:String(d.business_name||'')};}
+  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{},mail=pt.gets_email===undefined?!!String(pt.email||'').trim():pt.gets_email;/* sales item 466: an address on their contact alone gets nothing from here */REACH[cid]={unseen:pt.state==='none'&&!mail,invited:!!pt.state&&pt.state!=='none',email:mail,ask:!(d.offers&&d.offers.invite===false),/* sales item 465: not of one who is leaving */name:String(d.business_name||'')};}
   catch(_){REACH[cid]=null;}
   return REACH[cid];
 }
-const UNSEEN_TOAST=(pid)=>PROJ_UNSEEN===pid?'. They can’t see it until they’re invited to their portal or have an email':'';   // item 563
+const UNSEEN_TOAST=(pid)=>PROJ_UNSEEN===pid?'. They can’t see it until they’re invited to their portal':'';   // item 563
 // Sales item 377: what a to-do given to the client really does. The form promised an email to someone with no email
 // address, and "They’ll see it on their Home" to someone never invited. What isn't known promises nothing.
 let PROJ_REACH=null;
 function theirsWords(done){
   const r=PROJ_REACH,sees=done?'They see it on their Home':'They’ll see it on their Home';
   if(!r)return sees+'.';
-  if(!r.invited&&!r.email)return 'They can’t see it until they’re invited to their portal or have an email.';
+  if(!r.invited&&!r.email)return 'They can’t see it until they’re invited to their portal.';
   if(!r.invited)return 'It goes to their email. They haven’t been invited to their portal yet.';
   return r.email?sees+' and get an email.':sees+'. No email is on file for them.';
 }
-const UNSEEN_TAG='<span class="tag unseen" title="They have no portal and no email yet, so nothing tells them about it">They can’t see it yet</span>';
+const UNSEEN_TAG='<span class="tag unseen" title="They haven’t been invited to their portal, so nothing tells them about it">They can’t see it yet</span>';
 // builder item 954: hidden from the client it is for ("internal" is a project for nobody)
 const isHidden=(p)=>p.client_visible===false&&!!p.client_id;
 const hiddenTag=(p)=>p.client_visible===false?isHidden(p)?'<span class="tag" style="text-transform:none">Hidden from them</span>':'<span class="tag">internal</span>':'';
@@ -708,8 +717,16 @@ function customerName(p){
 document.addEventListener('click',(e)=>{
   const sm=$('statusMenu'),sbtn=$('statusBtn');
   if(sm&&sbtn&&!sm.hidden&&!e.target.closest('.statusdd')){sm.hidden=true;sbtn.setAttribute('aria-expanded','false');}
-  const pm=$('projMore'); if(pm&&pm.open&&!pm.contains(e.target))pm.open=false;   // builder item 954
+  shutMenus(e.target);
 });
+// Builder item 1072: every ⋯ on this page closes with Escape (back to its button), on a press anywhere else, and when
+// Tab walks out of it. A step's stayed open through all three, over the steps under it.
+function shutMenus(at){document.querySelectorAll('details.smore[open]').forEach(d=>{if(!d.contains(at))d.open=false;});}
+document.addEventListener('keydown',(e)=>{
+  const d=e.key==='Escape'&&!e.defaultPrevented&&document.querySelector('details.smore[open]');
+  if(d){e.preventDefault();d.open=false;d.querySelector('summary').focus();}
+});
+document.addEventListener('focusout',(e)=>{if(e.relatedTarget)shutMenus(e.relatedTarget);});   // none on iOS, which blurs on a tap: the press above closes it there
 
 function renderFilters(){
   // SS6 (C5): an honest role=group with aria-pressed — these chips filter, they
@@ -909,7 +926,7 @@ function calHtml(list){
 // customer-name column (so "salon" finds Beta Salon's project).
 function visRows(){
   const q=Q.trim().toLowerCase();
-  return sortedRows().filter(p=>inView(VIEW,p)&&(!q||((p.name||'')+' '+customerName(p)).toLowerCase().includes(q)));
+  return sortedRows().filter(p=>inView(VIEW,p)&&(!q||ddsFinds((p.name||'')+' '+customerName(p),q)));
 }
 function renderRoster(){
   const list=visRows();
@@ -1014,6 +1031,7 @@ async function load(soft){
     const enrich=Promise.all([ensureCustomers(),ensureReports(!!soft)]).then((v)=>{settled=true;return v;});
     await Promise.race([enrich,new Promise((r)=>setTimeout(r,1200))]);
     renderRoster();
+    loadNames(soft);
     // one project for this client and nothing else asked for → open it straight away
     if(SCOPED_CLIENT&&!soft&&!OPENED_ONCE&&ITEMS.length===1){
       OPENED_ONCE=true;
@@ -1029,6 +1047,41 @@ async function load(soft){
     if(!$('lhead').innerHTML.trim())$('lhead').innerHTML=headerHtml([]);   // the page keeps its name even when the list could not load
     if(window.ddsError) window.ddsError($('list'),nice(e),load); else $('list').innerHTML='<p class="mut">'+esc(nice(e))+'</p>';
   }
+}
+
+// ── sales item 476: a project started from a deal took the deal's title, the studio's own label, and its client
+// reads that name. New ones take the client's name for the work. The ones already there keep theirs, and the studio
+// is shown them once (routes/project_names.ts): a press renames one, with Undo, and nothing changes by itself.
+// This tab remembers a "none" or a "looked at", so Projects doesn't ask every time it opens.
+let NAMES=null;
+const namesKey=()=>{try{return 'dds-names-done:'+(sessionStorage.getItem('dds-studio')||'');}catch(_){return '';}};
+const namesDone=()=>{try{sessionStorage.setItem(namesKey(),'1');}catch(_){/* asked again next time */}};
+async function loadNames(again){
+  if(!STUDIO||LOADED_IN){NAMES=null;$('namesCard').hidden=true;return;}
+  if((NAMES&&!again)||!ITEMS.some(p=>p.deal_id&&p.client_id&&p.client_visible))return;
+  try{if(sessionStorage.getItem(namesKey()))return;}catch(_){/* private window: ask */}
+  let d;try{d=(await api('/projects/names')).data;}catch(_){return;}   // not worth an error here: it is asked for with the next visit
+  NAMES=(d&&Array.isArray(d.projects)?d.projects:[]);
+  if(!NAMES.length)namesDone();
+  paintNames();
+}
+function paintNames(focus){
+  const c=$('namesCard'),n=NAMES.length;c.hidden=!n;
+  c.innerHTML=n?`<h2 id="namesH" tabindex="-1">${n===1?'1 project still has':n+' projects still have'} your own name for the deal</h2>
+    <p class="mut">A client reads their project’s name in their portal and in emails, and a deal’s title was meant for you. Nothing changes until you press.</p>
+    <ul class="wrap-list">${NAMES.map(p=>{const who=esc(p.customer||'Your client');return `<li><div class="wrap-t"><b>${esc(p.name)}</b><span>${p.from==='proposal'?`${who}’s proposal calls it “${esc(p.theirs)}”.`:`No proposal gives it a name. ${who} is their own name.`}</span></div><button type="button" class="btn ghost sm" data-needs="edit" data-name-for="${esc(p.id)}" aria-label="Rename “${esc(p.name)}” to “${esc(p.theirs)}”">Use “${esc(p.theirs)}”</button></li>`;}).join('')}</ul>
+    <div class="row2 wrap-foot"><button type="button" class="btn ghost sm" id="namesKeep" data-needs="edit">${n===1?'Keep it as it is':'Keep the rest as they are'}</button></div>`:'';
+  c.querySelectorAll('[data-name-for]').forEach(b=>{b.onclick=()=>useName(b.dataset.nameFor);});
+  const k=$('namesKeep');if(k)k.onclick=async()=>{k.disabled=true;try{await api('/projects/names','POST',{});}catch(e){toast(nice(e),true);k.disabled=false;return;}namesDone();NAMES=[];paintNames(true);toast('Kept. You can rename a project any time on its own page.');};
+  if(focus){const h=$('namesH')||$('q');if(h)h.focus();}
+}
+async function useName(id){
+  const at=NAMES.findIndex(p=>p.id===id),p=NAMES[at];if(!p)return;
+  const put=async(name)=>{const r=(await api('/projects/'+id,'PATCH',{name})).data,it=ITEMS.find(x=>x.id===id);if(it)it.name=(r&&r.name)||name;renderRoster();};
+  const b=$('namesCard').querySelector(`[data-name-for="${CSS.escape(id)}"]`);if(b)b.disabled=true;
+  try{await put(p.theirs);}catch(e){toast(nice(e),true);if(b)b.disabled=false;return;}
+  NAMES=NAMES.filter(x=>x!==p);paintNames(true);
+  toast('Renamed to “'+p.theirs+'”.',false,{label:'Undo',onClick:async()=>{try{await put(p.name);NAMES.splice(at,0,p);paintNames(true);toast('It is “'+p.name+'” again.');}catch(e){toast(nice(e),true);}}});
 }
 
 // customer names come from the existing /studio/customers roster route (studio
@@ -1197,7 +1250,7 @@ function stepPicker(host,id,steps){
     const note=s.present?`<span class="sp-has">${s.status==='done'?'already on this project · done':'already on this project'}</span>`:'';
     return `<label class="chk sp-row${s.present?' has':''}"><input type="checkbox" data-step="${esc(s.key)}"${s.present?' disabled':''}><span class="sp-t">${esc(s.title)}${tags}${note}</span></label>`;
   }).join('');
-  f.innerHTML=`<div class="sp-h">Standard delivery steps</div><p class="mut" style="margin:-4px 0 2px">Tick the ones to add — each is worth 10% of the project.</p>${rows}`;
+  f.innerHTML=`<div class="sp-h">Standard delivery steps</div><p class="mut" style="margin:-4px 0 2px">Tick the ones to add. Each counts like any other step.</p>${rows}`;
   const row=document.createElement('div'); row.className='row2'; row.style.justifyContent='flex-end';
   if(missing.length>1){
     const all=document.createElement('button'); all.type='button'; all.className='btn ghost sm'; all.id='spAll'; all.textContent='Select all '+missing.length+' remaining';
@@ -1261,7 +1314,7 @@ async function setTargetDate(id,to,was){   // was: what Undo puts back (left out
 async function showToClient(id,on,undo){
   await putRight(id,{client_visible:on},on?'projMoreBtn':'showProj');needsYouAgain();
   const p=ITEMS.find((x)=>x.id===id),r=p&&REACH[p.client_id];   // item 563: shown, though someone with no portal and no email can't see it yet
-  toast(on?'Shown to the client.'+(r&&r.unseen?' They can’t see it until they’re invited to their portal or have an email.':''):'Hidden from the client.',false,undo?undoIt(()=>showToClient(id,!on)):null);
+  toast(on?'Shown to the client.'+(r&&r.unseen?' They can’t see it until they’re invited to their portal.':''):'Hidden from the client.',false,undo?undoIt(()=>showToClient(id,!on)):null);
 }
 function dateForm(p){
   const host=$('tplForm'),was=p.target_date?dayOf(p.target_date):null,back=()=>{host.innerHTML='';const b=$('dateBtn');if(b)b.focus();};
@@ -1280,10 +1333,25 @@ function deleteWords(p,c){
   return (on.length?'On it: '+list(on)+'. None of that is deleted'+(kept.length?': '+list(kept):'')+'.':'Nothing is on it yet.')
     +' It leaves Projects'+(p.client_id&&p.client_visible!==false?' and their portal':'')+'. You can bring it back, with everything on it, from Recently deleted for 30 days.';
 }
+// Builder item 1039: what they sent and nobody has answered goes from Needs reply when its project is hidden or deleted, so both say it first
+function waitingWords(w){return !w?'':w.messages===1?'Their message from '+ddsDate.short(w.newest)+' waits for an answer.':w.messages?w.messages+' messages from them wait for an answer.':'What they sent on '+ddsDate.short(w.newest)+' waits for an answer.';}
+// what is on it: null when it can't be read, 'gone' when a teammate deleted it while this page was open (an older server answers 404 too, so the project itself is asked for)
+const contentsOf=(id)=>api('/projects/'+id+'/contents').then((r)=>r&&r.data,(e)=>e.status===404?api('/projects/'+id).then(()=>null,(x)=>x.status===404?'gone':null):null);
+function goneAlready(id,name){
+  ITEMS=ITEMS.filter((x)=>x.id!==id);delete REPORTS[id];if(recordOpen(id))closeProjectDetail();needsYouAgain();
+  toast('“'+name+'” was deleted already. For 30 days it’s in Recently deleted.');
+}
+async function hideProject(p,kept){
+  const c=await contentsOf(p.id);if(c==='gone')return goneAlready(p.id,p.name||'Untitled project');
+  const say=c?waitingWords(c.waiting):'We couldn’t check just now whether something they sent waits for an answer.';
+  if(say&&(!recordOpen(p.id)||!(await ddsConfirm({title:'Hide “'+(p.name||'Untitled project')+'” from the client?',text:say+' While it’s hidden you can’t write back on it'+(c?', and it leaves Needs reply in your Inbox.':'.'),yes:'Hide it',no:'Keep it shown'}))))return kept();
+  await showToClient(p.id,false,true);
+}
 async function deleteProject(p,read){
-  const id=p.id,name=p.name||'Untitled project',c=await api('/projects/'+id+'/contents').then((r)=>r&&r.data,()=>null);read();
+  const id=p.id,name=p.name||'Untitled project',c=await contentsOf(id);read();
+  if(c==='gone')return goneAlready(id,name);
   if(!c||!ON_IT.every((k)=>Number.isFinite(c[k]))){toast('We couldn’t check what’s on this project just now, so it wasn’t deleted. Try again in a moment.',true);return;}
-  if(!recordOpen(id)||!(await ddsConfirm({title:'Delete “'+name+'”?',text:deleteWords(p,c),yes:'Delete project',danger:true})))return;
+  if(!recordOpen(id)||!(await ddsConfirm({title:'Delete “'+name+'”?',text:(c.waiting?waitingWords(c.waiting)+(p.client_visible!==false?' It leaves Needs reply in your Inbox with the project. ':' '):'')+deleteWords(p,c),yes:'Delete project',danger:true})))return;
   await api('/projects/'+id,'DELETE').catch((e)=>{if(e.status!==404)throw e;});   // 404: gone already, by a press whose answer was lost
   ITEMS=ITEMS.filter((x)=>x.id!==id);delete REPORTS[id];
   if(recordOpen(id))closeProjectDetail();else if(LOADED_AT)renderRosterKeepFocus();
@@ -1357,8 +1425,9 @@ function stepMoreHtml(s){
   const owner=s.standard?'':(s.owner==='client'
     ?`<button type="button" class="btn ghost sm" data-own="studio" data-own-task="${esc(s.id)}">Your studio does it</button>`
     :`<button type="button" class="btn ghost sm" data-own="client" data-own-task="${esc(s.id)}" title="${esc(theirsWords())}">The client does it</button>`);
-  if(!moves&&!owner)return '';
-  return `<details class="smore"><summary aria-label="More for ${esc(s.title||'this step')}">⋯</summary><div class="smore-b">${moves}${owner}</div></details>`;
+  // builder item 1072: its words and day can be put right, and one added by mistake taken off
+  const right=`<button type="button" class="btn ghost sm" data-chg="${esc(s.id)}">Change</button><button type="button" class="btn ghost sm bad" data-off="${esc(s.id)}">Take it off</button>`;
+  return `<details class="smore"><summary id="sm-${esc(s.id)}" aria-label="More for ${esc(s.title||'this step')}">⋯</summary><div class="smore-b">${s.kind==='milestone'?'':moves+owner}${right}</div></details>`;
 }
 function stepRow(s,unseen){
   const done=s.state==='done',isM=s.kind==='milestone',name=esc(s.title||'A step');
@@ -1367,7 +1436,7 @@ function stepRow(s,unseen){
   // builder item 437: when the client was last reminded about their step, only since it was last put to them
   const meta=[s.due_date?'due '+esc(niceDay(s.due_date)):'',s.ticks_itself&&!done?'ticks itself':'',s.owner==='client'&&!done&&s.last_reminded_at?'Reminder sent '+esc(ddsDate.short(s.last_reminded_at)):''].filter(Boolean).join(' · ');
   const tags=(s.overdue&&!done?'<span class="tag overdue">Overdue</span>':'')+(unseen&&s.owner==='client'&&!done?UNSEEN_TAG:'');
-  return `<li class="step${done?' done':''}" data-step="${esc(s.id)}">${box}<div class="smain"><span class="st${done?' donetext':''}">${name}</span>${tags}${meta?`<span class="s">${meta}</span>`:''}</div><div class="sside"><span class="own ${s.owner==='client'?'client':'studio'}">${s.owner==='client'?'Client':'Studio'}</span><span class="sstate ${esc(s.state)}">${esc(STEP_WORDS[s.state]||'To do')}</span>${STUDIO&&!isM?stepMoreHtml(s):''}</div></li>`;
+  return `<li class="step${done?' done':''}" data-step="${esc(s.id)}">${box}<div class="smain"><span class="st${done?' donetext':''}">${name}</span>${tags}${meta?`<span class="s">${meta}</span>`:''}</div><div class="sside"><span class="own ${s.owner==='client'?'client':'studio'}">${s.owner==='client'?'Client':'Studio'}</span><span class="sstate ${esc(s.state)}">${esc(STEP_WORDS[s.state]||'To do')}</span>${STUDIO?stepMoreHtml(s):''}</div></li>`;
 }
 function stepsHtml(steps,unseen){
   let html='',at='';
@@ -1380,6 +1449,62 @@ function stepsHtml(steps,unseen){
     html+=stepRow(s,unseen);
   }
   return html;
+}
+// Builder item 1072: a step's words and day put right where it sits, and one added by mistake taken off, each with Undo.
+// Neither tells the client anything: what they see in their portal just reads right. Undo works wherever the page is by then.
+const stepAt=(id,s)=>'/projects/'+id+(s.kind==='milestone'?'/milestones/':'/tasks/')+s.id;
+async function stepsMoved(id,focus){
+  if(recordOpen(id))await openProject(id,{keepSides:true,focus});
+  else if(LOADED_AT){delete REPORTS[id];ensureReports().then((c)=>{if(c)renderRosterKeepFocus();}).catch(()=>{});}
+  needsYouAgain();
+}
+async function putStep(id,s,to,was,form){   // was: what Undo puts back (left out by Undo itself)
+  await api(stepAt(id,s),'PATCH',to);if(form)form.remove();
+  await stepsMoved(id,'sm-'+s.id);
+  toast(was?'Step changed.':'Put back.',false,was?undoIt(()=>putStep(id,s,was)):null);
+}
+function changeStep(id,s,row){
+  const host=document.createElement('div'),back=()=>{const r=host.parentNode;host.remove();if(r)r.classList.remove('chg');const b=$('sm-'+s.id);if(b)b.focus();},due=s.due_date?dayOf(s.due_date):'';
+  const A='step-'+s.id,B='due-'+s.id;   // names of their own: two steps can be open at once. A day left half typed is said by the form itself (sales item 433)
+  host.className='stepchg';row.classList.add('chg');row.appendChild(host);
+  miniForm(host,[{name:A,label:'What needs doing?',value:s.title},{name:'due-'+s.id,label:'Due (optional)',type:'date',value:due}],async(v)=>{
+    if(!v[A])throw new Error('Say what needs doing.');
+    const to={},was={};
+    if(v[A]!==s.title){to.title=v[A];was.title=s.title;}
+    if(v[B]!==due){to.due_date=v[B]||null;was.due_date=due||null;}
+    if(Object.keys(to).length)await putStep(id,s,to,was,host);else back();
+  });
+  const f=host.querySelector('form'),box=$('mf-'+A),line=host.querySelector('.row2'),p=document.createElement('p');
+  f.setAttribute('aria-label','Change this step');box.maxLength=200;box.select();line.querySelector('button').onclick=back;
+  p.className='mut';p.textContent='They read it like this in their portal. Nothing is sent to them.';
+  host.say=(s)=>{if(s.client_visible&&PROJ_HID!==id&&PROJ_UNSEEN!==id)line.before(p);else p.remove();};host.say(s);
+  f.addEventListener('keydown',(e)=>{if(e.key==='Escape'){e.preventDefault();back();}});
+}
+// A step being changed, and + Add a step, stay open with what is typed in them when the project is drawn again (another
+// step ticked, say). Back comes the box somebody was typing in, for the keyboard.
+function takeForms(){
+  return [...$('detailInner').querySelectorAll('.stepchg,#stepForm')].filter(h=>h.querySelector('[id^="mf-step-"],#sfForm')).map(h=>({h,step:h.id?'':h.closest('.step').dataset.step,at:h.contains(document.activeElement)&&document.activeElement}));
+}
+function putForms(open,steps){
+  let at=null;
+  for(const o of open){
+    if(!o.step)$('stepForm').replaceWith(o.h);
+    else{
+      const row=[...$('stepList').children].find(r=>r.dataset.step===o.step);if(!row)continue;   // taken off meanwhile
+      row.classList.add('chg');row.appendChild(o.h);o.h.say(steps.find(s=>s.id===o.step));
+    }
+    at=o.at||at;
+  }
+  return at;
+}
+async function takeStepOff(id,s,next){
+  let d={};
+  try{const r=await api(stepAt(id,s),'PATCH',{delete:true});d=(r&&r.data)||{};}
+  catch(e){if(e.status!==404&&e.status!==409)throw e;toast(nice(e),true);await stepsMoved(id,next);return;}   // gone already, or it holds steps by now: show how it stands
+  await stepsMoved(id,next);
+  toast('“'+(s.title||'That step')+'” is off this project'+(d.phase?', and its phase “'+d.phase+'” with it':'')+'.',false,undoIt(async()=>{
+    await api(stepAt(id,s),'PATCH',{restore:true});await stepsMoved(id,'sm-'+s.id);toast('“'+(s.title||'That step')+'” is back.');
+  }));
 }
 // + Add a step: the step, who does it, when, and its phase; the standard steps under the same button
 function addStepForm(id,phases,CHK){
@@ -1497,14 +1622,14 @@ async function askSend(kind){
     const r=await api('/projects/'+id+'/asks','POST',body);
     askClose();
     // item 563: a customer with no portal and no email can't see it yet, and the toast says so instead
-    toast(PROJ_UNSEEN===id?'Saved for them. '+(c.who||'They')+' can’t see it until they’re invited to their portal or have an email.':'Sent. '+seesIt(c.who)+' on their Home'+(r&&r.emailed?', and an email went to them':'')+'.');
+    toast(PROJ_UNSEEN===id?'Saved for them. '+(c.who||'They')+' can’t see it until they’re invited to their portal.':'Sent. '+seesIt(c.who)+' on their Home'+(r&&r.emailed?', and an email went to them':'')+'.');
     openProject(id,{keepSides:true,focus:'askClient',fresh:['asks']});
   }catch(err){toast(nice(err),true);if(send.isConnected)send.disabled=false;if(err&&err.status===409)loadAsks(id);}
 }
 
 // ── Builder item 810: what was asked comes back as one list (GET /projects/:id/asks) ──
 const ASK_WORD={question:'Question',file:'File',ok:'OK',website:'Website draft',questionnaire:'Questionnaire',rating:'Rating',survey:'Survey'};
-const ASK_STATE={waiting:'Waiting',answered:'Answered',approved:'Approved',changes:'Changes asked',declined:'Declined',closed:'Closed'};
+const ASK_STATE={waiting:'Waiting',answered:'Answered',approved:'Approved',changes:'Changes asked',declined:'Declined',closed:'Closed',taken_back:'Taken back'};
 async function loadAsks(id){
   const seq=PROJ_SEQ;   // stale-guard: bail if another record took over meanwhile
   const host=$('askList');if(!host)return;
@@ -1524,18 +1649,36 @@ async function loadAsks(id){
 function paintAsks(id){
   const host=$('askList'),count=$('askCount');if(!host)return;
   const list=ASKS||[],waiting=list.filter(a=>a.state==='waiting').length;
-  if(count)count.textContent=list.length?(waiting?waiting+' waiting':'all answered'):'';
+  if(count)count.textContent=list.length?(waiting?waiting+' waiting':list.some(a=>a.state!=='taken_back')?'all answered':'none waiting'):'';
   host.innerHTML=list.length?list.map(a=>{
     const wait=a.state==='waiting';
     const st=wait&&a.overdue?'Overdue':(ASK_STATE[a.state]||'Waiting');
-    const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'Reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?'answered '+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
-    const more=(a.kind==='questionnaire'||a.kind==='survey')&&Number(a.answers)>0?`<button type="button" class="linkbtn" data-sv="${esc(a.id)}">See their answers</button>`:'';
+    const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'Reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?(a.state==='taken_back'?'taken back ':'answered ')+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
+    const more=(a.kind==='questionnaire'||a.kind==='survey')&&Number(a.answers)>0?`<button type="button" class="linkbtn" data-sv="${esc(a.id)}">See their answers</button>`:wait?`<button type="button" class="linkbtn" data-unask="${esc(a.id)}" aria-label="Take it back: ${esc(a.title||'')}">Take it back</button>`:'';   // builder item 1062
     return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${(a.said||[]).map(q=>`<p class="aans said">${q.label?`<b>${esc(q.label)}</b> `:''}${esc(q.text)}</p>`).join('')}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
   }).join(''):'<li class="empty">Nothing asked of them yet. Ask the client sends a question, a file, an OK, the website draft or the questionnaire.</li>';
+  host.querySelectorAll('[data-unask]').forEach(b=>b.onclick=()=>{b.disabled=true;takeAskBack(id,list.find(a=>a.id===b.dataset.unask)).catch(e=>{toast(nice(e),true);b.disabled=false;});});
+  const next=ASK_AT&&(host.querySelector(`[data-unask="${ASK_AT}"]`)||host.querySelector('[data-unask]'));ASK_AT='';
+  if(next&&(document.activeElement===$('askClient')||document.activeElement===document.body))next.focus();
   host.querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{
     const box=b.closest('.ask');const ex=box&&box.querySelector('.resp');if(ex){ex.remove();return;}
     try{const r=await api('/surveys/'+b.dataset.sv);const resp=(r.data&&r.data.responses)||[];const d=document.createElement('div');d.className='resp mut';d.innerHTML=resp.length?resp.map(x=>'<div>'+Object.values(x.answers||{}).map(esc).join(' · ')+'</div>').join(''):'No answers yet.';b.after(d);}catch(e){toast(nice(e),true);}
   });
+}
+
+// Builder item 1062: an ask made by mistake stood in their portal as overdue, chased by email until a week after its day, with
+// nothing here to press. One that still waits can be taken back, with Undo. Nothing is sent to them by either.
+let ASK_AT='';   // where the keyboard goes once the list is drawn again: the same ask, or the next one that waits
+async function asksMoved(id,ask){
+  if(recordOpen(id)){ASK_AT=ask;await openProject(id,{keepSides:true,fresh:['asks'],focus:'askClient'});}   // a file's row says it too
+  needsYouAgain();
+}
+async function takeAskBack(id,a){
+  const to=(back)=>api('/projects/'+id+'/asks/'+a.id,'PATCH',{take_back:back}),name='“'+(a.title||'That')+'”';
+  try{await to(true);}
+  catch(e){if(e.status!==404&&e.status!==409)throw e;toast(nice(e),true);await asksMoved(id,a.id);return;}   // they answered first, or it went already: show how it stands
+  await asksMoved(id,a.id);
+  toast(name+(PROJ_UNSEEN===id||PROJ_HID===id?' is taken back.':' is taken back. It’s off their portal, and no reminder goes out.'),false,undoIt(async()=>{await to(false);await asksMoved(id,a.id);toast(name+' is asked again.');}));
 }
 
 // ── Builder item 810: Wrap up, when the last step is done ───────────────────
@@ -1600,6 +1743,7 @@ async function openProject(id,opts){
     const unseen=!!(reach&&reach.unseen&&p.client_visible!==false);   // item 563: nothing shared here reaches them
     PROJ_REACH=reach;PROJ_UNSEEN=unseen?id:'';   // the asks, drawn after, say it too
     const nextP=(P_NEXT[p.status]||[]);
+    const gone=STUDIO&&data.customer_gone===true;   // sales item 501: its customer is gone for good, so there is nobody to show it to
     const hid=STUDIO&&isHidden(p);PROJ_HID=hid?id:'';$('detailInner').classList.toggle('hid',hid);   // builder item 954
     // builder item 810: the one progress list, and whether every step is done (the Wrap up card)
     const {steps,count}=stepsOf(data);
@@ -1616,12 +1760,12 @@ async function openProject(id,opts){
       </div>`:'';
     // Phase 1 overhaul: the project links straight to its customer's record hub
     // (deal · billing · files · messages) — billing is never more than a click away.
-    const recLink=(STUDIO&&p.client_id)?`<a class="btn ghost sm" href="/crm.html?project=${encodeURIComponent(p.id)}&client_id=${encodeURIComponent(p.client_id)}&tab=billing" data-noscope="1" style="text-decoration:none">Customer record →</a>`:'';
+    const recLink=(STUDIO&&p.client_id&&!gone)?`<a class="btn ghost sm" href="/crm.html?project=${encodeURIComponent(p.id)}&client_id=${encodeURIComponent(p.client_id)}&tab=billing" data-noscope="1" style="text-decoration:none">Customer record →</a>`:'';
     // builder item 810: "Ask the client" is the record's one filled button, until Wrap up's own is the next job
     const askBtn=(STUDIO&&p.client_id&&!hid&&p.status!=='archived')?`<button type="button" class="btn ${wrapReady?'ghost ':''}sm" id="askClient">Ask the client</button>`:'';
     // sales item 106: Save as a template — this project's milestones and steps, dated from its start
     const acts=STUDIO?`<div class="rhead-acts">${askBtn}${statusDd}${recLink}<button class="btn ghost sm" id="renameProj">Rename</button><button class="btn ghost sm" id="saveTpl" title="Start future projects from this one's milestones and steps">Save as a template</button>
-        <details class="smore" id="projMore"><summary class="btn ghost sm" id="projMoreBtn" aria-label="More for this project">⋯</summary><div class="smore-b">${p.client_id?`<button type="button" class="btn ghost sm" id="hideProj">${hid?'Show it to the client':'Hide from the client'}</button>`:''}<button type="button" class="btn ghost sm bad" id="delProj" data-needs="delete">Delete project</button></div></details></div>`:'';
+        <details class="smore" id="projMore"><summary class="btn ghost sm" id="projMoreBtn" aria-label="More for this project">⋯</summary><div class="smore-b">${p.client_id&&!gone?`<button type="button" class="btn ghost sm" id="hideProj">${hid?'Show it to the client':'Hide from the client'}</button>`:''}<button type="button" class="btn ghost sm bad" id="delProj" data-needs="delete">Delete project</button></div></details></div>`:'';
 
     // ── highlights: Customer · Target date · Progress · Waiting on them · Files
     //    (+ the old overview's remaining stats: open client actions when any
@@ -1650,9 +1794,9 @@ async function openProject(id,opts){
       'CSAT':['good','<path d="M12 3l2.5 5.2 5.5.8-4 3.9 1 5.6L12 16l-5 2.6 1-5.6-4-3.9 5.5-.8z"/>'],
     };
     // item 563: said once in full under the tiles, with the way to fix it
-    const who=esc((reach&&reach.name)||cust||'This customer');
-    const unseenNote=unseen?`<div class="unseen-note" role="note" id="unseenNote"><span>${who} hasn’t been invited to their portal and has no email on file, so they can’t see the steps, files or anything you ask them here yet.</span><a class="btn sm" id="inviteThem" href="/crm.html?client_id=${encodeURIComponent(p.client_id)}&invite=1" data-noscope="1">Invite them</a></div>`:'';
-    const hiddenNote=hid?`<div class="unseen-note" role="note" id="hiddenNote"><span><b>Hidden from the client.</b> ${who} can’t see this project in their portal: not its steps, its files or anything asked of them here. No email about it goes to them.</span><button type="button" class="btn sm" id="showProj">Show it to them</button></div>`:'';
+    const who=esc((reach&&reach.name)||(cust!=='—'&&cust)||'This customer');
+    const unseenNote=unseen?`<div class="unseen-note" role="note" id="unseenNote"><span>${reach.ask?who+' hasn’t been invited to their portal, so they can’t see the steps, files or anything you ask them here yet.':who+' was never invited to their portal, so they can’t see the steps, files or anything asked of them here.'}</span>${reach.ask?`<a class="btn sm" id="inviteThem" href="/crm.html?client_id=${encodeURIComponent(p.client_id)}&invite=1" data-noscope="1">Invite them</a>`:''}</div>`:'';
+    const hiddenNote=gone?'<div class="unseen-note" role="note" id="hiddenNote"><span><b>Its customer is gone for good.</b> Only your studio sees this project, and no email about it goes to them.</span></div>':hid?`<div class="unseen-note" role="note" id="hiddenNote"><span><b>Hidden from the client.</b> ${who} can’t see this project in their portal: not its steps, its files or anything asked of them here. No email about it goes to them.</span><button type="button" class="btn sm" id="showProj">Show it to them</button></div>`:'';
     const hlHtml=unseenNote+hiddenNote+`<div class="hl-panel">${hl.map(t=>{const ic=HLI[t[0]]||['','<circle cx="12" cy="12" r="9"/>'];return `<div class="hl"><span class="ico ${ic[0]}" aria-hidden="true"><svg viewBox="0 0 24 24">${ic[1]}</svg></span><div class="hl-main"><div class="hl-k">${t[0]}</div><div class="hl-v">${t[1]}</div></div></div>`;}).join('')}</div>`;
 
     // ── related lists ──
@@ -1664,11 +1808,15 @@ async function openProject(id,opts){
     // predates the checklist, reading an honest but useless 0/0). One button
     // gives Eric the whole spine — and the server reads the evidence it already
     // has, so a signed + paid project lands on 20%, not on a fresh zero.
-    const chkNudge=(STUDIO&&CHK.length&&chkMissing===CHK.length)
-      ? `<div class="stepnudge"><span class="sn-t">None of the ${CHK.length} standard delivery steps are on this project yet — there is nothing for progress to count.</span><button class="btn sm" id="addAllSteps">Add all ${CHK.length} standard steps</button></div>` : '';
+    // builder item 1081: said only of a project with no steps at all. One with steps of its own has plenty to count, and
+    // is offered the ten quietly, under its list, while it runs.
+    const chkNone=STUDIO&&CHK.length>0&&chkMissing===CHK.length,running=!/^(complete|archived)$/.test(p.status||'');
+    const chkNudge=chkNone&&!steps.length
+      ? `<div class="stepnudge"><span class="sn-t">None of the ${CHK.length} standard delivery steps are on this project yet, so there’s nothing for progress to count.</span><button class="btn sm" id="addAllSteps">Add all ${CHK.length} standard steps</button></div>` : '';
+    const chkQuiet=chkNone&&steps.length&&running?`<p class="stepmore"><button type="button" class="linkbtn" id="addAllSteps">Add the ${CHK.length} standard steps</button></p>`:'';
     const progressCard=`<div class="rsec" id="progressCard"><h3>Progress <span class="n">${count.total?`${count.done} of ${count.total} done`:''}</span> ${STUDIO?'<button class="btn ghost sm" id="addStepBtn" type="button">+ Add a step</button>':''}</h3>
       ${count.total?`<div class="pbar" role="img" aria-label="${count.pct}% of the steps done"><i style="width:${count.pct}%"></i></div>`:''}${chkNudge}
-      ${steps.length?`<ol class="steps" id="stepList">${stepsHtml(steps,unseen)}</ol>`:'<div class="empty" id="stepList">No steps yet — add the first one.</div>'}<div id="stepForm"></div></div>`;
+      ${steps.length?`<ol class="steps" id="stepList">${stepsHtml(steps,unseen)}</ol>`:'<div class="empty" id="stepList">No steps yet — add the first one.</div>'}${chkQuiet}<div id="stepForm"></div></div>`;
     // Origin honesty (the portal's "You shared" treatment, mirrored): a client
     // upload is marked by the server-stamped note ('Uploaded by the client.' —
     // client_delivery.ts handleClientUploadCreate; PREFIX match so a studio
@@ -1679,7 +1827,7 @@ async function openProject(id,opts){
     // audit change 8: the approval that binds THIS file (approvals arrive newest
     // first, so the first match is the one that counts). Builder item 810: a file's OK is asked through
     // Ask the client ("A file to look at") or with "+ Share"'s Needs their OK; the row keeps its chip.
-    const apFor=(did)=>(data.approvals||[]).find(a=>a&&a.subject_type==='deliverable'&&a.subject_id===did)||null;
+    const apFor=(did)=>(data.approvals||[]).find(a=>a&&a.subject_type==='deliverable'&&a.subject_id===did&&a.status!=='superseded')||null;   // builder item 1062: nor one taken back
     const AP_CHIP={pending:['Awaiting approval','awaiting'],approved:['Approved','approved'],changes_requested:['Changes requested','changes'],rejected:['Declined','changes']};
     const dl=(data.deliverables||[]).map(x=>{const fromClient=isClientUpload(x);const a=apFor(x.id);const ch=a&&AP_CHIP[a.status];
       const late=approvalOverdue(a);
@@ -1691,7 +1839,7 @@ async function openProject(id,opts){
     // builder item 810: what the studio asked of them, as one list (studio side)
     const asksCard=STUDIO?`<div class="rsec" id="asksCard"><h3>Asked of them <span class="n" id="askCount"></span></h3><ul class="asks" id="askList"><li class="mut">Loading…</li></ul></div>`:`<div class="rsec"><h3>Waiting for your OK</h3><div id="apList">${ap}</div></div>`;
 
-    const kept=again?takeSides():null;   // H8: the side lists as they stand, before the record is drawn again
+    const kept=again?takeSides():null,open=again?takeForms():[];   // H8: the side lists as they stand, before the record is drawn again
     if(!kept){SIDES_DONE=new Set();SIDES_FOR=id;}
     $('detailInner').innerHTML=`
       <nav class="crumbs" aria-label="Breadcrumb"><button class="crumb" id="closeDetail">Projects</button><span aria-hidden="true">›</span><span aria-current="page">${esc(p.name)}</span></nav>
@@ -1760,8 +1908,7 @@ async function openProject(id,opts){
     if(pm){
       const sum=pm.querySelector('summary'),shut=()=>{pm.open=false;sum.focus();};
       sum.addEventListener('click',()=>pm.querySelector('.smore-b').classList.toggle('tol',sum.getBoundingClientRect().right<230));   // a wrapped row can leave ⋯ at the left: its menu opens the other way
-      pm.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&pm.open){e.preventDefault();shut();}});
-      if($('hideProj'))$('hideProj').onclick=once($('hideProj'),()=>showToClient(id,hid,true));
+      const hb=$('hideProj');if(hb)hb.onclick=once(hb,()=>hid?showToClient(id,true,true):hideProject(p,()=>{hb.disabled=false;if(pm.isConnected)shut();}));   // kept shown: it can be pressed again
       $('delProj').onclick=async()=>{const b=$('delProj');if(b.dataset.busy)return;b.dataset.busy='1';b.textContent='Checking what’s on it…';
         try{await deleteProject(p,()=>{b.textContent='Delete project';if(pm.isConnected)shut();});}catch(e){toast(nice(e),true);}delete b.dataset.busy;};
     }
@@ -1787,6 +1934,9 @@ async function openProject(id,opts){
     $('detailInner').querySelectorAll('[data-mdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/milestones/'+cb.dataset.mdone,'PATCH',{status:cb.checked?'complete':'open'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
     $('detailInner').querySelectorAll('[data-task]').forEach(b=>b.onclick=once(b,async()=>{await api('/projects/'+id+'/tasks/'+b.dataset.task,'PATCH',{status:b.dataset.to});reopen();}));
     $('detailInner').querySelectorAll('[data-own]').forEach(b=>b.onclick=once(b,async()=>{const theirs=b.dataset.own==='client';await api('/projects/'+id+'/tasks/'+b.dataset.ownTask,'PATCH',{client_action_required:theirs});toast(theirs?'It’s theirs now. '+theirsWords(true):'Your studio does it now.');reopen();}));
+    // builder item 1072: a step's words and day, and one taken off; the keyboard goes on to the next one's ⋯
+    $('detailInner').querySelectorAll('[data-chg]').forEach(b=>b.onclick=()=>{b.closest('details').open=false;changeStep(id,steps.find(s=>s.id===b.dataset.chg),b.closest('.step'));});
+    $('detailInner').querySelectorAll('[data-off]').forEach(b=>b.onclick=once(b,()=>{const i=steps.findIndex(s=>s.id===b.dataset.off),n=steps[i+1]||steps[i-1];return takeStepOff(id,steps[i],n?'sm-'+n.id:'addStepBtn');}));
     // deliverables
     if($('addFile'))$('addFile').onclick=()=>shareFile(id);
     $('detailInner').querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{try{const r=await api('/projects/'+id+'/deliverables/'+b.dataset.dl+'/download');window.open(r.data.url,'_blank','noopener');}catch(e){toast(nice(e),true);}});
@@ -1797,7 +1947,7 @@ async function openProject(id,opts){
       if(ASKS_FOR!==id)await loadAsks(id);   // what was asked already decides what's offered (the questionnaire goes once)
       if(PROJ_SEQ!==seq)return;
       openAsk({id,who:whoAsk,hasWebsite:!!custSite,
-      hasQuestionnaire:ASKS_FOR===id&&(ASKS||[]).some(a=>a.kind==='questionnaire'),
+      hasQuestionnaire:ASKS_FOR===id&&(ASKS||[]).some(a=>a.kind==='questionnaire'&&a.state!=='taken_back'),
       files:(data.deliverables||[]).filter(x=>x.status==='shared'&&!isClientUpload(x)&&!(apFor(x.id)&&apFor(x.id).status==='pending')).map(x=>({id:x.id,title:x.title}))});
     };
     // builder item 810: Wrap up — the review ask on its press; the project complete on its own
@@ -1816,6 +1966,7 @@ async function openProject(id,opts){
       toast('Their kit is in their portal, under Help. Nobody was emailed.');
     });}
     if($('wrapDone'))$('wrapDone').onclick=once($('wrapDone'),async()=>{await api('/projects/'+id+'/status','POST',{to:'complete'});toast('Project complete. Nothing was sent to them.');reopen();});
+    const at=putForms(open,steps);
     if(kept)putSides(kept);   // H8: kept as they were; only a list still loading is read again
     if(!(kept&&kept.messages))loadMessages(id);
     // builder item 810: an action that changed what was asked reads that list again (opts.fresh), the rest stay
@@ -1823,7 +1974,7 @@ async function openProject(id,opts){
     if(STUDIO){if(!(kept&&kept.asks)||fresh.has('asks'))loadAsks(id);if(!(kept&&kept.support))loadSupport(id);if(!(kept&&kept.general))loadClientGeneral(id);}
     // a11y: the re-render replaced whatever control had focus — land on the title, or back on the
     // control the action started from when it says so (builder item 810: Ask the client)
-    if(wasOpen){const t=(opts&&opts.focus&&$(opts.focus))||$('dtitle');if(t)t.focus();}
+    if(wasOpen){const t=at||(opts&&opts.focus&&$(opts.focus))||$('dtitle');if(t)t.focus();}
   }catch(e){ $('detailInner').innerHTML='<div class="rsec"><p class="mut">'+(STUDIO&&e&&e.status===404?'This project isn’t here. If it was deleted in the last 30 days, it’s in <a href="/recently-deleted.html" style="text-decoration:underline">Recently deleted</a>.':esc(nice(e)))+'</p><p style="margin-top:10px"><button class="btn ghost sm" onclick="closeProjectDetail()">← Back to projects</button></p></div>'; }
 }
 
@@ -1858,12 +2009,14 @@ async function shareFile(id){
     }catch(err){ toast(nice(err),true); if(save)save.disabled=false; } };
 }
 
+// builder item 1041: whose words, as the server says (m.from); the kind of sign-in is the same for you and for them
+const msgSide=(m)=>(m.from?m.from==='studio':['staff','operator','system'].includes(m.author_kind))?'You':'Client';
 async function loadMessages(id){
   const seq=PROJ_SEQ;   // stale-guard: bail if another record took over meanwhile
   try{
     const {data}=await api('/projects/'+id+'/messages?limit=30');
     if(seq!==PROJ_SEQ)return;
-    const items=(data||[]).slice().reverse().map(m=>`<div class="item"><div><div class="t">${qh(m.body)}</div><div class="mut">${esc(m.author_kind)}${m.audience==='internal'?' · internal note':''}</div></div></div>`).join('')||'<div class="empty">No messages yet — say hello.</div>';
+    const items=(data||[]).slice().reverse().map(m=>`<div class="item"><div><div class="t">${qh(m.body)}</div><div class="mut">${msgSide(m)}${m.audience==='internal'?' · internal note':''}</div></div></div>`).join('')||'<div class="empty">No messages yet — say hello.</div>';
     $('msgList').innerHTML=items;
     const host=$('msgForm');
     // per-project id + data-dds-draft: a half-written message survives an accidental close/refresh (shell.js draft preservation)
@@ -1905,9 +2058,8 @@ async function openStudioSupport(rid,pid,opts){
     if(seq!==PROJ_SEQ)return;
     const d=r.data||{}; const rq=d.request||{}; const msgs=d.messages||[];
     const resolved=rq.status==='resolved'||rq.status==='closed';
-    const isStudio=(k)=>k==='staff'||k==='operator'||k==='system';
     const thread=[]; if(rq.body)thread.push({author_kind:rq.requester_kind||'client',body:rq.body,created_at:rq.created_at}); thread.push(...msgs);
-    const rowsHtml=thread.map(m=>`<div class="item"><div><div class="t">${qh(m.body)}</div><div class="mut">${isStudio(m.author_kind)?'You':'Client'}${m.created_at?' · '+esc(when(m.created_at)):''}</div></div></div>`).join('')||'<div class="empty">No messages yet.</div>';
+    const rowsHtml=thread.map(m=>`<div class="item"><div><div class="t">${qh(m.body)}</div><div class="mut">${msgSide(m)}${m.created_at?' · '+esc(when(m.created_at)):''}</div></div></div>`).join('')||'<div class="empty">No messages yet.</div>';
     // Saved replies (service edge #4): the bodies live in a JS map keyed by id so
     // nothing goes into an attribute; the <select> only carries escaped titles.
     const replies=((srRes&&srRes.data&&srRes.data.replies)||[]); const replyMap={}; replies.forEach(x=>{replyMap[x.id]=x.body;});
@@ -1954,9 +2106,8 @@ async function openStudioSupportFull(rid){
     if(seq!==PROJ_SEQ)return;
     const d=r.data||{}; const rq=d.request||{}; const msgs=d.messages||[];
     const resolved=rq.status==='resolved'||rq.status==='closed';
-    const isStudio=(k)=>k==='staff'||k==='operator'||k==='system';
     const thread=[]; if(rq.body)thread.push({author_kind:rq.requester_kind||'client',body:rq.body,created_at:rq.created_at}); thread.push(...msgs);
-    const rowsHtml=thread.map(m=>`<div class="item"><div><div class="t">${qh(m.body)}</div><div class="mut">${isStudio(m.author_kind)?'You':'Client'}${m.created_at?' · '+esc(when(m.created_at)):''}</div></div></div>`).join('')||'<div class="empty">No messages yet.</div>';
+    const rowsHtml=thread.map(m=>`<div class="item"><div><div class="t">${qh(m.body)}</div><div class="mut">${msgSide(m)}${m.created_at?' · '+esc(when(m.created_at)):''}</div></div></div>`).join('')||'<div class="empty">No messages yet.</div>';
     const replies=((srRes&&srRes.data&&srRes.data.replies)||[]); const replyMap={}; replies.forEach(x=>{replyMap[x.id]=x.body;});
     const pickerHtml=replies.length?`<select id="srf-canned-${rid}" aria-label="Insert a saved reply" style="margin-bottom:6px"><option value="">Insert a saved reply…</option>${replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')}</select>`:'';
     $('detailInner').innerHTML=`

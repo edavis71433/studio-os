@@ -22,8 +22,13 @@ import { readSitesVisitors, readVisitStats, statsFromDb } from '../lib/visit_sta
 import { agencySearchState, type GscMetrics } from '../analytics/search_perf.ts';
 import { summarizePipeline, callerOffsetMinutes } from '../lib/sales_lifecycle.ts';
 import { readCloseDates } from '../lib/deal_closes.ts';
+import { dealsAtWorth } from '../lib/deal_worth.ts';   // sales item 493
 import { UUID_RE } from '../lib/uuid.ts';
-import { dealsOfCustomer } from '../lib/customer_invoices.ts';   // sales item 395
+import { addressAway, awayHost } from '../lib/portal_address.ts';
+import { dealsOfCustomerForStudio } from '../lib/customer_invoices.ts';   // sales items 395, 453
+import { invoiceNotSent } from '../lib/money_state.ts';
+import { callerOwnSiteId } from '../lib/studio_book.ts';
+import type { Principal } from '../../_shared/auth.ts';
 import {
   parseDashPeriod, parseDashDates, dashRange, priorMonthIso, weeklyBuckets, sourceShares,
   invoiceBuckets, recentWins, oldestAgeDays, priorPeriodStart, searchPagePath, DASH_WEEKS,
@@ -189,7 +194,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
       ? { ok: true, counted, json: null as unknown }
       : svc(`presence_visits?site_id=in.(${siteIds.join(',')})&kind=eq.pageview&ts=gte.${visitsSinceIso}&select=site_id,visitor_hash&order=ts.desc&limit=${PORTFOLIO_VISITS_CAP}`)
         .then((r) => ({ ok: r.ok, counted: null as Record<string, number> | null, json: r.json as unknown }))),
-    svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id,last_published_at,edition`),
+    svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id,last_published_at,edition,custom_domain`),
     svc(`presence_connections?site_id=in.(${siteIds.join(',')})&provider_key=eq.google_search_console&select=site_id,status`),
     svc(`presence_monitor_connections?site_id=in.(${siteIds.join(',')})&select=site_id,domain`),
     svc(`presence_publishes?site_id=in.(${siteIds.join(',')})&status=eq.failed&completed_at=gte.${sinceIso}&select=site_id&limit=2000`),
@@ -256,13 +261,8 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
       .filter((c: any) => ['connected', 'verified', 'active'].includes(String(c.status)))
       .map((c: any) => String(c.site_id)),
   );
-  // The external addresses, in one batched read — a monitor-edition site's real
-  // website lives here, not in custom_domain/netlify_site_id.
-  const externalDomains = new Map<string, string>(
-    arr(extR)
-      .filter((c: any) => c && c.domain)
-      .map((c: any) => [String(c.site_id), String(c.domain)] as [string, string]),
-  );
+  // The external addresses, in one batched read; one on its own host is where the one rule says (builder item 1120)
+  const extOf = new Map(arr(extR).map((c: any) => [String(c.site_id), c] as [string, any]));
   const nameOf = (siteId: string) => String((portfolio || []).find((c: any) => String(c.site_id) === String(siteId))?.name || 'this client');
   const counts = { no_domain: 0, draft: 0, waiting: 0, not_connected: 0, growing: 0, falling: 0, steady: 0 } as Record<string, number>;
   const noDomainSites: any[] = [], draftSites: any[] = [], waitingSites: any[] = [], notConnectedSites: any[] = [];
@@ -273,10 +273,11 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
       const readiness = searchReadinessState({
         hosted: s.edition !== 'monitor',
         lastPublishedAt: s.last_published_at || null,
-        externalDomain: externalDomains.get(String(s.id)) || null,
+        externalDomain: awayHost(s, extOf.get(String(s.id))) || null,
         gscConnected: gscConnected.has(String(s.id)),
         hasData: false,
       });
+      if (readiness === 'no_domain' && !extR.ok) continue;   // its address couldn't be read just now: that isn't "no address on file"
       if (readiness === 'no_domain') { counts.no_domain++; noDomainSites.push(s); continue; }
       if (readiness === 'draft') { counts.draft++; draftSites.push(s); continue; }
       if (readiness === 'waiting') { counts.waiting++; waitingSites.push(s); continue; }
@@ -374,7 +375,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
 // a failed read yields `null` for that widget (the page shows its empty state),
 // never a 500 for the whole board. Pure math lives in lib/analytics_dashboard.ts
 // (+ summarizePipeline in lib/sales_lifecycle.ts) so tests can pin it.
-export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors: Record<string, string>) {
+export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors: Record<string, string>, principal?: Principal) {
   const sp = new URL(req.url).searchParams;
   let period = parseDashPeriod(sp.get('period'));
   // bug hunt H1: "won this month" on the caller's clock, as Pipeline counts it (item 104's ?tzo=)
@@ -414,29 +415,30 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   // band becomes what Eric expected it to be — the business dashboard FOR
   // Larkspur, showing the studio's actual sales relationship with Larkspur.
   //
-  // Only when SCOPED. `x-dds-scope-site` reaching this handler means index.ts
-  // already ran resolveScopedSite and it passed (agency membership + role +
-  // authorized-client, fail-closed), so the caller is an authorized operator.
-  // Unscoped, the site_id read stands: a client owner must never be handed the
-  // studio's deal record about them, and an operator on their own site gets
-  // their whole pipeline exactly as before.
-  const scopedTo = String(req.headers.get('x-dds-scope-site') || '');
-  const isScoped = !!scopedTo && scopedTo === String(site.id);
+  // Only for the studio inside this client: principal.scope, which index.ts sets
+  // once lib/scope.ts has said this studio may open them (membership, role, the
+  // client on its list, fail-closed). Everybody else gets the site_id read: a
+  // client owner must never be handed the studio's deal record about them, and
+  // an operator on their own site gets their whole pipeline exactly as before.
+  const isScoped = !!principal?.scope && principal.scope.site_id === String(site.id);
   const clientId = String(site.client_id || '');
+  // sales item 453: the asking studio's own book. Another studio's deals with the same client are that studio's
+  const book = isScoped && clientId ? await callerOwnSiteId(String(principal?.jwt || ''), principal!) : '';
   // converted_*_id is the conversion link; customer_*_id is the billing link.
   // Both site variants are included because an upsell invoice may be addressed
   // to the workspace rather than the client record — a superset of the truth,
   // never a guess.
-  // sales item 395: and a job nobody has started, by the one rule (lib/customer_invoices.ts), with its invoices, which
-  // don't carry their customer yet. Unread, both say they couldn't be read, never a smaller number.
-  const theirs = isScoped && clientId ? await dealsOfCustomer(clientId) : [];
+  // sales items 395, 453: and a job nobody has started, by the studio's rule (lib/customer_invoices.ts), with its invoices,
+  // which don't carry their customer yet. Unread, both say they couldn't be read, never a smaller number.
+  const theirs = isScoped && clientId ? await dealsOfCustomerForStudio(book, clientId) : [];
   const jobs = (theirs || []).map((d) => String(d.id)).join(',');
   const dealsQuery = isScoped && clientId
-    ? `presence_deals?or=(converted_client_id.eq.${clientId},converted_site_id.eq.${site.id}${jobs ? `,id.in.(${jobs})` : ''})&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`
+    ? `presence_deals?site_id=eq.${book}&or=(converted_client_id.eq.${clientId},converted_site_id.eq.${site.id}${jobs ? `,id.in.(${jobs})` : ''})&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`
     : `presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`;
+  const WENT = 'stripe_url,first_sent_at,link_gen,processing_since';   // sales item 450: what says whether an invoice ever went (lib/money_state.ts)
   const invoicesQuery = isScoped && clientId
-    ? `presence_invoices?or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`
-    : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`;
+    ? `presence_invoices?site_id=eq.${book}&or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at,${WENT}&order=created_at.desc&limit=1000`
+    : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=status,amount_cents,due_date,paid_at,${WENT}&order=created_at.desc&limit=1000`;
 
   // TRUTHFULNESS (AN-4): every capped read is ORDERED
   // newest-first, so hitting a cap means "the most recent N" — a deterministic,
@@ -472,14 +474,13 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
     safe(svc(`presence_visits?site_id=eq.${site.id}&ts=gte.${new Date(startMs).toISOString()}${until}&kind=in.(button,cta,phone,email,leave)&select=ts,kind,path,label,ms,visitor_hash&order=ts.desc&limit=5000`)),
     // list item 151: how fast pages showed for visitors, on its own read (it fails alone before 0160)
     safe(svc(`presence_visits?site_id=eq.${site.id}&ts=gte.${new Date(startMs).toISOString()}${until}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms&order=ts.desc&limit=5000`)),
-    needsExt ? safe(svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,status&limit=1`)) : Promise.resolve(null),
+    needsExt ? addressAway(site) : null,   // builder item 1120: typed in either place
     safe(connectionState(site.id)),
     safe(readSiteAsks(site.id, startMs, closed ? endMs : null)),   // builder item 570: enquiries sent and bookings asked for, in this window
   ]);
-  const extConn = needsExt ? (arr(extR || {})[0] || null) : null;
-  const externalDomain = extConn?.domain ? String(extConn.domain) : null;
+  const externalDomain = extR?.host || null;
   const okRows = (r: unknown): any[] | null => (r && (r as { ok?: boolean }).ok ? arr(r as { json?: unknown }) : null);
-  const deals = okRows(dealsR);
+  const dealRows = okRows(dealsR);
   const gscConnected = !!connState?.gsc;
   const readiness = searchReadinessState({
     hosted, lastPublishedAt: site.last_published_at || null, externalDomain,
@@ -487,13 +488,14 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   });
 
   // What the first batch's answers lead to, side by side (H7): when each closed deal closed
-  // (H1), the search terms and pages, and the Google Analytics numbers.
-  const dealSites = [...new Set((deals || []).map((d) => String(d.site_id || '')).filter((x) => UUID_RE.test(x)))];
+  // (H1) and what each is worth (sales item 493), the search terms and pages, and the Google Analytics numbers.
+  const dealSites = [...new Set((dealRows || []).map((d) => String(d.site_id || '')).filter((x) => UUID_RE.test(x)))];
   const wantTerms = !!gsc && gsc.ok && readiness !== 'no_domain' && readiness !== 'draft' && readiness !== 'waiting' && gsc.hasData;
-  const [closes, termsAndPages, g4] = await Promise.all([
-    deals && dealSites.length
-      ? readCloseDates(deals, `site_id=in.(${dealSites.join(',')})`)   // builder item 411: paged, newest first
+  const [closes, deals, termsAndPages, g4] = await Promise.all([
+    dealRows && dealSites.length
+      ? readCloseDates(dealRows, `site_id=in.(${dealSites.join(',')})`)   // builder item 411: paged, newest first
       : Promise.resolve({ closedAt: {} as Record<string, string>, partial: false }),
+    dealRows && dealSites.length ? dealsAtWorth(dealRows, `site_id=in.(${dealSites.join(',')})`) : Promise.resolve(dealRows),
     wantTerms ? Promise.all([safe(readSearchTerms(site.client_id || '', gsc!.period)), safe(readSearchPages(site.client_id || '', gsc!.period))]) : Promise.resolve(null),
     connState?.ga ? safe(readGa4Signals(site.client_id)) : Promise.resolve(null),
   ]);
@@ -519,7 +521,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   const sup = okRows(supR);
   // H11: the read stops at 500 (oldest first), so 500 means "500 or more", said as such
   const support = sup ? { open: sup.length, ...(sup.length >= 500 ? { open_capped: true } : {}), oldest_age_days: oldestAgeDays(sup.map((s) => s.created_at), nowMs) } : null;
-  const invs = okRows(invR);
+  const invs = okRows(invR)?.map((i) => ({ ...i, not_sent: invoiceNotSent(i) }));
   const invoices = invs ? invoiceBuckets(invs, new Date(nowMs - (tzo || 0) * 60_000).toISOString().slice(0, 10), startMs, closed ? endMs : Infinity) : null;   // sales item 345: overdue on the reader's own day
 
   // ── Website band ──
@@ -568,7 +570,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   //                      external site whose domain we know.
   //   { clicks, … }    — real numbers.
   let search: unknown = null;
-  if (!gsc || !gsc.ok) search = { unavailable: true };
+  if (!gsc || !gsc.ok || (readiness === 'no_domain' && extR?.unread)) search = { unavailable: true };
   else if (readiness === 'no_domain') {
     search = { no_domain: true, external: true, record_href: '/presence.html#monitor' };
   } else if (readiness === 'draft') {
@@ -625,6 +627,6 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
       return g4.hasData
         ? { connected: true, has_data: true, visitors: g4.visitors, sessions: g4.sessions, pageviews: g4.pageviews, period: g4.period, source: 'google_analytics' }
         : { connected: true, has_data: false };
-    })(), hosting: hostingSurface({ hosted, externalDomain, domainVerified: extConn?.status === 'verified' }) },
+    })(), hosting: hostingSurface({ hosted, externalDomain, domainVerified: !!extR?.proven }) },
   } }, 200, cors);
 }

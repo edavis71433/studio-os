@@ -29,6 +29,7 @@ import { followupDays, followupWords } from './follow_ups.ts';
 import { savedTodoLists, MAX_TODO_LISTS } from './todo_templates.ts';
 import { savedTemplates, MAX_SAVED_PROJECT_TEMPLATES } from './project_templates.ts';
 import { splitLineItems } from './sales_lifecycle.ts';
+import { wayPrints } from './copied_words.ts';
 import type { KitPayload } from './kits.ts';
 
 export type ChangeKind = 'update' | 'add' | 'theirs' | 'gone' | 'missing';
@@ -42,6 +43,7 @@ export interface Change {
   site: string[] | null;       // what the site has now
   seen: string | null;         // the site's print the studio is shown ('' = nothing there)
   sendable: boolean;
+  reach?: boolean;             // it has a phone number, an email or an address in it (builder item 1205)
 }
 export const SENDABLE: ReadonlySet<ChangeKind> = new Set(['update', 'add', 'theirs']);
 
@@ -62,7 +64,7 @@ const DAY_WORDS: Record<SetupDay, (n: number) => string> = {
 function formLines(f: Record<string, unknown>): string[] {
   const fields = (Array.isArray(f.fields) ? f.fields : []).filter(isObj);
   const head = `${clip(f.title || 'A form', 80)}: ${plural(fields.length, 'question')}`;
-  return [head, ...fields.slice(0, 12).map((x) => `${clip(x.label, 80)}${x.required ? ' (needed)' : ''}`), ...(fields.length > 12 ? [`and ${fields.length - 12} more`] : []), ...(f.submit_label ? [`Button: ${clip(f.submit_label, 40)}`] : [])];
+  return [head, ...fields.slice(0, 12).map((x) => `${clip(x.label, 80)}${x.required ? ' (needed)' : ''}`), ...(fields.length > 12 ? [`and ${fields.length - 12} more`] : []), ...(f.submit_label ? [`Button: ${clip(f.submit_label, 40)}`] : []), ...(f.confirmation_text ? [`After sending: “${clip(f.confirmation_text)}”`] : [])];
 }
 function typeLines(types: Array<Record<string, unknown>>): string[] {
   return types.slice().sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)).map((t) => [clip(t.name, 60), `${Number(t.duration_min) || 0} min`, money(t.price_cents)].filter(Boolean).join(', '));
@@ -167,7 +169,9 @@ export function diffParts(tpl: Map<string, Part>, site: Map<string, Part>, base:
   const put = (key: string, kind: ChangeKind, t: Part | undefined, s: Part | undefined) => {
     // a form the site never had can't be placed for it: the editor adds one
     const sendable = SENDABLE.has(kind) && !(kind === 'add' && key.startsWith('form:'));
-    out.push({ key, kind, label: (t || s)!.label, template: t ? t.lines : null, site: s ? s.lines : null, seen: s ? s.print : '', sendable });
+    // never two that read the same: what these lines leave out (a booking type's words, a list's later steps) is said
+    const more = t && s && t.lines.join('\n') === s.lines.join('\n') ? ['and a change that isn’t shown here'] : [];
+    out.push({ key, kind, label: (t || s)!.label, template: t ? [...t.lines, ...more] : null, site: s ? s.lines : null, seen: s ? s.print : '', sendable, ...(t && sendable && wayPrints(t.value).length ? { reach: true } : {}) });
   };
   for (const [key, t] of tpl) {
     const s = site.get(key), b = base[key];

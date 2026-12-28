@@ -106,6 +106,16 @@ test.afterEach(async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __errToasts?: string[] }).__errToasts ?? [])).toEqual([]);   // [] on a test skipped before the page opened
 });
 
+// One small file that doesn't load (a weak connection), or a page from before it came, never costs a draft its settings.
+test('a draft opens with its settings when letters.js didn’t load', async ({ page }) => {
+  await page.route(/\/letters\.js/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+  await open(page);
+  await page.locator('.bl-card', { hasText: 'Our autumn squash soup' }).click();
+  const card = await settingsCard(page);
+  await expect(card.locator('#bsSlug')).toHaveValue('squash-soup');
+  await expect(card.locator('#bsSlugWhy')).toHaveText('Set from the title when it first goes live. You can change it here.');
+});
+
 test.describe('Blog: your posts', () => {
   test('every post is a card that says where it stands, its category and who wrote it', async ({ page }) => {
     await open(page);
@@ -230,6 +240,26 @@ test.describe('Blog: writing a post', () => {
     for (let i = 0; i < 'Serves four'.length; i++) await page.keyboard.press('Shift+ArrowLeft');
     await tool('Bold').click();
     await expect.poll(() => lastPatch(w, id(13))?.body?.body_md).toBe('Roast the squash first.\n\n## Method\n\n**Serves four**');
+  });
+
+  // Builder item 920: the stars in an address were read as italics or bold, so the address was broken on the site and
+  // the first save wrote it into the post that way.
+  test('a link whose address has stars in it is saved as it was typed', async ({ page }) => {
+    const w = await open(page);
+    const LINKS = ['The [old page](https://web.archive.org/web/*/shop.example/*) and [the folder](https://files.example/**/menus/**) are *still* up.', '',
+      '**[The first menu](https://web.archive.org/web/*/shop.example/menu)** and *our* **other** ones.', '', 'Thanks for reading.'].join('\n');
+    w.posts.find((p) => p.id === id(13))!.body_md = LINKS;
+    await page.reload();
+    await page.locator('.bl-card').nth(2).locator('.bl-title button').click();
+    const text = page.locator('.bs-body');
+    await expect(text.locator('a')).toHaveCount(3);
+    expect(await text.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(['https://web.archive.org/web/*/shop.example/*', 'https://files.example/**/menus/**', 'https://web.archive.org/web/*/shop.example/menu']);
+    await expect(text.locator('em')).toHaveText(['still', 'our']);
+    await expect(text.locator('strong')).toHaveText(['The first menu', 'other']);
+    await text.locator('p').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Bye.');
+    await expect.poll(() => lastPatch(w, id(13))?.body?.body_md).toBe(LINKS + ' Bye.');
   });
 
   test('a photo from Files goes into the text, with its description', async ({ page }) => {

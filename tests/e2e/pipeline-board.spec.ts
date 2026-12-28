@@ -167,6 +167,24 @@ test.describe('Pipeline — the deal beside the board (bold redesign)', () => {
     await expect(pv(page).getByRole('button', { name: 'Move to Agreement out →' })).toBeFocused();
   });
 
+  // sales item 462: some of the deal's history couldn't be read, and the panel said "Nothing yet"
+  test('when some of the latest can’t be read, the deal beside the board says so', async ({ page }) => {
+    let items = ACTIVITY.data.items.slice(0, 1);
+    await installApp(page, { api: { ...API } });
+    await page.route('**/functions/v1/presence/crm/activity**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { items, upcoming: [], partial: true } }) }));
+    await liveDeals(page);
+    await page.goto('/pipeline.html');
+    if ((page.viewportSize()?.width || 0) <= 760) await page.locator('[data-stab="qualified"]').click();
+    await page.locator(`#board .bcard[data-id="${D2}"]`).click();
+    await expect(pv(page).locator('.dp-latest li')).toHaveCount(1);
+    await expect(pv(page)).toContainText('We couldn’t load all of the latest just now.');
+    items = [];
+    await pv(page).getByRole('button', { name: 'Close' }).click();
+    await page.locator(`#board .bcard[data-id="${D2}"]`).click();
+    await expect(pv(page)).toContainText('We couldn’t load the latest just now.');
+    await expect(pv(page)).not.toContainText('Nothing yet');
+  });
+
   test('Agreement out: the next step is Won, which happens on the deal (where it becomes a customer)', async ({ page }) => {
     await installApp(page, { api: { ...API, '/crm/activity': ACTIVITY } });
     await liveDeals(page);
@@ -258,6 +276,16 @@ test.describe('Pipeline — a deal worth its invoices (builder item 812)', () =>
     await expect(pv(page).locator('.dp-invs li')).toHaveCount(1);
     await expect(pv(page).locator('.dp-invs li')).toHaveText('Contract work · $2,600Not sent yet');
   });
+});
+// sales item 493: the same page's table said "—" for that deal, and its printed and downloaded list added up to less than its header
+test('Pipeline — a deal worth its invoices: the table and the list on paper say what the header says (sales item 493)', async ({ page }) => {
+  await openWorth(page);
+  await expect(page.locator('#phLine')).toHaveText('4 open deals worth $6,000');
+  const sheet = await page.evaluate(async () => { const o = await (window as unknown as { dealsSheet(): Promise<{ sub: string; rows: string[][] }> }).dealsSheet(); return { sub: o.sub, row: o.rows.find((r) => r[0] === 'Harbor Labs contract') }; });
+  expect(sheet.sub).toContain(' · $6,000 · ');
+  expect(sheet.row?.[3]).toBe('$2,600');
+  await page.locator('#viewTable').click();
+  await expect(page.locator(`#table tr[data-id="${DW}"] td.num`)).toContainText('$2,600');
 });
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`Pipeline — a deal worth its invoices, axe, ${scheme} (builder item 812)`, () => {

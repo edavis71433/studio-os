@@ -7,7 +7,6 @@
 // on it, when one fails or a column isn't there yet (before APPLY-0167).
 import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
-import { clientWorkName } from './client_words.ts';
 import type { DocContext, DocParty, DocPayment } from './documents.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
@@ -93,14 +92,16 @@ export async function invoiceReturns(siteId: string, invoiceId: string): Promise
 /** Everything one document needs around its row, read side by side. */
 export async function docContextFor(siteId: string, kind: 'proposal' | 'contract' | 'invoice' | 'estimate' | 'charge', row: any, extra: Partial<DocContext> = {}): Promise<DocContext> {
   const dealId = row?.deal_id;
-  const [studio, billTo, payments, work, returned] = await Promise.all([
+  const [studio, billTo, payments, work, returned, pageUrl] = await Promise.all([
     studioParty(siteId),
     billToForDeal(siteId, dealId),
     kind === 'invoice' && row?.id ? partPayments(siteId, String(row.id)) : Promise.resolve([] as DocPayment[]),
     // sales item 273: "For" names the work as the client knows it (the proposal's headline), never the deal's title
-    clientWorkName(siteId, dealId),
+    import('./client_words.ts').then((m) => m.clientWorkName(siteId, dealId)).catch(() => ''),   // loads with a document: the 15-minute job reads this file for its emails' looks
     // sales item 145: only when money came back (the row says so), so a plain receipt costs no extra read
     kind === 'invoice' && row?.id && (Number(row?.refunded_cents) > 0 || row?.dispute_status) ? invoiceReturns(siteId, String(row.id)) : Promise.resolve([] as Array<{ cents: number; at: string | null; kind: string; method?: string }>),
+    // sales item 412: its page online, for the PDF that can't write a name in another alphabet
+    'pageUrl' in extra || !row?.id ? null : import('../routes/sales.ts').then((m) => m.docLinkFor(kind, String(row.id), siteId)).catch(() => null),
   ]);
-  return { studio: studio.party, tz: studio.tz, billTo, payments, forWhat: work || null, returned, payOther: studio.payOther || null, ...extra };
+  return { studio: studio.party, tz: studio.tz, billTo, payments, forWhat: work || null, returned, payOther: studio.payOther || null, pageUrl, ...extra };
 }

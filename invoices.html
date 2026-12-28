@@ -267,7 +267,7 @@
     <div class="row2"><button type="button" class="pill" id="expCancel">Cancel</button><button type="submit" class="pill go" id="expGo">Download the zip</button></div>
   </form>
 </dialog>
-<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -404,7 +404,7 @@ function filtered(today){
     if(SHOW==='void'&&k!=='void')return false;
     if(MONTH&&localDay(i.issued_at).slice(0,7)!==MONTH)return false;
     if(AGE&&ageOf(i,today)!==AGE)return false;   // sales item 173: a piece of the owed bar
-    if(q&&![i.number_label,i.business,i.person,i.title,i.deal_title].join(' ').toLowerCase().includes(q))return false;
+    if(q&&!ddsFinds([i.number_label,i.business,i.person,i.title,i.deal_title].join(' '),q))return false;
     return true;
   });
 }
@@ -483,7 +483,7 @@ function repeatingHtml(){
   const list=DATA.repeating;
   if(!Array.isArray(list))return`<div class="empty"><p>The repeating ones couldn’t load just now. Reload the page to try again.</p></div>`;
   const q=Q.trim().toLowerCase();
-  const shown=list.filter(r=>!q||[r.title,r.business,r.person,r.deal_title].join(' ').toLowerCase().includes(q));
+  const shown=list.filter(r=>!q||ddsFinds([r.title,r.business,r.person,r.deal_title].join(' '),q));
   if(!shown.length)return list.length?`<div class="empty"><p>Nothing repeating matches that.</p></div>`:`<div class="empty"><h2>Nothing repeats yet</h2><p>A retainer or a recurring invoice is set up on a deal, under Billing. It shows here while it runs.</p></div>`;
   const kind=(r)=>r.kind==='retainer'?'Retainer':'Recurring invoice';
   const how=(r)=>money(r.amount_cents)+(r.taxed?' plus tax':'')+' '+(EVERY[r.every]||EVERY.month);
@@ -850,7 +850,7 @@ function downloadCsv(){
     return [[i.number_label,i.business,i.person,i.title,(wholeOf(i)/100).toFixed(2),paidSoFar,localDay(i.issued_at),String(i.due_date||'').slice(0,10),word(i)].map(q).join(',')]
       .concat(parts.map(p=>['',i.business,i.person,'Part payment toward '+(i.number_label||i.title||'the invoice'),((Number(p.amount_cents)||0)/100).toFixed(2),'',localDay(p.paid_at),'','Paid'+(p.paid_method&&METHOD[p.paid_method]?' by '+METHOD[p.paid_method]:'')].map(q).join(',')));
   }));
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'text/csv'}));a.download='invoices-'+today+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')+'\n'],{type:'text/csv'}));a.download='invoices-'+today+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
 }
 // sales item 105: the export for a bookkeeper. The days are the studio's own (its time zone goes
 // along), and a failed read downloads nothing and says so in the dialog.

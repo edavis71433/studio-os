@@ -475,6 +475,38 @@ test.describe('317: photos by the batch', () => {
     expect((lastPut(puts) as { blocks?: Array<{ image_ids: string[] }> }).blocks?.[0].image_ids).toEqual(['m0', 'm1', 'm2']);
   });
 
+  // Builder item 969 (F848): the page kept “Add photos to this gallery from its panel.” until the save had come back, some
+  // seconds on a slow line. A photo picked in any section's panel is drawn at once, as a moved one already was.
+  test('a photo picked in a section’s panel is on the page before its save answers: an empty gallery’s hint goes, and an Image section shows its photo', async ({ page }) => {
+    const hint = (type: string, words: string, i: number) => `<section data-dds-sid="${type}" data-dds-key="block_${type}" data-dds-src="${i}" class="block wrap block-empty block-empty-${type}"><p>${words}</p></section>`;
+    const drawn = (b: { type: string; image_ids?: string[]; image_id?: string }, i: number) => `<section data-dds-src="${i}" class="block wrap block-${b.type}">${(b.image_ids || [b.image_id]).map((id) => `<img alt="${id}">`).join('')}</section>`;
+    const blocks = [{ type: 'gallery', title: '', image_ids: [] }, { type: 'image', title: '', caption: '' }];
+    const { frame, puts } = await mountCanvas(page, { html: PAGE(hint('gallery', 'Add photos to this gallery from its panel.', 0) + hint('image', 'Choose a photo for this section from its panel.', 1)),
+      settings: { blocks, section_meta: { blocks: blocks.map((b, i) => ({ sid: b.type, key: 'block_' + b.type, src_index: i })), pages: {} } },
+      beforeGoto: (p) => p.route('**/functions/v1/presence/media**', (r: Route) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: ['m1', 'm2'].map((id) => ({ id, alt_text: 'Photo ' + id, thumb: 'data:image/png;base64,' + PNG.toString('base64'), mime: 'image/png' })) }) })) });
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/functions/v1/presence/settings**', async (r: Route) => { if (r.request().method() === 'PUT') await held; await r.fallback(); });
+    await page.route('**/functions/v1/presence/preview/section', (r: Route) => { const b = r.request().postDataJSON(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { html: drawn(b.blocks[b.index], b.index) } }) }); });
+    const card = page.locator('#blocksCard'), photo = (n: number) => page.locator('#pickerGrid .mcell').nth(n);
+    await run(page, 'eeEditBlock(0)');
+    await card.getByRole('button', { name: '+ Add photos' }).click();
+    await photo(0).click(); await photo(1).click();
+    await page.locator('#btnPickMany').click();
+    await expect(frame.locator('.block-gallery img')).toHaveCount(2);
+    await expect(frame.locator('.block-empty-gallery')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Remove this photo' }).first().click();   // and one taken out goes at once too
+    await expect(frame.locator('.block-gallery img')).toHaveCount(1);
+    await run(page, 'eeEditBlock(1)');
+    await card.getByRole('button', { name: 'Choose an image' }).click();
+    await photo(1).click();
+    await expect(frame.locator('.block-image img[alt="m2"]')).toHaveCount(1);
+    await expect(frame.locator('.block-empty')).toHaveCount(0);
+    expect(puts, 'and not one save has answered').toEqual([]);
+    release();
+    await expect.poll(() => (lastPut(puts) as { blocks?: unknown[] } | undefined)?.blocks).toMatchObject([{ type: 'gallery', image_ids: ['m2'] }, { type: 'image', image_id: 'm2' }]);
+  });
+
   test('a gallery’s photos reorder with the arrows under each; a library with nothing in it opens the chooser on Stock, searched for the kind of business', async ({ page }) => {
     const { puts } = await mountDepth(page, { settings: { industry_key: 'restaurant', blocks: [{ type: 'gallery', title: 'Our work', image_ids: ['a', 'b', 'c'], captions: ['one', 'two', 'three'] }], section_meta: { blocks: [{ sid: 'gallery', key: 'block_gallery', src_index: 0 }], pages: {} } } });
     const searched: string[] = [];

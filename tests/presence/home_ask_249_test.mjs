@@ -118,6 +118,10 @@ const SUMMARY = { open: { count: 2, value_cents: 320000 }, won_month: { count: 1
     { label: 'Juniper website', sub: 'Quote sent · $3,200 · next: Call Ivy, overdue', href: `/pipeline.html?deal=${D1}`, late: true },
     { label: 'Harbor logo', sub: 'New lead · no value yet', href: `/pipeline.html?deal=${D2}`, late: false },
   ]]);
+  // sales item 493: Home's count takes a deal with no value at its invoices; its line said "no value yet", under the smaller ones
+  const by = P.haDeals([DEALS[0], { ...DEALS[1], invoiced_cents: 450000 }], { ...SUMMARY, open: { count: 2, value_cents: 770000 } }, { kind: 'deals' }, x);
+  eq('493: a deal with no value typed is listed at what its invoices come to, in its place by size', [by.say, by.rows.map((r) => r.label + ' · ' + r.sub)],
+    ['You have 2 open deals, $7,700 in play.', ['Harbor logo · New lead · $4,500', 'Juniper website · Quote sent · $3,200 · next: Call Ivy, overdue']]);
   const w = P.haWon({ ...SUMMARY, recent_wins: [{ id: D3, title: 'Photo day', value_cents: 80000, closed_at: '2026-12-04T17:00:00Z' }, { id: D1, title: 'Old win', value_cents: 10000, closed_at: '2026-10-04T17:00:00Z' }] }, { kind: 'won' }, x);
   eq('249: won this month: Home\'s Won this month, and only this month\'s wins listed', [w.say, w.rows.map((r) => r.label + ' · ' + r.sub)], ['You won 1 deal this month, $800 in all.', ['Photo day · $800 · won Dec 4']]);
   eq('249: nothing won yet, said plainly', P.haWon({ won_month: { count: 0, value_cents: 0 }, recent_wins: [] }, { kind: 'won' }, x).say, 'Nothing won yet this month.');

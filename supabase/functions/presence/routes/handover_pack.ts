@@ -238,7 +238,7 @@ async function notify(site: SiteRow, principal: Principal, studio: boolean, cors
   const portal = who.siteId ? `${base}/portal.html?studio=${encodeURIComponent(who.siteId)}` : `${base}/client.html`;
   const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
   const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
-  const first = await personToGreet(who.siteId, { clientId: String(site.client_id || ''), clientName: owner?.name, customerSiteId: site.id }, (path) => svc(path).then(rows));
+  const first = await personToGreet(who.siteId, { clientId: String(site.client_id || ''), clientName: owner?.name, customerSiteId: site.id, to });
   const what = own_host === null ? 'Everything you need to run your website on your own is ready in one download: your website as plain files' : 'Everything we keep for you is ready in one download';
   const domain = own_host === null || domainAt(own_host) ? ' your domain and the records that keep your email working,' : '';
   const sent = await sendEmail(to, 'Your hand-over pack is ready',

@@ -95,7 +95,7 @@ ok('every /client/ request is checked before its route runs', /if \(route\.start
 const delivery = read('supabase/functions/presence/routes/client_delivery.ts');
 ok('Documents leaves out proposals and estimates, or agreements, that are off', /off\.includes\('proposals'\) && \(d\.kind === 'proposal' \|\| d\.kind === 'estimate'\)/.test(delivery) && /off\.includes\('agreements'\) && d\.kind === 'contract'/.test(delivery) && /documents: shown/.test(delivery));
 const ws = read('supabase/functions/presence/routes/workspace.ts');
-ok('the portal’s context carries what’s off, the note and Home’s cards, read beside the brand', /readPortalSettings\(studioSiteId\)\.then\(\(s\) => \(\{ off: m\.resolveOff\(s, site\.id\), welcome: s\.welcome, home_off: s\.home_off(, signin: s\.signin)?(, reply: s\.reply)? \}\)\)\)\.catch\(\(\) => null\)/.test(ws) && /portal: portalSettings,/.test(ws));
+ok('the portal’s context carries what’s off, the note and Home’s cards, read beside the brand', /readPortalSettings\(studioSiteId\)\.then\(\(s\) => \(\{ off: m\.resolveOff\(s, site\.id\), welcome: s\.welcome, home_off: s\.home_off(, signin: s\.signin)?(, reply: s\.reply)? \}\)\)\)\.catch\(\(\) => null\)/.test(ws) && /portal: await shownPortal\(phaseP, portalSettings\),/.test(ws));
 
 const settings = read('settings.html');
 ok('Settings has both cards, for a studio only, hidden until their read answers', /id="portalParts" aria-labelledby="portalPartsHead" hidden/.test(settings) && /id="portalHome" aria-labelledby="portalHomeHead" hidden/.test(settings) && /function loadPortalSettings\(\) \{\s*if \(!\(CTX && CTX\.is_agency\)\) return Promise\.resolve\(\);/.test(settings));

@@ -39,9 +39,11 @@ import { suggestFromImage } from '../lib/media_suggest.ts';
 import { aboutSite, smallCopy } from '../lib/photo_look.ts';   // builder item 776
 import { photosNeedingWords, postsFollow } from './photo_words.ts';
 import { afterResponseOrNow } from '../lib/after_response.ts';
+import { partLost } from '../lib/part_lost.ts';
 import { checkAiCeiling, ceilingDenial, recordUsage, recordImageUsage } from '../commerce/metering.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { imageEditModel, editSizeFor } from '../visual/model.ts';
+import { pictureRefused, pictureWorked } from '../visual/refusal.ts';
 import type { VisualPlan } from '../visual/contract.ts';
 import { saveVisualPlan, attachVariations, getVisualPlan, withPreviews } from '../visual/store.ts';
 import {
@@ -78,12 +80,20 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
 // Replace, Undo and approval read these from a file's metadata, so only the server writes them:
 // PATCH /assets/:id never takes them from the page, and Duplicate never copies them.
 const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pending_replace', 'submitted_at', 'submitted_by',
-  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check']);
+  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check', 'video']);
 /** What the page may add to a file's notes beside its name, favourite, caption and description:
  *  the photo editor's record of an edited copy (files.html saveEdited). */
 const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
 const PAGE_META_BYTES = 8_000;
 SERVER_META_KEYS.add('copy_of').add('words_were');   // builder item 776: whose words a copied photo has
+SERVER_META_KEYS.add('original_owners');   // sales item 518: whose the files it was made from were (lib/file_owners.ts)
+/** A copy's notes with that written in, from its own notes and what the file it is made of kept (`was`). */
+async function withOriginalOwners(siteId: string, meta: Record<string, unknown>, was: unknown = meta.original_owners): Promise<Record<string, unknown>> {
+  const { original_owners: _, ...rest } = meta;
+  const { originalOwners } = await import('../lib/file_owners.ts');
+  const who = await originalOwners(siteId, { ...rest, original_owners: was });
+  return Object.keys(who).length ? { ...rest, original_owners: who } : rest;
+}
 /** The page's own notes from a PATCH, or null when they are too big. Pure. */
 export function pageMetadata(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -742,8 +752,9 @@ export async function handleAssetRemoveBackground(site: SiteRow, principal: Prin
   const run = await edit({ image: bytes, mime: asset.mime || 'image/png', prompt: REMOVE_BG_PROMPT, size: dims.size, count: 1, transparent: true });
   if (!run.ok || !run.images.length) {
     await svc(`presence_visual_plans?id=eq.${row.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed' }) });
-    return json({ error: 'edit_failed', message: 'That didn’t come through — your photo is untouched. Please try again in a moment.' }, 502, cors);
+    return await pictureRefused(site, run.refusal, 'cut', cors);   // builder item 1091
   }
+  await pictureWorked(site);
   await attachVariations(site.id, row.id, run.images, run.model, dims.width, dims.height);
   recordImageUsage({ siteId: site.id, clientId: site.client_id, agent: 'visual' }, run.model, run.images.length).catch(() => {});   // meter cost
   void principal;   // site scope + RLS enforce ownership; the router already authed
@@ -788,7 +799,8 @@ async function cutoutAnswer(site: SiteRow, st: CutoutState, cors: Record<string,
     return json({ data: { pending: true, job: await jobFor(site.id, st.id), note: 'Starting up. The first cut-out after a quiet spell can take a minute or two.' } }, 202, cors);
   }
   const failed = () => json({ error: 'cutout_failed', message: 'The cut-out didn’t come through, so nothing changed. Try again in a moment.' }, 502, cors);
-  if (st.state === 'failed') { console.warn(`[cutout] site=${site.id} failed: ${st.why}`); return json({ error: 'cutout_failed', message: cutoutFailWords(st.status) }, 502, cors); }
+  if (st.state === 'failed') { console.warn(`[cutout] site=${site.id} failed: ${st.why}`); await afterResponseOrNow(partLost('cutting out a photo')(`the cut-out service: ${st.why}`));   // builder item 1091: in the error log too
+    return json({ error: 'cutout_failed', message: cutoutFailWords(st.status) }, 502, cors); }
   try {
     const r = await fetch(st.output, { signal: AbortSignal.timeout(30000) });   // replicate.delivery only (readPrediction)
     if (!r.ok || Number(r.headers.get('content-length') || 0) > CUTOUT_MAX_BYTES) { await r.body?.cancel(); console.warn(`[cutout] site=${site.id} result HTTP ${r.status}`); return failed(); }
@@ -838,7 +850,7 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
     if (own === null) return json({ error: 'too_large', message: 'Those notes are too long to save.' }, 413, cors);
     if (Object.keys(own).length) { Object.assign(meta, own); metaTouched = true; }
   }
-  if (metaTouched) patch.metadata = meta;
+  if (metaTouched) patch.metadata = b.metadata?.edited_from ? await withOriginalOwners(site.id, meta) : meta;
   if (!Object.keys(patch).length) return sameWords ? json({ data: { ok: true, asset: present(cur) } }, 200, cors) : json({ error: 'bad_request', message: 'Nothing to update.' }, 400, cors);
   // builder item 776: with no word from the database, new words may have landed. Pressed again they'd be the same, and a post would keep the old ones for good
   const landed = async () => { const now = patch.alt_text ? await loadAsset(site.id, id).catch(() => null) : null; return now && now.alt_text === patch.alt_text ? { ok: true, status: 200, json: [now], text: '' } : null; };
@@ -1032,11 +1044,11 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   const now = new Date().toISOString();
   // carry the old file's organization forward onto the new version
   const cf = carryForwardMetadata(oldA, newA);
-  const newMeta: Record<string, unknown> = { ...(newA.metadata || {}), ...(cf.metadata || {}), replaces: id };
+  const carried: Record<string, unknown> = { ...(newA.metadata || {}), ...(cf.metadata || {}), replaces: id };
   // builder item 776: a person stood by these words, and says so on the new version too while they are still its words. Left
   // behind, the mark was missed at the next Replace, which took them for the old file's name
   const stood = String(((oldA.metadata || {}) as Record<string, unknown>).alt_ok || '').trim();
-  if (stood && [oldA, newA].every((a) => String(a.alt_text || '').trim() === stood)) newMeta.alt_ok = stood;
+  if (stood && [oldA, newA].every((a) => String(a.alt_text || '').trim() === stood)) carried.alt_ok = stood;
   const newPatch: Record<string, unknown> = {};
   if (cf.collection) newPatch.collection = cf.collection;
   if (cf.tags) newPatch.tags = cf.tags;
@@ -1046,9 +1058,10 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   // broke the project's download at once (project_delivery.ts reads live rows only),
   // and storage cleanup removed the file itself a week later. Round eight (L11 #17):
   // asked about this one file too, and a check that can't be read stops the replace.
-  const [refInfo, deliveredQ] = await Promise.all([
+  const [refInfo, deliveredQ, newMeta] = await Promise.all([
     referencedRefs(site),
     svc(`presence_deliverables?site_id=eq.${site.id}&media_id=eq.${id}&deleted_at=is.null&select=id&limit=1`),
+    withOriginalOwners(site.id, carried),
   ]);
   if (!refInfo.complete || !deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was replaced. Try again in a moment.' }, 502, cors);
   if (deliveredQ.json.length || (refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
@@ -1122,10 +1135,10 @@ export async function handleAssetDuplicate(site: SiteRow, principal: Principal, 
   const cap = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, 'media');
   const full = putBackRefusal(await mediaUsage(site.id), Number(src.bytes) || 0, { maxFiles: Math.min(cap, q.maxFiles), maxBytes: q.maxBytes });
   if (full) return json({ error: 'full', message: full === 'files' ? `Files holds ${Math.min(cap, q.maxFiles)} files and it’s full. Move one you don’t need to the Trash, then duplicate this.` : 'Files is out of space. Move a file you don’t need to the Trash, then duplicate this.' }, 409, cors);
-  const newPath = await copyObject(site.id, src.storage_path, src.mime || 'image/jpeg');
-  if (!newPath) return json({ error: 'copy_failed', message: 'Could not duplicate that file — try again.' }, 502, cors);
   // the server's own notes (a replacement's links, who approved it) never travel to a copy
-  const meta = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)`, copy_of: id };   // copy_of: whose words it has (item 776)
+  const own = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)`, copy_of: id };   // copy_of: whose words it has (item 776)
+  const [newPath, meta] = await Promise.all([copyObject(site.id, src.storage_path, src.mime || 'image/jpeg'), withOriginalOwners(site.id, own, src.metadata?.original_owners)]);
+  if (!newPath) return json({ error: 'copy_failed', message: 'Could not duplicate that file — try again.' }, 502, cors);
   const ins = await svc('presence_media', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({

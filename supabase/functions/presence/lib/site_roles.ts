@@ -147,8 +147,9 @@ export const SETTINGS_CONTENT_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The capability this write needs, or null when it isn't a write on the content
- *  data path. Pure. `settingsFields` is the body's keys, for PUT /settings only. */
+ *  data path. Pure. `settingsFields` is the body's keys, for PUT /settings and PUT /location only. */
 export function contentWriteNeeds(route: string, method: string, settingsFields: string[] = []): SiteCapability | null {
+  if (method === 'PUT' && route === '/location' && settingsFields.includes('timezone')) return 'configure';   // builder item 998: it moves what Bookings offers at once, and takes what Bookings' own settings take
   if (method === 'PUT' && (route === '/identity' || route === '/location' || route === '/brand/profile')) return 'edit';
   if (method === 'POST' && route === '/pages/duplicate') return 'edit';
   if (method === 'POST' && /^\/pages\/deleted\/[0-9a-f-]{36}\/restore$/.test(route)) return 'edit';   // item 154: putting a deleted page back is an edit of the pages
@@ -347,12 +348,13 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /sales/proposals/${ID}/(send|revise)`,
     'POST /projects',
     'POST /projects/templates',   // sales item 106: saving a project as a template
+    'POST /projects/names',   // sales item 476: the list of projects that carry their deal's title, looked at
     'POST /sales/todo-templates',   // sales item 106: saving a deal's to-dos as a list
     `POST /sales/deals/${ID}/tasks/from-template`,   // sales item 106: adding a saved list's to-dos to a deal
     `PATCH /projects/${ID}`,
     `POST /projects/${ID}/restore`,   // builder item 954: bringing a deleted project back, like a deal or a contact
     `POST /projects/${ID}/(status|tasks|checklist|milestones|approvals|surveys|deliverables|deliverables/upload-url|asks|wrap/review)`,   // builder item 810: Ask the client, and Wrap up's review ask (the same email as POST /reviews/request)
-    `PATCH /projects/${ID}/(tasks|milestones|deliverables)/${ID}`,
+    `PATCH /projects/${ID}/(tasks|milestones|deliverables|asks)/${ID}`,   // builder item 1062: asks, taking one back, as asking is
     `POST /client/projects/${ID}/tasks/${ID}/done`,
     `POST /client/projects/${ID}/(upload-url|uploads)`,
     'POST /support',

@@ -661,7 +661,7 @@ html.dds-embed #detailWrap{padding-top:0}
   </div>
 </dialog>
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script>
 <script src="/deal-path.js"></script>
 <script src="/agreement-kit.js"></script>
 <script src="/customer-add.js"></script>
@@ -1559,7 +1559,7 @@ function visibleDeals(){
   if(!CONTACT_TEXT&&!CONTACT_LOADING)ensureContactNames().then(()=>{if(Q.trim())renderCurrent();});
   return base.filter(d=>{
     const ct=(CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||'';
-    return ((s&&s.ids.has(String(d.id)))||(String(d.title||'').toLowerCase()+' '+ct).includes(q))&&(!fl||fl(d));
+    return ((s&&s.ids.has(String(d.id)))||ddsFinds((d.title||'')+' '+ct,q))&&(!fl||fl(d));
   });
 }
 // ── the .lmeta line: visible count · value (money0 — the same cents formatter
@@ -1688,12 +1688,12 @@ async function dealsSheet(){
   await loadWholeList();
   await ensureContactNames().catch(()=>{});   // the Contact column; if the names can't load it prints empty
   const list=printOrder(dealsInView()),n=list.length,q=Q.trim();
-  const sum=list.reduce((a,d)=>a+(d.expected_value_cents||0),0);
+  const sum=list.reduce((a,d)=>a+worthOf(d),0);   // sales item 493: on paper as on the page
   return {
     title:'Pipeline · '+printName(),
     sub:[n+' deal'+(n===1?'':'s'),money0(sum),q?'matching “'+q+'”':'',listCapped()&&!srchNow()?'from your newest '+DEALS.length:'','printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
     cols:[{label:'Deal'},{label:'Contact'},{label:'Stage'},{label:'Value',num:true},{label:'Close date'},{label:'Next step'}],
-    rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(d.stage),d.expected_value_cents?money0(d.expected_value_cents):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
+    rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(d.stage),worthOf(d)?money0(worthOf(d)):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
   };
 }
 async function printDeals(){const k=KIT();if(!k)return;k.printList(await dealsSheet());}
@@ -1798,7 +1798,7 @@ function paintFchips(){
   host.hidden=VIEW==='board'||!k||inClient()||!DEALS.length;   // builder item 83: your own second business keeps the chips
   if(host.hidden){host.innerHTML='';return;}
   // each chip says how many of the deals in view it would keep on its own (the search applied)
-  const q=Q.trim().toLowerCase(),base=q?DEALS.filter(d=>(String(d.title||'').toLowerCase()+' '+((CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||'')).includes(q)):DEALS;
+  const q=Q.trim().toLowerCase(),base=q?DEALS.filter(d=>ddsFinds((d.title||'')+' '+((CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||''),q)):DEALS;
   const count=(f)=>base.filter(d=>fMatch(f,d)).length;
   k.filterChips(host,{value:FFILT,offer:['quiet','closing','owes','added','via'],vias:FOUND_VIA,counts:{closing:count({closing:true}),owes:count({owes:true}),added:count({added:true})},onChange:(next,key)=>setFilters(next,key)});
 }
@@ -2143,7 +2143,7 @@ const TCOLS=[
   ['title','Deal',(d)=>String(d.title||'').toLowerCase()],
   ['contact','Contact',(d)=>String((CONTACT_NAME&&CONTACT_NAME[d.contact_id])||'').toLowerCase()],
   ['stage','Stage',(d)=>STAGES.indexOf(d.stage)],
-  ['value','Value',(d)=>Number(d.expected_value_cents||0)],
+  ['value','Value',worthOf],
   ['close','Close date',(d)=>String(d.expected_close||'9999-99-99')],   // item 90: changeable in place, like the value and the next step
   ['next','Next step (due)',(d)=>(isClosed(d)?'~':'')+(shownStep(d)&&d.next_step_at||'9999-99-99')],   // no due date sorts last; closed deals after open ones
   ['last','Last contacted',(d)=>String(d.last_contacted_at||'')],
@@ -2179,7 +2179,7 @@ function renderTable(){
     const ed=(k)=>`<button type="button" class="cedit" data-cedit="${k}" data-id="${esc(d.id)}" aria-label="Change the ${CED_WORD[k]} of ${esc(d.title||'this deal')}" title="Change">${svgi('pencil')}</button>`;
     const CELL={title:()=>`<td><button type="button" class="dds-rowgo dn" tabindex="0" aria-label="Open ${esc(d.title||'Untitled deal')}">${esc(d.title||'Untitled deal')}</button></td>`,contact:()=>`<td>${esc(cn)}</td>`,
       stage:()=>`<td>${stageBadge(d.stage,d.agreement_signed)}${needsConvert(d)?' <span class="mut conv">· not a customer yet</span>':''}</td>`,
-      value:()=>`<td class="num ced-cell">${money(d.expected_value_cents)||'—'}${ed('value')}</td>`,close:()=>`<td class="ced-cell">${d.expected_close?esc(niceDay(d.expected_close)):'—'}${ed('close')}</td>`,next:()=>`<td class="ced-cell">${ns}${ed('next')}</td>`,last:()=>`<td>${d.last_contacted_at?esc(ago(d.last_contacted_at)):'—'}</td>`};
+      value:()=>`<td class="num ced-cell">${money(worthOf(d))||'—'}${worthFromInv(d)?` <span class="mut">${fromInvWords(d)}</span>`:''}${ed('value')}</td>`,close:()=>`<td class="ced-cell">${d.expected_close?esc(niceDay(d.expected_close)):'—'}${ed('close')}</td>`,next:()=>`<td class="ced-cell">${ns}${ed('next')}</td>`,last:()=>`<td>${d.last_contacted_at?esc(ago(d.last_contacted_at)):'—'}</td>`};
     return `<tr data-id="${d.id}"${needsConvert(d)?' data-convert="1"':''}>
       <td class="pick"><input type="checkbox" data-pick="${esc(d.id)}" aria-label="Select ${esc(d.title||'Untitled deal')}"${PICKED.has(String(d.id))?' checked':''}></td>
       ${shownT().map(([k])=>CELL[k]()).join('')}
@@ -2377,7 +2377,8 @@ function dpPaint(){
   const act=DP.act,items=(act&&Array.isArray(act.items))?act.items.filter(i=>i&&i.title).slice(0,3):[];
   const latest=act===undefined?'<div class="dp-wait" role="status" aria-label="Loading"><div class="dp-skel"></div><div class="dp-skel" style="width:70%"></div></div>'
     :act.failed?'<p class="dp-none">We couldn’t load the latest just now.</p>'
-    :items.length?`<ul class="dp-latest">${items.map(i=>`<li><span>${esc(i.title)}</span><time datetime="${esc(i.at||'')}">${esc(i.at?ago(i.at):'')}</time></li>`).join('')}</ul>`
+    :items.length?`<ul class="dp-latest">${items.map(i=>`<li><span>${esc(i.title)}</span><time datetime="${esc(i.at||'')}">${esc(i.at?ago(i.at):'')}</time></li>`).join('')}</ul>${act.partial?'<p class="dp-none">We couldn’t load all of the latest just now.</p>':''}`
+    :act.partial?'<p class="dp-none">We couldn’t load the latest just now.</p>'
     :'<p class="dp-none">Nothing yet — a call, a message or a proposal shows up here.</p>';
   box.innerHTML=`<div class="dp-head"><span class="dp-av" aria-hidden="true">${esc(dealIni(who||d.title))}</span><div class="dp-t"><h2 id="dprev-h" tabindex="-1" data-k="h">${esc(d.title||'Untitled deal')}</h2><p>${esc([who,sourceWord(d.source)].filter(Boolean).join(' · '))}</p></div><button type="button" class="dp-x" data-dp="close" data-k="x" aria-label="Close">×</button></div>
     <div class="dp-body">
@@ -3297,12 +3298,15 @@ async function openDeal(id,opts){
     // "last contacted", so the drawer + card refresh after saving.
     let qlKind='call';
     const qlKinds=$('qlKinds'); if(qlKinds) qlKinds.querySelectorAll('.kb').forEach(btn=>btn.onclick=()=>{qlKind=btn.dataset.k;const sv=$('qlSave');if(sv)sv.textContent=logLabel(qlKind);qlKinds.querySelectorAll('.kb').forEach(x=>{x.classList.toggle('on',x===btn);x.setAttribute('aria-pressed',x===btn?'true':'false');});const ta=$('qlBody');if(ta)ta.placeholder=qlKind==='note'?'What do you want to remember about this deal?':'What happened? (optional for a call, email, or meeting)';});
+    // sales item 464: a day nobody changed means today, by the clock when it's asked, and the box says so when somebody comes back to write
+    const qlDay=()=>{const b=$('qlDate');if(b&&b.value===b.defaultValue)b.value=b.defaultValue=b.max=ddsDate.ymd();return b?dayAtNoon(b.value):undefined;};
+    const qlTa=$('qlBody'); if(qlTa) qlTa.addEventListener('focus',qlDay);
     // sales item 85: "Follow up on [day]" adds a to-do on the deal in the same step (Tomorrow and Next week fill the day)
     $('detailInner').querySelectorAll('[data-fu]').forEach(b=>b.onclick=()=>{const f=$('qlFollow');if(f){f.value=localYmd(Date.now()+Number(b.dataset.fu)*86400000);ddsAmount.beside(f,'');f.focus();}});
     const qlSave=$('qlSave'); if(qlSave) qlSave.onclick=async()=>{const ta=$('qlBody');const body=(ta&&ta.value.trim())||'';if(qlKind==='note'&&!body){toast('Write a short note.',true);if(ta)ta.focus();return;}
       if(!wholeDates(qlSave.closest('.qlog')))return;
       const fu=($('qlFollow')&&$('qlFollow').value)||'',who=(c&&(c.name||c.email))||'';
-      qlSave.disabled=true;try{const r=await api('/sales/deals/'+id+'/activity','POST',{kind:qlKind,body,occurred_at:dayAtNoon($('qlDate')&&$('qlDate').value),...(fu?{follow_up:fu,follow_up_title:'Follow up'+(who?' with '+who:'')}:{})});
+      qlSave.disabled=true;try{const r=await api('/sales/deals/'+id+'/activity','POST',{kind:qlKind,body,occurred_at:qlDay(),...(fu?{follow_up:fu,follow_up_title:'Follow up'+(who?' with '+who:'')}:{})});
         const f=r&&r.data&&r.data.follow_up;toast(fu?(f&&f.id?'Logged, and a to-do to follow up on '+niceDay(fu)+'.':'Logged. The follow-up to-do didn’t save: add it from To-dos.'):'Logged',!!(fu&&!(f&&f.id)));openDeal(id);load();}catch(e){toast(nice(e),true);qlSave.disabled=false;}};
     // ONE send path per doc-kind (reused by the list buttons, "Save & send", and
     // the convert gate's "send first"). It records the link in LINKS, copies it,
@@ -3338,6 +3342,9 @@ async function openDeal(id,opts){
     $('detailInner').querySelectorAll('[data-send-proposal]').forEach(b=>b.onclick=async()=>{if(!(await askSend('proposal')))return;b.disabled=true;try{await sendProposalById(b.dataset.sendProposal);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // Phase 3 (stage-aware): the won deal's headline verb opens the invoice form
     const wi=$('wonInvoice'); if(wi)wi.onclick=()=>{showDealTab('billing');const b=$('sendInvoice');if(b){b.scrollIntoView({block:'center',behavior:'smooth'});b.click();}};
+    // sales item 488: the deal's own title in this agreement, changed on a press (agreement-kit.js). `write`: it isn't saved yet; `goes`: the proposal in the same link
+    const workAsked=(k,write,goes)=>!k||typeof k.body!=='string'||askWorkName(k,d,c,goes?proposalHeadOf(goes):workOf(data.proposals,k.agrees),write||(async(x)=>{try{await api('/sales/deals/'+id+'/contracts','POST',{draft:{id:k.id,...x}});Object.assign(k,x,{moved:true});return true;}catch(e){toast(nice(e),true);return false;}}));
+    const keptBack=(k)=>{if(k&&k.moved)openDeal(id);};   // not sent after all: the draft shows its new words
     // Sending a SAVED draft is the other half of the blanks guard — the draft may
     // have been seeded weeks ago and never completed. The deal read carries each
     // agreement's body for exactly this check. If the body is MISSING (review F2:
@@ -3357,7 +3364,8 @@ async function openDeal(id,opts){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
       if(!(await askCorrectedDeposit(data.deposit_next,b.dataset.sendContract,k&&k.agrees))){toast('Not sent. Nothing changed.');return;}
-      if(!(await askSend('agreement')))return;
+      if(!(await workAsked(k)))return;
+      if(!(await askSend('agreement')))return keptBack(k);
       b.disabled=true;try{await sendContractById(b.dataset.sendContract);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // ONE LINK: send the proposal AND the agreement in one go (POST /sales/deals/
     // :id/send). The agreement's blanks guards run exactly as they do for its own
@@ -3373,7 +3381,8 @@ async function openDeal(id,opts){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
       if(!(await askCorrectedDeposit(data.deposit_next,sb.dataset.con,k&&k.agrees))){toast('Not sent. Nothing changed.');return;}
-      if(!(await askSend('both')))return;
+      if(!(await workAsked(k,null,(data.proposals||[]).find(x=>x.id===sb.dataset.prop))))return;
+      if(!(await askSend('both')))return keptBack(k);
       sb.disabled=true;
       try{
         const r=await api('/sales/deals/'+id+'/send','POST',{proposal_id:sb.dataset.prop,contract_id:sb.dataset.con});
@@ -3661,6 +3670,7 @@ async function openDeal(id,opts){
           if(!(await confirmHalfAndHalf(v.body,dealParts(data.proposals,AG))))throw new Error('Not sent — make the agreement’s payment wording match the parts first.');
           if(!(await confirmPriceMismatch(d,data.proposals,AG)))throw new Error('Not sent — make the deal’s value and the proposal agree first.');
           if(!(await askCorrectedDeposit(DEP,'')))throw new Error('Not sent. Nothing changed.');
+          await workAsked({...v,agrees:AG},async(x)=>{titleEl.value=x.title;bodyEl.value=x.body;return !!Object.assign(v,x);});
           if(!(await askSend('agreement')))throw Object.assign(new Error(''),{quiet:true});
           const cid=await saveCon(v);await sendContractById(cid);}}});
       // An agreement form should never open as a blank page. PRECEDENCE:
@@ -3722,8 +3732,7 @@ async function openDeal(id,opts){
         };
       }
       if(bodyEl&&!bodyEl.value){
-        const who=((c&&c.name)||d.title||'').trim();
-        if(titleEl&&!titleEl.value)titleEl.value=who?('Service agreement — '+who):'Service agreement';
+        if(titleEl&&!titleEl.value)titleEl.value=agreementTitle(c);
         bodyEl.style.minHeight='260px'; // a full-page agreement — let it breathe
         (async()=>{
           const vals=await valsFor(); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)

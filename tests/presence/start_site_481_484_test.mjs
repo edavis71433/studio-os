@@ -122,9 +122,9 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
     // builder item 772 (review Dec 13, 25 #13): each service as the owner typed it ("botox" read careless)
     ['Leak repair, Water heaters and Drain cleaning in Burbank, CA.', 'LED lighting and Wiring.', '']);
   const LONG = 'We have been fixing pipes in this valley for three generations, we answer the phone ourselves, we show up when we say we will, and we leave every kitchen cleaner than we found it.';
-  eq('A4: their words go under the name when they fit its 140, else whole as the opening’s second line, never cut', [NS.ownWordsPlace(ABOUT.different), NS.ownWordsPlace(LONG), NS.ownWordsPlace('  ')],
+  eq('A4: their words go under the name when they are short, else whole as the opening’s second line, never cut', [NS.ownWordsPlace(ABOUT.different), NS.ownWordsPlace(LONG), NS.ownWordsPlace('  ')],
     [{ tagline: ABOUT.different }, { opening_more: LONG }, {}]);
-  ok('A4b: the limits are the tagline’s 140 and the second line’s 300', NS.TAGLINE_MAX === 140 && NS.OPENING_MORE_MAX === 300 && LONG.length > 140 && LONG.length <= 300);
+  ok('A4b: the second line holds 300', NS.OPENING_MORE_MAX === 300 && LONG.length > 140 && LONG.length <= 300);
   const layout = PL.listReadyPages().find((p) => p.key === 'book_a_visit').blocks;
   const blocks = NS.bookingPageBlocks(['Leak repair', 'Water heaters']);
   const cards = blocks.find((b) => b.type === 'cards');
@@ -187,6 +187,7 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const id = r.body.data?.site_id;
   const st = r.body.data?.start || {};
   ok('D1: the site is made, and says what its answers put on it', r.status === 201 && st.services === 3 && st.area && st.line && st.description && st.booking?.page === true && st.booking?.types === 3 && st.blog === 'post' && st.photos === 0, JSON.stringify(r.body).slice(0, 400));
+  eq('D1b: builder item 873: and what this kind of business’s pages call what it offers', [r.body.data?.words?.one, r.body.data?.words?.many, r.body.data?.words?.category], ['service', 'services', 'Services']);
   const ident = live('presence_identity', id)[0] || {};
   ok('D2: their words open the home page, the town is where it works, the description is their own words joined', ident.tagline === ABOUT.different && ident.service_area === 'Burbank, CA' && ident.description === 'Drain cleaning, Water heaters and Leaks in Burbank, CA.', JSON.stringify(ident));
   const loc = live('presence_locations', id)[0] || {};
@@ -209,6 +210,12 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const accepted = db.tables.presence_change_events.filter((e) => e.site_id === id && /^Accepted a drafted proposal/.test(String(e.summary)));
   ok('D8b: the change log names what landed, and no update when the post was taken out', accepted.length === 1 && !/an update/.test(accepted[0].summary) && /business copy/.test(accepted[0].summary), JSON.stringify(accepted.map((e) => e.summary)));
   ok('D8: item 481: the first draft merges its services into theirs, keeps their words under the name, and adds no post unticked', d.status === 200 && offs2.length === 3 && ident2.tagline === ABOUT.different && live('presence_posts', id).length === 1 && stockSearches === before, `${d.status} ${offs2.length} ${ident2.tagline} posts ${live('presence_posts', id).length}`);
+}
+{
+  // builder item 873: a shop's pages say Products, a café's Menu, and Restaurant Classic says Menu whatever the business
+  const said = async (body) => { seed(); const w = (await newSite({ business_name: 'Fern Hill', about: ABOUT_D, ...body })).body.data?.words; return [w?.one, w?.many, w?.category]; };
+  eq('D8c: the words of a shop, a café, and any business on the restaurant design', [await said({ template_slug: 'meadow', industry_key: 'florist' }), await said({ template_slug: 'meadow', industry_key: 'coffee_shop' }), await said({ template_slug: 'restaurant-classic', industry_key: 'plumber' })],
+    [['product', 'products', 'Products'], ['menu item', 'menu items', 'Menu'], ['menu item', 'menu items', 'Menu']]);
 }
 {
   seed();

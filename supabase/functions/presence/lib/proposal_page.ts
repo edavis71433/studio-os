@@ -28,7 +28,7 @@ export const SECTION_KINDS = ['asked', 'do', 'when', 'price', 'letter', 'about',
 export type SectionKind = typeof SECTION_KINDS[number];
 export const DESIGN_INFO: Record<DesignKey, { name: string; blurb: string; sections: SectionKind[] }> = {
   photo: { name: 'Photo cover', blurb: 'Their business in a big photo, editorial words, numbered sections.', sections: ['asked', 'do', 'when', 'price'] },
-  colour: { name: 'Studio colour', blurb: 'Your colour across the top, big type, bold cards.', sections: ['asked', 'do', 'when', 'price'] },
+  colour: { name: 'Studio color', blurb: 'Your color across the top, big type, bold cards.', sections: ['asked', 'do', 'when', 'price'] },
   letter: { name: 'Simple letter', blurb: 'A short letter from you, then the price. Calm and quick.', sections: ['letter', 'price'] },
 };
 /** What each ready-made section is called on the studio's Add a section menu. */

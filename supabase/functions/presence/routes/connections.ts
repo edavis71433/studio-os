@@ -194,6 +194,8 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
  *  ask (a re-ask retires the earlier link); without it, the pending rows alone
  *  (a sign-in on the way may have dropped the query string). */
 export async function handleConnectionAskStatus(req: Request, site: SiteRow, cors: Record<string, string>) {
+  // builder item 1084: a past client is asked for nothing, and Connect could only be refused
+  if (await import('../lib/portal_closing.ts').then((m) => m.workEnded(site))) return json({ data: { providers: [], asked_at: null, asked_by: '' } }, 200, cors);
   const token = new URL(req.url).searchParams.get('token') || '';
   const pendingQ = await svc(`presence_connections?site_id=eq.${site.id}&status=eq.pending&provider_key=in.(${ASKABLE_PROVIDERS.join(',')})&select=provider_key,config`);
   let pending = rowsOf(pendingQ);

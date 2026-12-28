@@ -53,9 +53,9 @@ export async function dropUnheldLink(inv: { id: unknown; site_id: unknown }, lin
  *  link asks for (two Sends at once hold the same link, and both keep it). False: a payment was recorded, or the amount
  *  changed, while Stripe was making it, so the link is switched off and nobody is asked for the old amount. Throws when it
  *  couldn't be saved, as a link that couldn't be made does: the next press gets the same one back from Stripe. */
-export async function keepPayLink(inv: { id: unknown; site_id: unknown; amount_cents: unknown }, link: { url: string; id: string }): Promise<boolean> {
+export async function keepPayLink(inv: { id: unknown; site_id: unknown; amount_cents: unknown; first_sent_at?: unknown }, link: { url: string; id: string }): Promise<boolean> {
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&deleted_at=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents))}&or=(stripe_payment_link_id.is.null,stripe_payment_link_id.eq.${encodeURIComponent(link.id)})&select=id`,
-    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, ...(inv.first_sent_at ? {} : { updated_at: new Date().toISOString() }) }) });   // the moment, so a run of the job knows a press is at it (sales item 460). Not for one that went out before: Send reads it as sent a moment ago
   if (!up.ok || !Array.isArray(up.json)) throw new Error('link_not_saved');
   if (up.json[0]) return true;
   await deactivatePaymentLink(link.id).catch(() => false);

@@ -120,7 +120,7 @@
   /* ── the deal stage bar and its What to do now note: deal-path.js brings their rules (builder item 102) ── */
   /* ── builder item 241: a customer's two next steps, each on its own (Figma: Customers… items 241 and 102) ── */
   #custsteps:empty{display:none}
-  .cs-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,372px);gap:16px;margin-top:var(--dds-s4,16px)}
+  .cs-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,372px);gap:16px;margin-top:var(--dds-s4,16px)}.cs-row>section{margin-top:0}
   .cs-card{border-radius:20px;padding:24px 26px;display:flex;flex-direction:column;gap:8px;min-width:0}
   .cs-card.plain{background:var(--card);border:1px solid var(--line)}
   .cs-card.bold{background:linear-gradient(110deg,#5b2fc7,#8b5cf6);color:#fff;flex-direction:row;align-items:center;gap:24px}
@@ -176,8 +176,9 @@
   .end-step.done .end-txt b{color:var(--soft)}
   .end-w{font-size:13.5px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere}
   .end-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-  .end-btns .cs-go{min-height:44px;padding:0 18px;font-size:14px}
+  .end-btns .cs-go{min-height:44px;padding:6px 18px;font-size:14px}
   .end-btns .cs-go.main{background:var(--p);color:#fff;border-color:var(--p)}
+  .end-day{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.end-day input{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);background:var(--card);color:var(--ink)}
   .end-err{margin:4px 0 0;font-size:13px;color:var(--dds-bad,#b42318)}
   .statuschip.leaving,.statuschip.ended{background:var(--warn-soft,#fdf3dc);color:var(--warn,#7a5a12)}
   .statuschip.past{background:var(--line);color:var(--soft)}
@@ -210,11 +211,12 @@
   :is(#endDlg,#perDlg) .endsub{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
   :is(#endDlg,#perDlg) label{font-size:13px;font-weight:600;color:var(--soft)}
   :is(#endDlg,#perDlg) input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);min-height:44px}
+  #perDlg .pf-rcpt{margin:0;min-height:44px;font-size:14px;gap:10px;color:var(--ink)}#perDlg .pf-rcpt input{min-height:0;padding:0;flex:none;margin:0}#perDlg small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
   :is(#endDlg,#perDlg) .enderr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
   :is(#endDlg,#perDlg) .endfoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
   :is(#endDlg,#perDlg) .endfoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
   .end-acts .cs-go{white-space:nowrap}
-  @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
+  @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go,.end-day,.end-day input{width:100%}}
 
   /* ── two-region body ── */
   .body:where(#main *){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
@@ -310,7 +312,10 @@
   .ti-main{flex:1;min-width:0}
   .ti-head{display:flex;align-items:baseline;gap:var(--dds-s2,8px);width:100%;border:none;background:none;font-family:inherit;font-size:13.5px;color:var(--ink);text-align:left;padding:0;min-width:0}
   button.ti-head{cursor:pointer}
-  .ti-title{font-weight:600;min-width:0}
+  .ti-title{font-weight:600;min-width:0;overflow-wrap:anywhere}
+  .ti-job{font-weight:400;color:var(--soft)}   /* sales item 462: the job a line was on */
+  @media (max-width:480px){.ti-head{flex-wrap:wrap;row-gap:2px}.ti-title{max-width:calc(100% - 18px)}.ti-title .ti-job{display:block}.ti-title .ti-job span{display:none}}   /* on a phone it has a line of its own */
+  .which{margin:10px 0 0;font-size:13.5px;color:var(--soft);overflow-wrap:anywhere}
   .ti-car{color:var(--faint);font-size:10px;flex:0 0 auto}
   .ti-meta{font-size:12px;font-weight:500;border-radius:999px;padding:1px var(--dds-s2,8px);background:var(--bg);border:1px solid var(--line);color:var(--faint);white-space:nowrap;flex:0 0 auto}
   .ti-body{font-size:13.5px;color:var(--soft);white-space:pre-wrap;margin-top:var(--dds-s1,4px);border-left:2px solid var(--line);padding-left:10px}
@@ -319,7 +324,7 @@
   .ti-body .note-acts button{font-size:11.5px;padding:var(--dds-s1,4px) var(--dds-s2,8px)}
   .ti-body .note-acts [data-logedit]{min-height:44px;min-width:44px;font-size:13px}   /* sales item 186 */
   .ti-when{font-size:11.5px;color:var(--faint);white-space:nowrap;flex:0 0 auto;padding-top:2px}
-  .ti a.ti-link{color:var(--p);text-decoration:none;font-size:12px;font-weight:600}
+  .ti a.ti-link{color:var(--p);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap;flex:none}
   .ti a.ti-link:hover{text-decoration:underline}
 
   textarea{width:100%;font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s3,12px) var(--dds-s3,12px);resize:vertical;min-height:70px}
@@ -384,7 +389,8 @@
      window, so its rows aren't cut to "Request dep…" and the page gets no sideways scroll bar */
   .more-menu{position:absolute;top:calc(100% + 4px);right:0;z-index:5;min-width:200px;max-width:min(320px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--dds-shadow-pop,0 8px 28px rgba(21,20,26,.12));padding:var(--dds-s1,4px);display:flex;flex-direction:column}
   .more-menu[hidden]{display:none}
-  .more-menu .abtn{border:none;background:transparent;justify-content:flex-start;border-radius:var(--dds-r-sm,6px);height:34px;width:100%;box-shadow:none}
+  .more-menu .abtn{border:none;background:transparent;justify-content:flex-start;border-radius:var(--dds-r-sm,6px);height:auto;min-height:34px;width:100%;box-shadow:none;text-align:left}
+  #act-menu{width:max-content}#act-menu .abtn{padding-block:6px}   /* sales item 453: a row that names somebody can be long: one line while there's room, and the row grows when it wraps */
   .more-menu .abtn:hover{background:var(--bg)}
   /* tabs + sections */
   .tabs button{font-size:13.5px;padding:var(--dds-s2,8px) var(--dds-s3,12px);border-bottom-width:2px}
@@ -477,6 +483,7 @@
     #hlpanel .hl-panel{display:flex;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
     #hlpanel .hl{flex:0 0 158px;scroll-snap-align:start;border-bottom:0;border-right:1px solid var(--line)}
     #hlpanel .hl.wide{flex-basis:250px}
+    #hlpanel .hl.say{flex-grow:1}#hlpanel .say .hl-v{white-space:normal}   /* builder item 1121: a word, not a figure, reads whole */
     #hlpanel .hl:last-child{border-right:0}
   }
   @media (max-width:760px){.rec-head .actbar{flex:1 1 100%;justify-content:flex-start}}
@@ -523,11 +530,10 @@
   .sc-dl>div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px}
   .sc-dl dt{color:var(--soft)} .sc-dl dd{margin:0;font-weight:600;text-align:right}
   .sc-none{font-size:13px;margin:0}
-  @media (pointer:coarse){.sc-link{min-height:44px;display:inline-flex;align-items:center}}
+  #msgInvite{margin-top:8px}
+  @media (pointer:coarse){.sc-link,#msgInvite{min-height:44px;display:inline-flex;align-items:center}}
   @media (pointer:coarse){.cs-else{min-height:44px}}   /* builder item 98: the steps card's "lives somewhere else?" (item 241) is a full tap */
   /* sales item 93: the hand-over pack for a client who leaves */
-  #handoverDlg{margin:auto;border:none;border-radius:20px;padding:0;width:min(620px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
-  #handoverDlg::backdrop{background:rgba(23,21,34,.42)}
   /* sales item 176: the receipt on a cost, from the studio's own Files or uploaded there */
   .co-rcpt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;font-size:13.5px}
   .co-rcpt .rc-name{flex:1 1 100%;color:var(--soft)}
@@ -541,20 +547,6 @@
   #rcptDlg li button{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;text-align:left;font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
   #rcptDlg li img{width:36px;height:36px;object-fit:cover;border-radius:6px;flex:none}
   #rcptDlg .muted{margin:0 0 12px}
-  #handoverDlg form{padding:24px 24px 20px}
-  #handoverDlg h2{margin:0 0 4px;font-size:20px;font-weight:700;color:var(--ink);opacity:1}
-  #handoverDlg h2:focus{outline:none}
-  #handoverDlg .hosub{margin:0 0 14px;color:var(--soft);font-size:14px}
-  #handoverDlg ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-  #handoverDlg li{display:grid;grid-template-columns:38px 1fr;gap:12px;align-items:start}
-  #handoverDlg .hoic{width:38px;height:38px;border-radius:12px;background:var(--p-soft);color:var(--p);display:grid;place-items:center}
-  #handoverDlg .hoic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  #handoverDlg b{display:block;font-size:14px}
-  #handoverDlg li span{font-size:13px;color:var(--soft)}
-  #handoverDlg .hofoot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:18px}
-  #handoverDlg .hofoot .note{flex:1 1 180px;font-size:12.5px;color:var(--faint)}
-  #handoverDlg .hofoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
-  #handoverDlg .hoerr{color:var(--bad,#b32929);font-size:13.5px;margin:12px 0 0}
   /* builder item 794: Their data, on a person's Details (the Erase dialog's own look is in person-data.js) */
   .pdacts{display:flex;gap:10px;flex-wrap:wrap}.pdacts button{min-height:44px}
 </style>
@@ -803,6 +795,8 @@ async function loadRecord(){
   if(r.status===403){ $('main').innerHTML=`<div class="center"><h2>This lives in your studio workspace.</h2><p class="muted">${esc((r.body&&r.body.message)||'Only your studio can open a client record.')}</p></div>`; return; }
   if(!r.ok){ trouble(); return; }
   REC=r.body.data||{};
+  // builder item 1039: an address that names nobody any more (an older email's, a bookmark's) drew an empty "Client, Prospect"
+  if(!(REC.sections||{}).overview&&!Object.values(REC.identity||{}).some(Boolean)){$('main').innerHTML='<div class="center"><h2>This isn’t here any more.</h2><p class="muted" style="margin-bottom:18px">If it was deleted in the last 30 days, it’s in <a class="link" href="/recently-deleted.html">Recently deleted</a>.</p><p><a class="link" href="/customers.html">Go to Customers</a></p></div>';return;}
   // sales review item 38: the studio's own stage names, read at studio level (they live on the studio's site)
   if(!STAGE_NAMES_ASKED){STAGE_NAMES_ASKED=true;apiAg('/sales/stages').then(s=>{const nts=s.ok&&s.body&&s.body.data&&s.body.data.notes;if(nts&&typeof nts==='object'){STAGE_NOTES=nts;STAGE_NOTES_CUSTOM=s.body.data.notes_custom||{};try{renderPath();}catch(_){}}const chs=s.ok&&s.body&&s.body.data&&s.body.data.chances;if(chs&&typeof chs==='object'){STAGE_CHANCE=chs;try{renderHighlights();renderSummaryCards();}catch(_){}}const l=s.ok&&s.body&&s.body.data&&s.body.data.labels;if(l&&Object.keys(l).some(k=>l[k]!==STAGE_LABEL[k])){Object.assign(STAGE_LABEL,l);try{renderPath();if(TAB)showTab(TAB,true);}catch(_){}}}).catch(()=>{});}
   // Canonical addressing: a converted customer is addressed by their SITE so the
@@ -816,13 +810,17 @@ async function loadRecord(){
   // builder item 83: in one of your own businesses ?client= names that business, so the record keeps its address
   if(canon.key==='client' && canon.value && QP().get('client')!==canon.value && !ownBusiness()){
     const q0=QP(), id=REC.identity||{}, to=new URLSearchParams({client:canon.value});
-    if(q0.get('deal')||q0.get('project')){if(id.deal_id)to.set('deal',id.deal_id);if(id.project_id)to.set('project',id.project_id);}
+    if(q0.get('deal')&&id.deal_id)to.set('deal',id.deal_id);
+    if((q0.get('deal')||q0.get('project'))&&id.project_id)to.set('project',id.project_id);   // a project's link names no deal, or the record would be about that deal's person
+    if(canon.contact)to.set('contact',canon.contact);   // sales item 453: somebody of theirs who isn't the main contact
     const t=q0.get('tab')||REC.default_tab||''; if(t)to.set('tab',t);
     if(q0.get('act'))to.set('act',q0.get('act'));
     if(q0.get('next'))to.set('next',q0.get('next'));   // round ten: Home's and the Pipeline's way to the next step rides the hop too
     if(q0.get('then'))to.set('then',q0.get('then'));   // builder item 810: a project's Wrap up link (?then=end) rides it too, or End our work together never opened
     location.replace(location.pathname+'?'+to.toString()); return;
   }
+  // sales item 453: an address that names somebody who has left the customer since, or was merged, says who the record is about now
+  {const q=QP(),id=REC.identity||{},was=q.get('contact');if(was&&id.client_id&&id.contact_id!==was&&(q.get('client')||q.get('client_id'))){if(canon.contact)q.set('contact',canon.contact);else q.delete('contact');history.replaceState(null,'',location.pathname+'?'+q.toString());}}
   const want=QP().get('tab');
   if(want==='messages')FOCUS_COMPOSER=true;
   const avail=availTabs();
@@ -844,6 +842,8 @@ async function loadRecord(){
 // ── the record shell: header + highlights + Path + two-region body ──────────
 // the avatar, the name and the line under it — drawn by renderShell, and again after an edit
 // of the contact (B18: the form showed the new name while the header kept the old one)
+// builder item 1063: who this page shows, the surest name first, then every other one: what keeps them one place among the recent records
+function recRefs(id){return [['client_id',id.client_id],['contact',id.contact_id],['deal',id.deal_id],['project',id.project_id],['client',id.customer_site_id]].filter(x=>x[1]).map(x=>x.join(':')).join(',');}
 function recWhoHtml(){
   const hd=REC.header||{}; const nm=hd.name||'Client'; const isCust=hd.status==='customer';
   const bits=[];
@@ -855,7 +855,7 @@ function recWhoHtml(){
   const initials=String(nm).split(/\s+/).map(w=>Array.from(w).find(ch=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(ch))||'').filter(Boolean).slice(0,2).map(ch=>{const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';   // batch C: an emoji or "ß" stays whole; a word's first letter, never a bracket
   return `<div class="obj-ic ${isCust?'customer':''}" aria-hidden="true">${esc(initials)}</div>
       <div class="rec-who">
-        <h1 id="pagehead" tabindex="-1">${esc(nm)}</h1>
+        <h1 id="pagehead" tabindex="-1" data-rec="${esc(recRefs(REC.identity||{}))}">${esc(nm)}</h1>
         <div class="rec-sub">${endChipHtml(isCust)}${bits.length?' <span>'+bits.join(' <span class="sep">·</span> ')+'</span>':''}</div>
       </div>`;
 }
@@ -879,6 +879,18 @@ function backTo(){
   const contactOnly=!!(REC&&REC.header&&REC.header.status==='contact'&&!(REC.identity&&REC.identity.client_id));
   return contactOnly?{href:'/contacts.html',label:'Contacts'}:{href:'/customers.html',label:'Customers'};
 }
+// sales item 462: the path, the boxes and the tabs are about one of their deals, and Activity about all of them. This says
+// which one, and opens the others. A server that doesn't name them yet reads one deal's history, so it waits for the names
+function whichJobHtml(){
+  const all=REC.related_deals||[],on=all.find(r=>r.id===idParams().deal);
+  if(all.length<2||!on||!on.name||!hasActivity())return '';
+  const name=(r)=>esc(r.name),rest=all.filter(r=>r!==on),few=rest.length>4?rest.slice(0,3):rest;
+  const words=few.map(r=>{const q=QP();['project','contact','act','next','then'].forEach(k=>q.delete(k));q.set('deal',r.id);return `<a class="link" href="${esc(location.pathname+'?'+q)}">${name(r)}</a>`;});
+  if(few.length<rest.length)words.push(`<button type="button" class="link-btn" id="moreDeals">${rest.length-few.length} more</button>`);
+  const last=words.pop();
+  return `<p class="which" id="whichjob">You’re looking at <b>${name(on)}</b>. Their other deal${rest.length>1?'s':''}: ${words.length?words.join(', ')+' and ':''}${last}. Activity shows ${rest.length>1?'them all':'both'}.</p>`;
+}
+const jobSpan=(x)=>x.job?`<span class="ti-job"><span> · </span>${esc(x.job)}</span>`:'';
 function renderShell(){
   const avail=availTabs();
   const tabsHtml=avail.map(t=>`<button data-tab="${t}"${t===TAB?' class="on"':''} role="tab" id="tab-${t}" aria-selected="${t===TAB?'true':'false'}" tabindex="${t===TAB?'0':'-1'}" aria-controls="tabbody">${TAB_LABEL[t]}</button>`).join('');
@@ -891,6 +903,7 @@ function renderShell(){
       ${recWhoHtml()}
       <div id="actbar" class="actbar" role="toolbar" aria-label="Actions for this client"></div>
     </div>
+    ${whichJobHtml()}
     <div id="pathwrap"></div>
     <div id="hlpanel"></div>
     <div id="newowner"></div>
@@ -911,6 +924,7 @@ function renderShell(){
       </aside>
     </div>`;
   document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.getAttribute('data-tab'))));
+  const md=$('moreDeals');if(md)md.addEventListener('click',()=>{showTab('deal');const l=$('allDeals');if(l)l.scrollIntoView({block:'nearest'});});
   // E2: the record-section tablist honors the arrow-key contract — arrows move
   // focus AND selection, Home/End jump, roving tabindex (showTab keeps it).
   const tl=document.querySelector('.tabs[role=tablist]');
@@ -965,20 +979,38 @@ function renderNewOwner(){
 const phoneWords=(p)=>{if(globalThis.ddsPhoneWords)return globalThis.ddsPhoneWords(p);const s=String(p||'').trim(),d=s.replace(/\D/g,''),t=d.length===11&&d[0]==='1'?d.slice(1):d;return t.length===10&&/^[\d\s().+-]+$/.test(s)?'('+t.slice(0,3)+') '+t.slice(3,6)+'-'+t.slice(6):s;};
 const fmtDay=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString([], {month:'short',day:'numeric'}):'';};
 let INVITE_OPEN=new URLSearchParams(location.search).get('invite')==='1',ELSE_OPEN=false;   // builder item 563: a project's Invite them opens the invite at once
+// Sales item 466: what is written to somebody never invited to their portal reaches nobody: there is nowhere to read it, and
+// no email goes, not even to an address on their contact (gets_email). It said "Sent." The words stand by the box and after Send.
+const unheard=()=>{const p=CUST&&CUST.portal;return!!p&&p.state==='none'&&!(p.gets_email===undefined?p.email:p.gets_email);};
+const leavingNow=()=>!!(ENDING&&ENDING.ending);   // sales item 465: a last day is set (or has passed)
+const cantSee=()=>leavingNow()?'They were never invited to their portal, so they can’t see it.':'They can’t see it until they’re invited to their portal.';
+function paintUnheard(){
+  const on=unheard(),n=$('msgNote'),h=$('notehint');
+  if(n)n.innerHTML=on?`<p class="muted" id="msgUnheard">${cantSee()}</p>${CUST.offers&&CUST.offers.invite&&!leavingNow()?'<button type="button" class="abtn" id="msgInvite">Invite to their portal</button>':''}`:'';
+  const b=$('msgInvite');if(b)b.addEventListener('click',()=>{INVITE_OPEN=true;renderCustSteps();const e=$('csEmail');if(e){e.focus();e.select();}});
+  if(h)h.textContent=NEWAUD!=='shared'?'Internal notes stay with your studio.':on?cantSee():'The client will see this note.';
+}
 function renderCustSteps(){
+  paintUnheard();
   const host=$('custsteps'); if(!host)return;
   if(!CUST||!CUST.website||!CUST.portal){host.innerHTML='';return;}
   const w=CUST.website, p=CUST.portal, o=CUST.offers||{}, biz=CUST.business_name||(REC&&REC.header&&REC.header.name)||'them';
+  // sales item 465: a customer who is leaving, or has left, is not asked for anything: what is true, in a quiet card
+  const quiet=(id,k,t,words)=>`<section class="cs-card plain" aria-labelledby="${id}"><span class="cs-k">${k}</span><h2 class="cs-t" id="${id}">${t}</h2><p class="cs-p">${words}</p></section>`;
+  const left=leavingNow();
   let web='';
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
   // round ten (builder item 812): when the next step card is Start building, it is the one button for their website
+  else if((w.state==='none'||w.state==='workspace')&&(left||o.create_website===false))web=quiet('csWebT','Their website','No website was made here','There’s nothing of theirs to take down.');
   else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We check it every 15 minutes and watch its domain’s renewal date. Before a domain of their own runs out, we email them and you. Nothing is published, and nothing is sent now.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
   // builder item 522: Move this website here builds their new site here and keeps this address on file
-  else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
-  else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
+  else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites&&!left?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites&&!left?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
+  else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:left?'Made, and never published.':'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
   let por='';
   const email=p.email||'';
-  if(o.invite){
+  if(p.state==='none'&&(left||o.invite===false))por=quiet('csPorT','Their client portal','Never invited','They have no sign-in to close.');
+  else if(o.invite_again===false&&(p.state==='waiting'||p.state==='expired'))por=quiet('csPorT','Their client portal',p.invited_at?'Invited '+esc(fmtDay(p.invited_at)):'Invited','They never opened it, and it has closed.');
+  else if(o.invite){
     por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">Not invited yet</h2><p class="cs-p">Their own sign-in, with their project, messages, files and invoices. Invite them when you’re ready, with or without a website.</p>`
       +(INVITE_OPEN?`<form class="cs-form" id="csInvite"><label for="csEmail">Their email</label><input id="csEmail" type="email" maxlength="160" autocomplete="off" value="${esc(email)}"><div class="cs-acts"><button type="submit" class="cs-go" id="csSend">Send the invite</button><button type="button" class="cs-go" id="csCancel">Cancel</button></div><p class="cs-msg" id="csInvMsg" role="status"></p></form>`
         :`<div class="cs-acts"><button type="button" class="cs-go" id="csInviteBtn">Invite to their portal</button></div>`)+`</section>`;
@@ -988,7 +1020,11 @@ function renderCustSteps(){
   }else{
     por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">In their portal</h2><p class="cs-p">${p.seen_at?'Last signed in '+esc(fmtDay(p.seen_at))+'.':'They’ve signed in.'}${email?' They sign in as '+esc(email)+'.':''}</p></section>`;
   }
+  // what is typed in either form stays when the cards are drawn again: by the other card's button, or an answer that comes late
+  const typed=['csEmail','csAddr'].map($).filter(i=>i&&i.value!==i.defaultValue),at=(document.activeElement||{}).id;
   host.innerHTML=`<div class="cs-row">${web}${por}</div>`;
+  typed.forEach(i=>{const n=$(i.id);if(n)n.value=i.value;});
+  if(at==='csEmail'||at==='csAddr'){const n=$(at);if(n){n.focus();if(n.value===n.defaultValue)n.select();}}
   const ib=$('csInviteBtn');if(ib)ib.addEventListener('click',()=>{INVITE_OPEN=true;renderCustSteps();const e=$('csEmail');if(e){e.focus();e.select();}});
   const cn=$('csCancel');if(cn)cn.addEventListener('click',()=>{INVITE_OPEN=false;renderCustSteps();const b=$('csInviteBtn');if(b)b.focus();});
   const fm=$('csInvite');if(fm)fm.addEventListener('submit',(e)=>{e.preventDefault();sendInvite($('csSend'),($('csEmail').value||'').trim());});
@@ -1006,6 +1042,7 @@ async function watchElsewhere(btn,address){
   if(!r.ok){btn.disabled=false;btn.textContent='Watch it';if(msg){msg.textContent=(r.body&&r.body.message)||'That didn’t save just now. Please try again.';msg.className='cs-msg bad';}return;}
   ELSE_OPEN=false;
   toast('Their website’s address is on file: '+((r.body&&r.body.data&&r.body.data.address)||address)+'.');
+  if(PROFILE)loadProfile().catch(()=>{});   // builder item 1121: the top of the page names their website too
   const again=await apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id));
   if(again.ok&&again.body&&again.body.data)CUST=again.body.data;
   renderCustSteps();
@@ -1075,7 +1112,8 @@ function renderSummaryCards(){
     const live=inv.filter(v=>invState(v)).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
     const rp=retainerPaidNow();   // item 108 (J4): the retainer's payments are money on the record too
     const rows=live.slice(0,rp.cents?3:4).map(v=>{const st=invState(v);
-      const chip=st==='paid'?'<span class="sc-chip good">Paid</span>':st==='overdue'?'<span class="sc-chip bad">Overdue</span>':st==='processing'?'<span class="sc-chip">On its way</span>':v.due_date?`<span class="sc-chip warn">Due ${esc(dueLabel(v.due_date))}</span>`:'<span class="sc-chip">Open</span>';
+      // sales item 449: the Invoices tab's own word (Not sent yet, Refunded, Disputed); only one that went and still waits says its day, or Open
+      const due=st==='upcoming'&&v.due_date,chip=`<span class="sc-chip ${due?'warn':MONEY_TONE[st]}">${st==='processing'?'On its way':due?'Due '+esc(dueLabel(due)):st==='upcoming'?'Open':MONEY_WORD[st]}</span>`;
       return `<li><span class="sc-t">${esc(v.title||'Invoice')}</span><b>${esc(fmtC(v.amount_cents))}</b>${chip}</li>`;}).join('')
       +(rp.cents?`<li><span class="sc-t">Retainer · ${rp.count} payment${rp.count===1?'':'s'}</span><b>${esc(fmtC(rp.cents))}</b><span class="sc-chip good">Paid</span></li>`:'');
     out.push(`<section class="card sc" aria-labelledby="sc-money"><div class="sc-h"><h2 id="sc-money">Money</h2><button type="button" class="sc-link" data-sc="invoice">Send invoice →</button></div>${rows?`<ul class="sc-list">${rows}</ul>`:`<p class="muted sc-none">${inv.length?'Nothing open or paid.':'No invoices yet.'}</p>`}${inv.length>Math.min(live.length,rp.cents?3:4)?`<button type="button" class="sc-link" data-sc="billing">All ${inv.length} under Invoices →</button>`:''}</section>`);
@@ -1130,6 +1168,7 @@ function renderDetailsCard(){
   if(hd.phone)rows.push([svg('phone'),call(hd.phone)]);
   if(hd.phone2)rows.push([svg('phone'),call(hd.phone2)+' <span class="muted">· second phone</span>']);
   if(hd.job_title)rows.push([svg('person'),esc(hd.job_title)]);
+  const mc=CUST&&CUST.main_contact;if(mc)rows.push([svg('person'),'Main contact: '+esc(mc.name)]);   // sales item 453
   if(hd.company)rows.push([svg('company'),esc(hd.company)]);
   // item 49: a customer with no business name on file gets one line asking for it —
   // it saves as their contact's company, and Customers then leads with it
@@ -1188,6 +1227,8 @@ function renderActions(){
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
   if(timeFor())btns.push({id:'act-time',label:'Log time',on:()=>{if(TIME)TIME.open();else{const h=$('timecard');if(h)h.scrollIntoView({block:'center'});}}});   // sales item 199
   if(CUST&&Array.isArray(CUST.people))btns.push({id:'act-person',label:'Add a person…',on:()=>openAddPerson()});   // sales item 375
+  // sales item 453: a row for each of their other people
+  if(CUST&&CUST.main_contact!==undefined)CUST.people.filter(p=>p.id!==(CUST.main_contact||{}).id).forEach((p,i)=>btns.push({id:'act-main'+i,label:'Make '+(p.name||p.email)+' the main contact',on:()=>makeMain(p)}));
   // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
   if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
   // round ten (builder item 807): moving the stage by hand, and the deal's own next step, are under More
@@ -1218,13 +1259,13 @@ function renderActions(){
   host.innerHTML=front.map(render).join('')+(rest.length?`<div class="more"><button type="button" class="abtn" id="act-more" aria-haspopup="true" aria-expanded="false">More ▾</button><div class="more-menu" id="act-menu" hidden>${rest.map(render).join('')}</div></div>`:'');
   btns.forEach(b=>{if(b.on){const el=$(b.id);if(el)el.addEventListener('click',()=>{closeMore();b.on();});}});
   const mb=$('act-more');
-  if(mb)mb.addEventListener('click',(e)=>{e.stopPropagation();const m=$('act-menu');const open=m.hidden;m.hidden=!open;mb.setAttribute('aria-expanded',open?'true':'false');if(open){placeMore(m);const f=m.querySelector('button,a');if(f)f.focus();}});
+  if(mb)mb.addEventListener('click',(e)=>{e.stopPropagation();const m=$('act-menu');const open=m.hidden;m.hidden=!open;mb.setAttribute('aria-expanded',open?'true':'false');if(open){placeMore(m);const f=m.querySelector('button,a');if(f)f.focus();if($('act-handover'))handoverKit();}});
 }
 // back: Escape hands focus to the More button when it was inside the menu (B21: the menu hid
 // around the focused item and a keyboard user was left on nothing)
 // sales item 154: the menu hangs from the button's right edge; on a phone the More button can wrap to the left of its row,
 // so when that would run off the left of the screen it hangs from the button's left edge instead (and is nudged back in if even that overflows)
-function placeMore(m){m.style.left='';m.style.right='';const vw=document.documentElement.clientWidth;const r=m.getBoundingClientRect();if(r.left<8){m.style.right='auto';m.style.left='0';const r2=m.getBoundingClientRect();if(r2.right>vw-8)m.style.left=Math.round(vw-8-r2.right)+'px';}}
+function placeMore(m){m.style.left='';m.style.right='';const vw=document.documentElement.clientWidth;const r=m.getBoundingClientRect();if(r.left<m.closest('.rec-head').getBoundingClientRect().left){m.style.right='auto';m.style.left='0';const r2=m.getBoundingClientRect();if(r2.right>vw-8)m.style.left=Math.round(vw-8-r2.right)+'px';}}
 function closeMore(back){const m=$('act-menu');const b=$('act-more');if(m&&!m.hidden){const inside=m.contains(document.activeElement);m.hidden=true;if(b){b.setAttribute('aria-expanded','false');if(back===true&&inside)b.focus();}}}
 document.addEventListener('click',()=>closeMore());
 document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeMore(true);});
@@ -1258,6 +1299,7 @@ function focusComposer(tab){
   setTimeout(()=>{const c=$('composer');if(c&&c.contains(document.activeElement))return;const f=document.querySelector('#composer textarea, #composer input[type=text]');if(f)f.focus({preventScroll:true});},250);
 }
 
+const loadProfile=()=>api('/crm/profile').then(r=>{if(r.ok)PROFILE=r.body.data||null;renderHighlights();renderDetailsCard();if(TAB==='details'&&!$('ec-save'))showTab(TAB,true);});   // never over a form being filled in
 // panels that arrive after the record: profile (health), deal, project, activity.
 // DEAL_READY = the in-flight deal fetch, exposed so the activity fallback can
 // await it instead of racing the global (its Upcoming band reads DEAL).
@@ -1265,12 +1307,12 @@ let DEAL_READY=Promise.resolve();
 async function loadPanels(){
   const ids=idParams(); const s=(REC&&REC.sections)||{};
   const jobs=[];
-  if(s.overview)jobs.push(api('/crm/profile').then(r=>{if(r.ok)PROFILE=r.body.data||null;renderHighlights();renderDetailsCard();if(TAB==='details')showTab(TAB,true);}));
+  if(s.overview)jobs.push(loadProfile());
   if(ids.deal){DEAL_READY=apiAg('/sales/deals/'+encodeURIComponent(ids.deal)).then(r=>{DEAL=r.ok?(r.body.data||null):{error:true};renderHighlights();renderPath();renderActions();renderSummaryCards();renderCustSteps();if(TAB==='deal'||TAB==='billing'||TAB==='files')showTab(TAB,true);});jobs.push(DEAL_READY);}
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
-  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderNewOwner();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
+  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderNewOwner();renderActions();renderDetailsCard();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
   if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
@@ -1334,10 +1376,10 @@ function renderHighlights(){
   // last week never reads "4 months ago". The sub-line says who spoke last.
   const lt=lastTalked(DEAL&&DEAL.last_contacted_at,ACT_LOADED?ACT.items:null);
   if(d.id)tiles.push({k:'Last talked',v:lt.at?esc(when(lt.at)):'—',ico:'phone',tone:'',s:lt.at?(lt.theirs?'They wrote last':''):'Nothing logged yet'});
-  if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:''});
-  if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:''});
+  if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:'',say:true});
+  if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:'',say:true});
   if(!tiles.length){host.innerHTML='';return;}
-  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
+  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':t.say?' say':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
   const eb=host.querySelector('[data-hledit]');
   if(eb)eb.addEventListener('click',()=>{
     const tile=eb.closest('.hl'); const cur=(DEAL&&DEAL.deal&&DEAL.deal.next_step)||'';
@@ -1579,6 +1621,18 @@ async function depositAsked(conId){
   if(!(await agreementKit())){toast('We couldn’t check its deposit just now, so nothing was sent. Check your connection and try again.','err');return false;}
   return askCorrectedDeposit(DEAL.deposit_next,conId);
 }
+// sales item 488: the deal's own title in a draft saved before, changed on a press (agreement-kit.js askWorkName)
+async function reworded(k,x){   // '' when it is saved, else why not
+  const r=await apiAg('/sales/deals/'+encodeURIComponent(DEAL.deal.id)+'/contracts','POST',{draft:{id:k.id,...x}});
+  if(r.ok)Object.assign(k,x,{moved:true});
+  return r.ok?'':(r.body&&r.body.message)||'That didn’t save just now, so nothing was sent. Try again in a moment.';
+}
+async function workAsked(k,goes){   // goes: the proposal in the same link
+  const own=String((DEAL.deal&&DEAL.deal.title)||'').trim().toLowerCase();
+  if(!k||k.status!=='draft'||!own||!(k.title+' '+k.body).toLowerCase().includes(own))return true;
+  if(!(await agreementKit())){toast('We couldn’t check its words just now, so nothing was sent. Check your connection and try again.','err');return false;}
+  return askWorkName(k,DEAL.deal,DEAL.contact||{},goes?proposalHeadOf(goes):workOf(DEAL.proposals||[],k.agrees),async(x)=>{const no=await reworded(k,x);if(no)toast(no,'err');return !no;});
+}
 async function checkAgreement(act,id,btn){
   const d=DEAL&&DEAL.deal; if(!d)return;
   const label=btn?btn.textContent:'';
@@ -1601,7 +1655,7 @@ async function checkAgreement(act,id,btn){
       return fillDocPlaceholders(raw,docPlaceholderValues(dealForDocs(d,props,agree),c,biz,undefined,docTz(DEAL)));
     };
     text=write(agree);
-    const who=String(c.name||d.title||'').trim(); title=who?'Service agreement — '+who:'Service agreement';
+    title=agreementTitle(c);
   }
   back();
   if(!text){location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // nothing to write it from here: the deal's own editor
@@ -1678,6 +1732,10 @@ function openConDlg(o){
     if(!(await confirmPriceMismatch(d,DEAL.proposals||[],o.agree)))return err('Not sent. Make the deal’s value and the proposal agree first.');
     // review M2: after an agreement was taken back, what sending this one does about its deposit (sales item 228)
     if(!(await askCorrectedDeposit(o.next,o.draft?o.draft.id:'',fixed?o.agree:null)))return err('Not sent. Nothing changed.');
+    let no='';
+    if(!(await askWorkName({title:$('conTitle').value,body:text},d,c,workOf(DEAL.proposals||[],o.agree),async(x)=>{
+      if(o.draft){no=await reworded(o.draft,x);if(no)return false;made=true;}
+      $('conTitle').value=x.title;$('conText').value=x.body;return true;})))return err(no);
     if(!(await askSendOf('agreement')))return;
     busy(true);
     let cid='';try{cid=await save();}catch(x){err(x&&x.message?x.message:'That didn’t save. Nothing was sent.');busy(false);return;}
@@ -1929,7 +1987,6 @@ function renderDealTab(host){
   if(!DEAL){host.innerHTML='<div class="spin" role="status" aria-label="Loading"></div>';return;}
   if(DEAL.error||!DEAL.deal){host.innerHTML='<p class="muted">Couldn’t load the deal just now.</p>';return;}
   const d=DEAL.deal||{}; const link=agHref('pipeline.html','deal='+encodeURIComponent(d.id||''));
-  const propChip=(s)=>s==='accepted'?'good':s==='declined'?'bad':s==='sent'?'':'warn';
   const conChip=(s)=>s==='signed'?'good':s==='sent'?'':'warn';
   let html=`<section><div class="card"><div class="card-h"><span class="t">${esc(d.title?'Deal · '+d.title:'Deal')}</span><a class="link" href="${esc(link)}">Open in pipeline →</a></div><div class="kv">`;
   const rows=[];
@@ -1985,7 +2042,7 @@ function renderDealTab(host){
     html+=`<section id="allDeals"><h2>All deals · ${relD.length}</h2><div class="card">`+relD.map(r=>{
       const cur=String(r.id)===String(d.id||'');
       const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents)); if(r.owed_cents)bits.push(fmtC(r.owed_cents)+' waiting');
-      return `<div class="rrow"><span class="rt">${esc(r.title||'Deal')}<span class="s">${esc(bits.join(' · '))}${cur?' · shown above':''}</span></span><a class="link" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(r.id)))}">Open →</a></div>`;
+      return `<div class="rrow"><span class="rt">${esc(r.name||r.title||'Deal')}<span class="s">${esc(bits.join(' · '))}${cur?' · shown above':''}</span></span><a class="link" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(r.id)))}">Open →</a></div>`;
     }).join('')+`</div></section>`;
   }
   host.innerHTML=html;
@@ -2298,14 +2355,14 @@ function wireBilling(host,d){
   host.querySelectorAll('[data-send-con]').forEach(b=>b.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===b.getAttribute('data-send-con'));
     if(k&&k.status==='draft'&&typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
-    if(!b.hasAttribute('data-resend')&&!((await depositAsked(b.getAttribute('data-send-con')))&&(await askSend('agreement'))))return;
+    if(!b.hasAttribute('data-resend')&&!((await depositAsked(b.getAttribute('data-send-con')))&&(await workAsked(k))&&(await askSend('agreement')))){if(k&&k.moved)reloadDeal();return;}   // not sent after all: the draft shows its new words
     b.disabled=true;const r=await billingSend('/sales/contracts/'+b.getAttribute('data-send-con')+'/send',b.hasAttribute('data-resend')?'Signing link copied':'Agreement sent');if(r)reloadDeal();else b.disabled=false;}));
   // ONE LINK: both drafts in one go (POST /sales/deals/:id/send) — the same
   // blanks confirm the agreement's own Send runs, then one email, one page.
   const sb=host.querySelector('[data-send-both]'); if(sb)sb.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===sb.getAttribute('data-con'));
     if(k&&typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
-    if(!((await depositAsked(sb.getAttribute('data-con')))&&(await askSend('both'))))return;
+    if(!((await depositAsked(sb.getAttribute('data-con')))&&(await workAsked(k,(DEAL.proposals||[]).find(x=>x.id===sb.getAttribute('data-prop'))))&&(await askSend('both')))){if(k&&k.moved)reloadDeal();return;}
     sb.disabled=true;const r=await billingSend('/sales/deals/'+d.id+'/send','Proposal and agreement sent',{proposal_id:sb.getAttribute('data-prop'),contract_id:sb.getAttribute('data-con')});if(r)reloadDeal();else sb.disabled=false;});
   const sm=host.querySelector('#sendMore'); if(sm){const menu=host.querySelector('#sendMoreMenu');
     sm.addEventListener('click',(e)=>{e.stopPropagation();const open=menu.hidden;menu.hidden=!open;sm.setAttribute('aria-expanded',open?'true':'false');if(open){const f=menu.querySelector('button');if(f)f.focus();}});
@@ -2642,7 +2699,7 @@ function billingForm(kind){
       <div class="docf-lines" id="bf-lines">${docLine(first,0,true,tax)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
       ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><div><label>Due<input type="date" id="bf-due" min="${today}"></label></div><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="1000" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
-      ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
+      ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know, on their page (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
       <div class="docf-tax" id="bf-tax" hidden></div>${kind==='invoice'&&DEAL.tax_unread?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>${(prop||est)?'':'<p class="muted" id="bf-costs" style="font-size:12.5px;margin:4px 0 0" hidden></p>'}
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
@@ -2931,10 +2988,13 @@ let ACT_SEQ=0;
 async function loadActivity(){
   const seq=++ACT_SEQ;
   const ids=idParams(); const q=[];
-  if(ids.project)q.push('project='+encodeURIComponent(ids.project));
-  if(REC.identity&&REC.identity.client_id)q.push('client_id='+encodeURIComponent(REC.identity.client_id));
-  if(ids.deal)q.push('deal='+encodeURIComponent(ids.deal));
-  if(ids.contact)q.push('contact='+encodeURIComponent(ids.contact));   // items 85 and 80: what was kept for the person themselves
+  // sales item 461: opened for the customer, every read asks for the customer, as the first one does. The later ones named
+  // the deal the page had picked, and what they owe on another job left Upcoming & overdue after any save
+  const cid=REC.identity&&REC.identity.client_id,whole=!!cid&&!['deal','project','contact'].some(k=>QP().get(k));
+  if(!whole&&ids.project)q.push('project='+encodeURIComponent(ids.project));
+  if(cid)q.push('client_id='+encodeURIComponent(cid));
+  if(!whole&&ids.deal)q.push('deal='+encodeURIComponent(ids.deal));
+  if(!whole&&ids.contact)q.push('contact='+encodeURIComponent(ids.contact));   // items 85 and 80: what was kept for the person themselves
   const scopedCustomer=!!(REC.sections&&REC.sections.overview);   // the scope header alone resolves the identity server-side
   if(!q.length&&!scopedCustomer){ACT={items:[],upcoming:[],reply_to:null,reply_support_to:null,failed:false};renderRail();return;}
   const early=ACT_EARLY; ACT_EARLY=null;   // item 45: the first load uses the read that started beside the record's
@@ -2942,20 +3002,22 @@ async function loadActivity(){
   if(seq!==ACT_SEQ)return;
   const d=(r.ok&&r.body.data)||{};
   if(r.ok&&Array.isArray(d.items)){
-    ACT={items:d.items,upcoming:Array.isArray(d.upcoming)?d.upcoming:[],reply_to:d.reply_to||null,reply_support_to:d.reply_support_to||null,failed:false};
+    ACT={items:d.items,upcoming:Array.isArray(d.upcoming)?d.upcoming:[],reply_to:d.reply_to||null,reply_support_to:d.reply_support_to||null,failed:false,partial:!!d.partial};
     renderRail();return;
   }
-  await loadActivityFallback(q,seq);
+  // what the page can put together itself is one deal's: with more than one, it says it couldn't load
+  if((REC.related_deals||[]).length>1)ACT={items:[],upcoming:[],reply_to:null,reply_support_to:null,failed:true};
+  else await loadActivityFallback(q,seq);
   if(seq!==ACT_SEQ)return;
   renderRail();
 }
 // thin adapter mirroring the server's crm/activity.ts mappers
 function convItem(m){
   if(!m||!m.created_at)return null;
-  const at=m.created_at, id='conv:'+m.kind+':'+(m.id||''), mine=m.from==='studio', body=m.body||null;
-  if(m.kind==='message')return{id,kind:'message',type:'message',title:mine?'You sent a message':'The client sent a message',body,at,meta:null,href:null};
+  const at=m.created_at, id='conv:'+m.kind+':'+(m.id||''), mine=m.from==='studio', you=m.by_team?'Your studio':'You', body=m.body||null;
+  if(m.kind==='message')return{id,kind:'message',type:'message',title:(mine?you:'The client')+' sent a message',body,at,meta:null,href:null};
   if(m.kind==='support')return{id,kind:'support',type:'message',title:(mine?'You':'The client')+' opened a support request'+(m.subject?' — '+m.subject:''),body,at,meta:'Support'+(m.status?' · '+String(m.status).replace(/_/g,' '):''),href:null};
-  if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:mine?'You replied':'The client replied',body,at,meta:'Support',href:null};
+  if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:(mine?you:'The client')+' replied',body,at,meta:'Support',href:null};
   if(m.kind==='client_file')return{id,kind:'client_file',type:'message',title:'The client sent a file'+(m.subject?': '+m.subject:''),body:null,at,meta:'File',href:m.media_id?'/files.html?focus='+encodeURIComponent(m.media_id):m.project_id?'/projects.html?project='+encodeURIComponent(m.project_id):null};
   if(m.kind==='enquiry')return{id,kind:'enquiry',type:'message',title:'The client reached out from your website',body,at,meta:'Website enquiry',href:null};
   if(m.kind==='booking')return{id,kind:'booking',type:'call',title:m.subject||'The client booked a call',body,at,meta:'Booking',href:null};
@@ -2984,7 +3046,7 @@ async function loadActivityFallback(q,seq){
   if(!mr.ok&&!tr.ok){ACT={items:[],upcoming:[],reply_to:null,reply_support_to:null,failed:true};return;}
   const md=(mr.ok&&mr.body.data)||{};
   const items=[]; const push=(x)=>{if(x&&x.at)items.push(x);};
-  for(const m of md.items||[])push(convItem(m));
+  for(const m of md.items||[]){const x=convItem(m);push(x&&{...x,job:m.job});}
   for(const t of (tr.ok&&tr.body.data&&tr.body.data.items)||[])push(siteItem(t));
   const tasks=(tk.ok&&Array.isArray(tk.body.data))?tk.body.data:[];
   for(const t of tasks)if(t.status==='done'&&(t.completed_at||t.created_at))push({id:'task:'+t.id,kind:'task',type:'task',title:'To-do completed — '+(t.title||'To-do'),body:null,at:t.completed_at||t.created_at,meta:'To-do',href:null});
@@ -3006,7 +3068,7 @@ async function loadActivityFallback(q,seq){
   // overdue flag is the one formula's word (a processing payment is on its way)
   for(const iv of invWaiting((DEAL&&DEAL.invoices)||[]))upcoming.push({kind:'invoice',id:null,title:'Unpaid invoice'+(iv.title?' — '+iv.title:'')+(iv.amount_cents?' ('+fmtC(iv.amount_cents)+')':''),due:iv.due_date||null,overdue:invState(iv)==='overdue',dueToday:isToday(iv.due_date),href:dealHref});
   upcoming.sort((a,b)=>{if(!a.due&&!b.due)return 0;if(!a.due)return 1;if(!b.due)return -1;return a.due<b.due?-1:a.due>b.due?1:0;});
-  ACT={items,upcoming,reply_to:md.reply_to||null,reply_support_to:md.reply_support_to||null,failed:false};
+  ACT={items,upcoming,reply_to:md.reply_to||null,reply_support_to:md.reply_support_to||null,failed:false,partial:true};   // it lacks what only the one read has, so it says so
 }
 
 const FILTER_DEFS=[['all','All'],['message','Messages'],['call','Calls'],['task','To-dos'],['note','Notes'],['system','System']];
@@ -3037,7 +3099,7 @@ document.addEventListener('input',(e)=>{const id=e.target&&e.target.id;if(COMPOS
 function clearDraft(id){delete DRAFTS[id];const el=$(id);if(el)el.value='';storeDrafts();}
 function snapComposer(){
   const s={vals:{},focus:''};
-  for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&el.value)s.vals[id]=el.value;}
+  for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&el.value&&(id!=='logDate'||DRAFTS[id]))s.vals[id]=el.value;}
   const ae=document.activeElement; if(ae&&COMPOSER_FIELDS.includes(ae.id))s.focus=ae.id;
   return s;
 }
@@ -3084,7 +3146,8 @@ function renderRail(){
   const host=$('acard'); if(!host)return;
   if(ACT.failed){host.innerHTML='<p class="muted">Couldn’t load this record’s activity just now. <button id="actRetry" style="font-size:12.5px;padding:5px 12px">Try again</button></p>';const rt=$('actRetry');if(rt)rt.addEventListener('click',loadActivity);return;}
   const draft=snapComposer();
-  host.innerHTML=`<div id="composer"></div><div id="fchips" class="fchips" role="group" aria-label="Filter the timeline"></div><div id="upband"></div><div id="timeline"></div>`;
+  host.innerHTML=`<div id="composer"></div><div id="fchips" class="fchips" role="group" aria-label="Filter the timeline"></div>${ACT.partial?'<p class="muted" id="actPart" role="status" style="margin:12px 0">Some of this couldn’t be loaded just now. <button type="button" id="actRetry">Try again</button></p>':''}<div id="upband"></div><div id="timeline"></div>`;
+  if(ACT.partial)$('actRetry').addEventListener('click',loadActivity);
   renderComposer(); renderFilters(); renderUpcoming(); renderTimeline();
   if(AI_SUM)AI_SUM.redraw();   // sales item 94: "N new things since then" counts the history just read
   restoreComposer(draft);
@@ -3097,7 +3160,8 @@ const personIds=()=>{const id=(REC&&REC.identity)||{};return{contact_id:id.conta
 const hasPerson=()=>{const p=personIds();return!!(p.contact_id||p.client_id);};
 const NOT_YET='Calls and to-dos for someone without a deal arrive with an update that’s on its way. Try again a little later.';
 // item 80: an email from here goes to the address on file for the deal's person, the person or the customer
-const mailIds=()=>{const d=idParams().deal;if(d)return{deal_id:d};const p=personIds();return p.contact_id?{contact_id:p.contact_id}:p.client_id?{client_id:p.client_id}:null;};
+// (sales item 453: the job and the person both go along, or an email would go to whoever the job is with)
+const mailIds=()=>{const d=idParams().deal,p=personIds(),c=p.contact_id?{contact_id:p.contact_id}:null;return d?{deal_id:d,...c}:c||(p.client_id?{client_id:p.client_id}:null);};
 const canEmail=()=>!!mailIds()&&!!((REC&&REC.header&&REC.header.email)||(DEAL&&DEAL.contact&&DEAL.contact.email));
 let COMPOSER_PICKED=false, EM_FOCUS=false;
 function composerTabs(){
@@ -3121,9 +3185,9 @@ function renderComposer(){
   }else if(COMPOSER==='message'){
     const replyPath=ACT.reply_to||ACT.reply_support_to;
     if(replyPath){
-      html+=`<form id="msgForm"><label for="msgBody" style="font-size:12.5px;color:var(--faint)">${ACT.reply_to?'Reply to the client':'Reply to the client (their open support thread)'}</label><textarea id="msgBody" placeholder="Write a message…" aria-label="Reply to the client"></textarea><div class="composer-row"><span class="spacer"></span><button type="submit">Send</button></div></form>`;   // outlined — the Path's next step is the record's one filled button (experience review #4)
+      html+=`<form id="msgForm"><label for="msgBody" style="font-size:12.5px;color:var(--faint)">${ACT.reply_to?'Reply to the client':'Reply to the client (their open support thread)'}</label><textarea id="msgBody" placeholder="Write a message…" aria-label="Reply to the client"></textarea><div class="composer-row"><span class="spacer"></span><button type="submit">Send</button></div><div id="msgNote"></div></form>`;   // outlined — the Path's next step is the record's one filled button (experience review #4)
     }else{
-      html+=`<p class="muted" style="font-size:13.5px">Replies open once this client has a project or an open support thread.</p>`;
+      html+=`<p class="muted" style="font-size:13.5px">${ACT.partial?'You can reply once the rest has loaded.':'Replies open once this client has a project or an open support thread.'}</p>`;
     }
   }else if(COMPOSER==='logcall'){
     const kinds=[['call',si('phone')+' Call'],['email',si('mail')+' Email'],['meeting',si('users')+' Meeting'],['note',si('pencil')+' Note']];
@@ -3139,10 +3203,10 @@ function renderComposer(){
   }else if(COMPOSER==='note'){
     html+=`<textarea id="noteBody" placeholder="A note about this client… (internal by default)" aria-label="A note about this client"></textarea>
       <div class="composer-row"><span class="seg" role="group" aria-label="Who can see this note"><button data-aud="internal"${NEWAUD==='internal'?' class="on" aria-pressed="true"':' aria-pressed="false"'}>Internal</button><button data-aud="shared"${NEWAUD==='shared'?' class="on" aria-pressed="true"':' aria-pressed="false"'}>Shared with client</button></span><span class="spacer"></span><button class="primary" id="noteGo">Add note</button></div>
-      <p class="muted" id="notehint" style="font-size:12.5px;margin-top:6px">${NEWAUD==='shared'?'The client will see this note.':'Internal notes stay with your studio.'}</p>`;
+      <p class="muted" id="notehint" style="font-size:12.5px;margin-top:6px"></p>`;
   }
   html+=`</div>`;
-  host.innerHTML=html;
+  host.innerHTML=html;paintUnheard();
   for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&DRAFTS[id]!=null)el.value=DRAFTS[id];}   // B21: what was typed here before
   const eb=$('emBox');
   if(eb)emailBoxInto(eb,{req:apiAg,ids:mailIds(),idp:'em',focus:EM_FOCUS,values:{subject:DRAFTS.emSubject||'',body:DRAFTS.emBody||''},onSent:emailSent,tools:emAiTools});
@@ -3169,7 +3233,7 @@ function renderComposer(){
   const la=$('logAi'); if(la)tidyInto(la);   // sales item 250
   host.querySelectorAll('[data-fu]').forEach(b=>b.addEventListener('click',()=>{const f=$('logFollow');if(f){const d=new Date(Date.now()+Number(b.getAttribute('data-fu'))*86400000);f.value=recTodayYmd(d.getTime());ddsAmount.beside(f,'');DRAFTS.logFollow=f.value;f.focus();}}));
   const tg=$('taskGo'); if(tg)tg.addEventListener('click',addTask);
-  host.querySelectorAll('[data-aud]').forEach(b=>b.addEventListener('click',()=>{NEWAUD=b.getAttribute('data-aud');host.querySelectorAll('[data-aud]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const hh=$('notehint');if(hh)hh.textContent=NEWAUD==='shared'?'The client will see this note.':'Internal notes stay with your studio.';}));
+  host.querySelectorAll('[data-aud]').forEach(b=>b.addEventListener('click',()=>{NEWAUD=b.getAttribute('data-aud');host.querySelectorAll('[data-aud]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});paintUnheard();}));
   const ng=$('noteGo'); if(ng)ng.addEventListener('click',addNote);
 }
 // shell.js is deferred and runs just before DOMContentLoaded. Made now, while the page parses: after an
@@ -3218,7 +3282,7 @@ function renderAiCard(){
   const c=REC&&REC.canonical;
   renderGoodToKnow(inRail);   // sales item 274: a customer's page keeps its Good to know even with nothing to sum up yet
   if(!c||!c.value){host.innerHTML='';AI_SUM=null;return;}
-  const go=()=>{if(!host.isConnected||!window.ddsSalesAi)return;AI_SUM=window.ddsSalesAi.summary(host,{req:api,subject:c.key+':'+c.value,query:aiRecordQuery,who:aiWho(),dealToo:!!idParams().deal,newSince:(iso)=>{const t=Date.parse(iso);return Number.isFinite(t)?(ACT.items||[]).filter(i=>i&&Date.parse(i.at)>t).length:0;}});};
+  const go=()=>{if(!host.isConnected||!window.ddsSalesAi)return;AI_SUM=window.ddsSalesAi.summary(host,{req:api,subject:c.contact?'contact:'+c.contact:c.key+':'+c.value,query:aiRecordQuery,who:aiWho(),dealToo:!!idParams().deal,newSince:(iso)=>{const t=Date.parse(iso);return Number.isFinite(t)?(ACT.items||[]).filter(i=>i&&Date.parse(i.at)>t).length:0;}});};
   if(window.ddsSalesAi)go();else SHELL_READY.then(go);
 }
 // ── sales item 211: "Good to know about them" ─────────────────────────────────────
@@ -3236,7 +3300,8 @@ function renderGoodToKnow(inRail){
   const pid=gtkPid();
   if(!pid){host.innerHTML='';GTK=null;return;}
   if(!GTK||GTK.pid!==pid){
-    GTK={pid,text:undefined,editing:false,busy:false,draft:null};
+    if(GTK&&typeof GTK.text==='string')GTKS.push(GTK);
+    GTK=GTKS.find(g=>g.pid===pid)||{pid,text:undefined,editing:false,busy:false,draft:null};
     // one read of the person, shared with the Details tab (CONTACT_CACHE) when it is the record's own
     const own=pid===((REC.identity&&REC.identity.contact_id)||'');
     const pr=(CONTACT_CACHE&&CONTACT_CACHE.cid===pid)?CONTACT_CACHE.promise:apiP('/sales/contacts/'+encodeURIComponent(pid)).then(r=>r.ok?(r.body.data||{}):null);
@@ -3255,9 +3320,10 @@ function renderGoodToKnow(inRail){
 let GTKS=[];   // the others, each shaped as GTK, kept while the same customer is open
 function gtkOthers(){
   const main=gtkPid(),list=((CUST&&CUST.people)||[]).filter(p=>p&&p.id!==main&&typeof p.good_to_know==='string');
-  GTKS=list.map(p=>GTKS.find(g=>g.pid===p.id)||{pid:p.id,who:callName(p.name)||p.email||'them',text:p.good_to_know,editing:false,busy:false,draft:null});
+  GTKS=list.map(p=>Object.assign(GTKS.find(g=>g.pid===p.id)||{pid:p.id,text:p.good_to_know,editing:false,busy:false,draft:null},{who:gtkWho(p)}));
   return GTKS;
 }
+const gtkWho=(p)=>callName(p.name)||p.email||'them';
 const gtkOf=(pid)=>GTK&&GTK.pid===pid?GTK:GTKS.find(g=>g.pid===pid);
 function gtkHost(){const rail=document.querySelector('aside.rail'),inRail=!!(rail&&!rail.hidden);return $(inRail?'gtk':'gtkMain');}
 function drawGoodToKnow(focusPid){
@@ -3265,7 +3331,8 @@ function drawGoodToKnow(focusPid){
   if(!GTK||typeof GTK.text!=='string'){host.innerHTML='';return;}   // not read yet, or no box before the update
   const at=document.activeElement;if(!focusPid&&at&&at.tagName==='TEXTAREA'&&host.contains(at))focusPid=at.closest('[data-pid]').dataset.pid;   // the others arriving never takes the box from someone typing
   host.innerHTML='';
-  drawGtk(host,GTK,aiWho(),'',focusPid===GTK.pid);
+  const p0=((CUST&&CUST.people)||[]).find(p=>p.id===GTK.pid);
+  drawGtk(host,GTK,p0?gtkWho(p0):aiWho(),'',focusPid===GTK.pid);
   gtkOthers().forEach((g,i)=>drawGtk(host,g,g.who,String(i+2),focusPid===g.pid));
 }
 function drawGtk(into,G,who,n0,focusTa){
@@ -3327,10 +3394,15 @@ async function sendMessage(e){
   const btn=e.target.querySelector('button[type=submit]'); btn.disabled=true;
   try{
     const rr=await apiAg(replyPath,'POST',ACT.reply_to?{body,audience:'client'}:{body});
-    if(rr.ok){clearDraft('msgBody');toast('Sent.');await loadActivity();}
+    if(rr.ok){const to=(rr.body||{}).reached;clearDraft('msgBody');toast(to==='nobody'?'Saved for them. '+cantSee():to==='email'?'Sent, and an email went to them.':'Sent.');await loadActivity();}
     else{toast((rr.body&&rr.body.message)||'Couldn’t send.','err');btn.disabled=false;}
   }catch(_){toast('Couldn’t send.','err');btn.disabled=false;}
 }
+// Sales item 464: a day nobody changed means today, by the clock when it's asked. A record left open overnight filed the
+// morning's first call under yesterday. The box says today again as soon as somebody comes back to write.
+function logDay(){const b=$('logDate');if(b&&DRAFTS.logDate==null)b.value=b.max=recTodayYmd();return b?recDayAtNoon(b.value):undefined;}
+// The day's own box is only told the new last day: Chrome gives it the focus again as a day is picked, and setting it then lost the pick.
+document.addEventListener('focusin',(e)=>{if(!e.target.closest||!e.target.closest('#composer'))return;if(e.target.id==='logDate')e.target.max=recTodayYmd();else logDay();});
 async function logActivity(){
   const deal=idParams().deal; if(!deal&&!hasPerson())return;
   const body=($('logBody')&&$('logBody').value||'').trim();
@@ -3340,7 +3412,7 @@ async function logActivity(){
   // item 85: on the deal when there is one, else on the person (or the customer) themselves; "Follow up on" adds a to-do for them
   const fu=($('logFollow')&&$('logFollow').value)||'',who=(REC&&REC.header&&(REC.header.person||REC.header.name))||'';
   const what=($('logFollowWhat')&&$('logFollowWhat').value||'').trim();   // sales item 250: a suggested to-do's words, as the owner left them
-  const base={kind:LOGKIND,body,occurred_at:recDayAtNoon($('logDate')&&$('logDate').value),...(fu?{follow_up:fu,follow_up_title:what||'Follow up'+(who?' with '+who:'')}:{})};
+  const base={kind:LOGKIND,body,occurred_at:logDay(),...(fu?{follow_up:fu,follow_up_title:what||'Follow up'+(who?' with '+who:'')}:{})};
   const r=deal?await apiAg('/sales/deals/'+encodeURIComponent(deal)+'/activity','POST',base):await apiAg('/sales/people/activity','POST',{...base,...personIds()});
   const f=r.ok&&r.body&&r.body.data&&r.body.data.follow_up;
   if(!deal&&r.status===404){toast(NOT_YET);btn.disabled=false;return;}   // an older server: pages go live before the server's update
@@ -3367,7 +3439,7 @@ async function addNote(){
   if(!body){toast('Write a little something first.','err');return;}
   const btn=$('noteGo'); btn.disabled=true;
   const r=await api('/crm/notes','POST',{audience:NEWAUD,body});
-  if(r.ok){clearDraft('noteBody');toast(r.body.data&&r.body.data.message||'Saved.');await loadActivity();}
+  if(r.ok){clearDraft('noteBody');toast(NEWAUD==='shared'&&unheard()?'Saved for them. '+cantSee():r.body.data&&r.body.data.message||'Saved.');await loadActivity();}
   else{toast((r.body&&r.body.message)||'That didn’t save.','err');btn.disabled=false;}
 }
 
@@ -3389,9 +3461,9 @@ function renderUpcoming(){
   if(!ups.length){host.innerHTML='';return;}
   host.innerHTML=`<div class="upband"><div class="bt">Upcoming &amp; overdue</div>`+ups.map(u=>{
     const icon=u.kind==='invoice'?si('receipt'):u.kind==='next_step'?'→':'';
-    const box=u.kind==='task'&&u.id?`<input type="checkbox" data-updone="${esc(u.id)}" aria-label="Mark done: ${esc(u.title)}">`:(icon?`<span aria-hidden="true">${icon}</span>`:'');
+    const box=u.kind==='task'&&u.id?`<input type="checkbox" data-updone="${esc(u.id)}" aria-label="Mark done: ${esc(u.title+(u.job?', '+u.job:''))}">`:(icon?`<span aria-hidden="true">${icon}</span>`:'');
     const title=u.href?`<a href="${esc(pinHref(u.href))}">${esc(u.title)}</a>`:esc(u.title);
-    return `<div class="uprow ${u.overdue?'overdue':u.dueToday?'today':''}">${box}<span class="ut" style="min-width:0">${title}</span><span class="due">${u.overdue?'overdue · '+esc(dueLabel(u.due)):u.dueToday?'due today':esc(dueLabel(u.due))}</span></div>`;
+    return `<div class="uprow ${u.overdue?'overdue':u.dueToday?'today':''}">${box}<span class="ut" style="min-width:0">${title}${jobSpan(u)}</span><span class="due">${u.overdue?'overdue · '+esc(dueLabel(u.due)):u.dueToday?'due today':esc(dueLabel(u.due))}</span></div>`;
   }).join('')+`</div>`;
   host.querySelectorAll('[data-updone]').forEach(cb=>cb.addEventListener('change',async()=>{
     cb.disabled=true;
@@ -3457,7 +3529,7 @@ function renderMergedTimeline(host){
   const collapse=FILTER==='all'&&!SYS_OPEN&&all.filter(isSiteNoise).length>=SYS_FOLD_AT;
   const items=collapse?all.filter(it=>!isSiteNoise(it)):all;
   const hidden=collapse?all.length-items.length:0;
-  if(!items.length&&!hidden){host.innerHTML=`<p class="muted" style="margin-top:16px;font-size:13.5px">${(ACT.items||[]).length?'Nothing matches this filter.':'Nothing here yet — messages, calls, and system events will appear as they happen.'}</p>`;return;}
+  if(!items.length&&!hidden){host.innerHTML=`<p class="muted" style="margin-top:16px;font-size:13.5px">${(ACT.items||[]).length?'Nothing matches this filter.':ACT.partial?'':'Nothing here yet — messages, calls, and system events will appear as they happen.'}</p>`;return;}
   let html=''; let curMonth='';
   for(const it of items){
     const at=Date.parse(String(it.at)),mk=/T\d/.test(String(it.at))&&isFinite(at)?recTodayYmd(at).slice(0,7):String(it.at).slice(0,7);   // B15: the local month (a call at 6pm on Oct 31 in Los Angeles sat under November)
@@ -3472,8 +3544,8 @@ function renderMergedTimeline(host){
     // sales item 186: a line you logged by hand opens too, for Change (correct it or remove it)
     const canOpen=!!(it.body||(it.log&&it.log.mine));
     const head=canOpen
-      ?`<button class="ti-head" data-x="${esc(it.id)}" aria-expanded="${open?'true':'false'}"><span class="ti-car" aria-hidden="true">${open?'▾':'▸'}</span><span class="ti-title">${esc(it.title)}</span>${meta}</button>`
-      :`<div class="ti-head"><span class="ti-title">${esc(it.title)}</span>${meta}${it.href?` <a class="ti-link" href="${esc(pinHref(it.href))}">open →</a>`:''}</div>`;
+      ?`<button class="ti-head" data-x="${esc(it.id)}" aria-expanded="${open?'true':'false'}"><span class="ti-car" aria-hidden="true">${open?'▾':'▸'}</span><span class="ti-title">${esc(it.title)}${jobSpan(it)}</span>${meta}</button>`
+      :`<div class="ti-head"><span class="ti-title">${esc(it.title)}${jobSpan(it)}</span>${meta}${it.href?` <a class="ti-link" href="${esc(pinHref(it.href))}">open →</a>`:''}</div>`;
     let bodyHtml='';
     // sales item 298: what a logged call, email, meeting or note said shows without a click, its first lines
     if(canOpen&&!open&&it.body&&it.kind==='activity')bodyHtml=`<div class="ti-peek">${esc(it.body)}</div>`;
@@ -3510,47 +3582,19 @@ function trouble(){$('main').innerHTML=`<div class="center"><h2>We couldn’t lo
   }catch(_){trouble();}
 })();
 // ── sales item 93: the hand-over pack for a client who leaves ──────────────────
-// Download builds the zip now (GET /handover/pack, scoped to the customer's site);
-// Email sends the business's owner a note that it waits on their portal's Account page.
-// Making it changes nothing: their site stays live until the studio pauses it.
-const HO_ICO={photos:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>',
-  domain:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-  key:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'};
-const hoIco=(k)=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${HO_ICO[k]||SVG[k]||''}</svg>`;
-const HO_ITEMS=[['site','Their website, ready to host anywhere','Every page as plain files, with a note on how to put them online with any host.'],
-  ['photos','Their photos and files','At full size. A very large file comes as a link that works for 30 days.'],
-  ['domain','Their domain','Where it is registered, when it renews, and the records that keep the site and email working.'],
-  ['person','Their customers','Enquiries, sign-ups, bookings and reviews, as spreadsheets.'],
-  ['paid','Their invoices and receipts from you','Every invoice and what was paid, as a spreadsheet.'],
-  ['key','Who owns what','The accounts to hand over: the domain, the Google listing and Search Console, with a step for each.']];
-function openHandover(){
-  let d=$('handoverDlg');
-  const name=((REC&&REC.header&&REC.header.name)||'this customer'),at=CUST&&CUST.website?CUST.website.state:'';   // one with its own host, or none at all: no website is in the pack. '' while it isn't known, or couldn't be read: nothing is promised about one
-  if(!d){d=document.createElement('dialog');d.id='handoverDlg';d.setAttribute('aria-labelledby','hoH');document.body.appendChild(d);}
-  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing${at==='ours'?': their site stays live until you pause it.':at==='elsewhere'?'. Their website is with its own host, so its pages aren’t in it.':'.'}</p>
-    <ul>${HO_ITEMS.filter(([i])=>i!=='site'||!at||at==='ours').map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(i==='site'&&!at?'Their website, if we host it':t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
-    <p class="hoerr" id="hoErr" role="alert" hidden></p>
-    <div class="hofoot"><span class="note">The email asks them to sign in and download it from Account in their portal.</span><button type="button" class="abtn" id="hoMail">Email them a link</button><button type="button" class="abtn primary" id="hoGet">Download the pack</button></div></form>`;
-  const err=(m)=>{const e=$('hoErr');e.textContent=m;e.hidden=false;};
-  $('hoGet').addEventListener('click',async()=>{
-    const b=$('hoGet');b.disabled=true;b.textContent='Gathering everything…';$('hoErr').hidden=true;
-    try{
-      const r=await ddsApi.raw('/handover/pack',{scope:scopeParam()});
-      if(!r.ok||!/zip/.test(r.headers.get('Content-Type')||'')){const j=await r.json().catch(()=>({}));throw new Error((j&&j.message)||(r.status===404?'The hand-over pack arrives with the next update.':'The pack didn’t download. Try again.'));}
-      const blob=await r.blob();const fname=(/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition')||'')||[])[1]||('hand-over-pack-'+(String(name).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'customer')+'.zip');
-      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
-      d.close();toast('Downloaded '+fname+'.','ok');
-    }catch(x){err(x&&x.message?x.message:'The pack didn’t download. Try again.');}
-    finally{if(b.isConnected){b.disabled=false;b.textContent='Download the pack';}}
-  });
-  $('hoMail').addEventListener('click',async()=>{
-    const b=$('hoMail');b.disabled=true;$('hoErr').hidden=true;
-    const r=await api('/handover/notify','POST',{});
-    b.disabled=false;
-    if(!r.ok)return err((r.body&&r.body.message)||'That email didn’t go out. Try again.');
-    d.close();toast('Sent to '+((r.body&&r.body.data&&r.body.data.to)||'them')+'. They download it from Account in their portal.','ok');   // builder 803: the pack is on the portal's Account page
-  });
-  d.showModal();$('hoH').focus();   // the top of the dialog, read out first, on a phone too
+// Its box is a file of its own (handover-pack.js), fetched as More opens, or on the press. Making the pack changes
+// nothing: their site stays live until the studio pauses it.
+let HO_JS=null;
+function handoverKit(){
+  return HO_JS||(HO_JS=new Promise((res)=>{
+    const s=document.createElement('script');s.src='/handover-pack.js';
+    s.onload=s.onerror=()=>{const came=!!window.ddsHandover;if(!came){HO_JS=null;s.remove();}res(came);};   // not there: the next press asks again
+    document.head.appendChild(s);
+  }));
+}
+async function openHandover(){
+  if(!(await handoverKit())){toast('The hand-over pack couldn’t open just now. Check your connection and try again.','err');return;}
+  ddsHandover.open({name:(REC&&REC.header&&REC.header.name)||'this customer',website:CUST&&CUST.website?CUST.website.state:'',scope:scopeParam(),icons:SVG,toast,back:()=>$('act-more'),notify:()=>api('/handover/notify','POST',{})});
 }
 
 // ── sales item 262: End our work together ───────────────────────────────────────
@@ -3571,9 +3615,9 @@ function paintEndChip(){
 async function loadEnding(cid){
   const r=await apiAg('/sales/customers/'+encodeURIComponent(cid)+'/ending?today='+recTodayYmd());
   // only the list's own answer counts (it always carries `ending`, null or not)
-  const d=r.ok&&r.body&&r.body.data;
+  const d=r.ok&&r.body&&r.body.data,was=leavingNow();
   ENDING=d&&typeof d==='object'&&'ending' in d?d:(r.status===503?{unavailable:true}:null);
-  renderEnding();renderActions();paintEndChip();
+  renderEnding();renderActions();paintEndChip();if(was||leavingNow())renderCustSteps();   // only then do their cards change
   openThen();   // builder item 810
 }
 // Builder item 810: a project's Wrap up card links here with ?then=end, so End our work together opens in one
@@ -3594,7 +3638,7 @@ function endStepHtml(x){
   const need=x.key==='retainer'||x.key==='recurring'?' data-needs="delete"':x.key==='report'?' data-needs="configure"':'';
   const btns=(x.buttons||[]).map((b,i)=>b.href
     ?`<a class="cs-go${i===0?' main':''}" href="${esc(b.href)}">${esc(b.label)}</a>`
-    :`<button type="button" class="cs-go${i===0?' main':''}" data-end-step="${esc(x.key)}" data-how="${esc(b.how)}"${need}${b.confirm?` data-confirm="${esc(b.confirm)}"`:''}>${esc(b.label)}</button>`).join('');
+    :`${b.day?`<span class="end-day"><input type="date" id="endUntil" aria-label="Keep it up until" min="${recTodayYmd()}" max="${recTodayYmd(Date.now()+365*86400000)}">`:''}<button type="button" class="cs-go${i===0&&b.how!=='trash'?' main':''}" data-end-step="${esc(x.key)}" data-how="${esc(b.how)}"${need}${b.confirm?` data-confirm="${esc(b.confirm)}"`:''}>${esc(b.label)}</button>${b.day?'</span>':''}`).join('');   // sales item 467: a button that wants a day has its box beside it
   return `<li class="end-step ${x.done?'done':'todo'}" data-step="${esc(x.key)}"><span class="end-tick" aria-hidden="true">${x.done?'✓':''}</span><div class="end-txt"><b>${esc(x.title)}<span class="sr-only"> ${state}</span></b><span class="end-w">${esc(x.words)}</span>${btns?`<div class="end-btns">${btns}</div>`:''}<p class="end-err" role="alert" hidden></p></div></li>`;
 }
 function renderEnding(){
@@ -3611,17 +3655,19 @@ function renderEnding(){
 // Builder item 909: the next step names the next chore on the leaving list, so it is read again when the list changes
 async function nextAfterEnding(){
   const d=idParams().deal,c=CUST&&CUST.client_id;
-  const r=d?await apiAg('/sales/deals/'+encodeURIComponent(d)):c?await apiAg('/sales/customers/'+encodeURIComponent(c)):null;
-  const n=r&&r.ok&&r.body&&r.body.data;if(!n)return;
-  if(d){if(DEAL&&!DEAL.error)DEAL.next_job=n.next_job||null;}else if(CUST&&CUST.client_id===c)CUST.next_job=n.next_job||null;
-  renderPath();
+  renderCustSteps();   // sales item 465: their website and portal cards say it at once; what they offer is read again below
+  const [t,n]=(await Promise.all([d&&'/sales/deals/'+encodeURIComponent(d),c&&'/sales/customers/'+encodeURIComponent(c)].map(async u=>{const r=u?await apiAg(u):null;return r&&r.ok&&r.body&&r.body.data||null;})));
+  if(t&&DEAL&&!DEAL.error)DEAL.next_job=t.next_job||null;
+  if(n&&CUST&&CUST.client_id===c)CUST=n;
+  renderPath();renderCustSteps();
 }
 async function pressEndStep(b){
   const key=b.getAttribute('data-end-step'),how=b.getAttribute('data-how'),q=b.getAttribute('data-confirm');
   const li=b.closest('.end-step'),err=li&&li.querySelector('.end-err');
-  if(q&&!(await ddsConfirm({title:b.textContent+'?',text:q,yes:b.textContent,no:'Not now',danger:key==='retainer'||key==='recurring'})))return;
+  const box=b.closest('.end-day')&&$('endUntil'),until=box?ddsAmount.read(box,{date:true,within:'.end-day'}):null;if(until===undefined)return;   // sales item 433: a day left half typed is said beside it
+  if(q&&!(await ddsConfirm({title:b.textContent+'?',text:q,yes:b.textContent,no:'Not now',danger:key==='retainer'||key==='recurring'||how==='trash'})))return;
   const was=b.textContent;b.disabled=true;b.textContent='Working…';if(err)err.hidden=true;
-  const r=await apiAg(endPath('/'+key),'POST',{how,today:recTodayYmd()});
+  const r=await apiAg(endPath('/'+key),'POST',{how,today:recTodayYmd(),...(box?{until:until||''}:{})});
   if(!r.ok){
     if(b.isConnected){b.disabled=false;b.textContent=was;}
     if(err){err.textContent=(r.body&&r.body.message)||'That didn’t go through. Try again.';err.hidden=false;}
@@ -3630,7 +3676,7 @@ async function pressEndStep(b){
   ENDING=r.body.data;renderEnding();paintEndChip();
   if(ENDING.said)toast(ENDING.said,'ok');
   // the list was drawn again: keep the keyboard where it was, on this step's line or the next to do
-  const next=document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
+  const next=document.querySelector('#ending .end-step.todo[data-step="'+key+'"] .cs-go')||document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
   if(next){if(next.id==='endCount')next.setAttribute('tabindex','-1');next.focus();}
   if((key==='retainer'||key==='recurring')&&idParams().deal&&typeof reloadDeal==='function')reloadDeal();   // the deal's Invoices tab says so too
   else nextAfterEnding();
@@ -3639,11 +3685,13 @@ async function pressEndStep(b){
 function openAddPerson(){
   const old=$('perDlg');if(old)old.remove();
   const name=(REC&&REC.header&&REC.header.name)||CUST.business_name||'this customer';
+  const mc=CUST.main_contact;   // sales item 453: who it is now, null for nobody; not there when that couldn't be read, and then the form doesn't ask
   const d=document.createElement('dialog');d.id='perDlg';d.setAttribute('aria-labelledby','perH');document.body.appendChild(d);
   d.innerHTML=`<form method="dialog" id="perForm" novalidate><h2 id="perH">Add a person at ${esc(name)}</h2><p class="endsub">They’re saved in your contacts as theirs. Nobody is emailed.</p>
     <label for="perName">Their name</label><input id="perName" maxlength="120" autocomplete="off">
     <label for="perEmail">Email (optional)</label><input id="perEmail" type="email" maxlength="160" autocomplete="off">
     <label for="perPhone">Phone (optional)</label><input id="perPhone" type="tel" maxlength="40" autocomplete="off">
+    ${mc===undefined?'':`<label class="pf-rcpt"><input type="checkbox" id="perMain"${mc?'':' checked'}><span>This is their main contact<small>${mc?`Now it’s ${esc(mc.name)}.`:'Their name and phone show on this page, and emails greet them by name.'}</small></span></label>`}
     <p class="enderr" id="perErr" role="alert" hidden></p><div class="endfoot"><button type="button" class="abtn" id="perNo">Cancel</button><button type="submit" class="abtn primary" id="perGo">Add them</button></div></form>`;
   const cid=CUST.client_id,err=(m,el)=>{const e=$('perErr');e.textContent=m;e.hidden=false;if(el)el.focus();};
   d.addEventListener('close',()=>{d.remove();const t=$('act-more')||$('pagehead');if(t)t.focus();},{once:true});
@@ -3654,16 +3702,24 @@ function openAddPerson(){
     if(!nm)return err('Type their name.',$('perName'));
     if(em&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))return err('That email doesn’t look right.',$('perEmail'));
     go.disabled=true;$('perErr').hidden=true;
-    const path='/sales/customers/'+encodeURIComponent(cid),r=await apiAg(path+'/people','POST',{name:nm,email:em,phone:v('perPhone')});
+    const path='/sales/customers/'+encodeURIComponent(cid),r=await apiAg(path+'/people','POST',{name:nm,email:em,phone:v('perPhone'),...(mc===undefined?{}:{main:$('perMain').checked})});
     go.disabled=false;
     if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save just now. Please try again.');
     const p=r.body.data||{};
-    d.close();toast(p.already?(p.name||nm)+' is already one of their people.':(p.name||nm)+' is added.','ok');
+    if(p.main)d.addEventListener('close',()=>mainIs(p),{once:true});   // after the form's own close, which moves the keyboard too
+    d.close();if(p.main)return;
+    toast(p.message||(p.already?(p.name||nm)+' is already one of their people.':(p.name||nm)+' is added.'),p.message?'err':'ok');
     const again=await apiAg(path);
-    if(again.ok&&again.body&&again.body.data&&CUST&&CUST.client_id===cid){CUST=again.body.data;if(GTK)drawGoodToKnow();}
+    if(again.ok&&again.body&&again.body.data&&CUST&&CUST.client_id===cid){CUST=again.body.data;const at=document.activeElement===$('act-more');renderActions();if(at)$('act-more').focus();if(GTK)drawGoodToKnow();}
   });
   d.showModal();$('perName').focus();
 }
+// Sales item 453: somebody else is their main contact: the whole record is about them, down to who an email from it goes to, so it is read again
+async function makeMain(p){
+  const r=await apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id)+'/people','POST',{contact_id:p.id,main:true});
+  if(r.ok)mainIs(p);else toast((r.body&&r.body.message)||'That didn’t save just now. Please try again.','err');
+}
+async function mainIs(p){toast((p.name||p.email)+' is their main contact.','ok');DEAL=PROJ=null;await loadRecord();const h=$('pagehead');if(h)h.focus();}
 function openEndDialog(current){
   const name=(REC&&REC.header&&REC.header.name)||(CUST&&CUST.business_name)||'them';
   let d=$('endDlg');

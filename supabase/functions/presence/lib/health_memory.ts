@@ -13,6 +13,7 @@
 import { HEADINGS, headingOf, titleOf, counts, typeOfFingerprint, sinceThen } from './health_score.ts';
 import type { HeadingKey } from './health_score.ts';
 import { PdfDoc, rgb, wrapText, type PdfFont, type Rgb } from './pdf.ts';
+import { leftOutNote } from '../../_shared/pdf_letters.ts';   // sales item 412
 
 export interface DayRow { day: string; critical: number; warning: number; fingerprints?: string[] | null; run_id?: string | null }
 export interface CurrentItem { type: string; severity: string; resource?: string | null; human?: string | null; next_action?: string | null }
@@ -174,6 +175,7 @@ export function healthPdf(m: HealthMemory, o: { studio: { name: string; accent?:
     }
   }
   if (!m.kept) { y -= 8; para('Each day’s check is kept from now on, so the line fills in week by week.', 9, 'R', SOFT); }
+  if (pdf.leftOut) { y -= 8; para(leftOutNote('on the Website health page'), 9, 'R', SOFT); }
   const total = pdf.pageCount;   // read before onPage, which shows the callback one page at a time
   for (let p = 0; p < total; p++) pdf.onPage(p, () => pdf.textRight(R, 40, `${p + 1} of ${total}`, { size: 8, color: SOFT }));
   return pdf.bytes();

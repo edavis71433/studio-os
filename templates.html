@@ -109,10 +109,11 @@
   .sdnew{margin:8px 0 0 30px}
   .sdpair span,.sdnew span{display:block;font-weight:600;font-size:11.5px;color:var(--soft);margin-bottom:2px}
   .sdpair ul,.sdnew ul{margin:0;padding-left:16px}
-  .sdres{display:block;margin:6px 0 0 30px;font-size:12.5px;font-weight:600} .sdres.ok{color:var(--good)} .sdres.bad{color:var(--bad)}
+  .sdres{display:block;margin:6px 0 0 30px;font-size:12.5px;font-weight:600} .sdres.ok{color:var(--good)} .sdres.bad{color:var(--bad)} .sdres.look{color:var(--warn)}
   .sdinfo{color:var(--soft);font-size:13.5px;margin:4px 0}
   .sdfoot{flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--line)}
   .sdcount{flex:1 1 160px;font-size:13px;color:var(--soft)}
+  .sdsaid{flex:1 0 100%;margin:0;font-size:13.5px;font-weight:600;color:var(--good)} .sdsaid.bad{color:var(--bad)} .sdsaid:empty{margin-bottom:-8px}
   @media (max-width:640px){dialog.senddlg{width:100%;max-height:none;height:100vh;height:100dvh;margin:0;border-radius:0}.sdpair{grid-template-columns:minmax(0,1fr);margin-left:0}.sdnew,.sdwhy,.sdres{margin-left:0}.sdfoot .rowact{min-height:44px}}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
@@ -134,7 +135,7 @@
 <dialog id="sendDlg" class="senddlg" aria-labelledby="sendHead">
   <div class="bvtop"><div class="bvt"><h3 id="sendHead">Send changes</h3><p id="sendSub"></p></div><button type="button" class="bvx" id="sendX" aria-label="Close">×</button></div>
   <div class="sdbody" id="sendBody"></div>
-  <div class="sdfoot"><button type="button" class="rowact" id="sendClean">Tick every one still as it came</button><button type="button" class="rowact" id="sendAgain">Look again</button><span class="sdcount" id="sendCount" aria-live="polite"></span><button type="button" class="rowact main" id="sendGo" disabled>Send</button></div>
+  <div class="sdfoot"><p class="sdsaid" id="sendSaid" role="status"></p><button type="button" class="rowact" id="sendClean">Tick every one still as it came</button><button type="button" class="rowact" id="sendAgain">Look again</button><span class="sdcount" id="sendCount" aria-live="polite"></span><button type="button" class="rowact main" id="sendGo" disabled>Send</button></div>
 </dialog>
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
@@ -173,9 +174,11 @@ function setupWords(s){
 }
 function brings(k){
   const b=k.brings||{},kit=[b.offerings?n(b.offerings,'service'):'',b.faqs?n(b.faqs,'FAQ'):'',(b.voice||b.colors)?[b.voice?'voice':'',b.colors?'colors':''].filter(Boolean).join(' and '):''].filter(Boolean);
-  if(k.kind==='template'){const s=k.summary||{},su=setupWords(k.setup);const pages=[s.pages?n(s.pages,'page'):'',n(s.sections,'section'),s.photos?n(s.photos,'photo'):''].filter(Boolean).join(' · ');return pages+(kit.length?', plus '+kit.join(' · '):'')+(su.length?', and its set-up: '+su.join(' · '):'');}
+  if(k.kind==='template'){const s=k.summary||{},su=setupWords(k.setup);const pages=[s.pages?n(s.pages,'page'):'',n(s.sections,'section'),s.photos?n(s.photos,'photo'):''].filter(Boolean).join(' · ')+(leftBehind(s)?' ('+leftBehind(s)+' stayed behind)':'');return pages+(kit.length?', plus '+kit.join(' · '):'')+(su.length?', and its set-up: '+su.join(' · '):'');}
   return kit.length?kit.join(' · '):'Its industry and look';
 }
+// builder item 1190: photos a template couldn't keep: past the 80 it takes, or ones the storage wouldn't copy
+function leftBehind(s){const c=(Number(s&&s.photos_over)||0)+(Number(s&&s.photos_failed)||0);return c?n(c,'photo'):'';}
 function fromLine(k){
   const who=k.created_by?(ME&&String(k.created_by).toLowerCase()===ME?'you':k.created_by):'';
   const from=k.from_name?'From '+k.from_name:(k.created_from_site?'From a site no longer in your list':'');
@@ -250,6 +253,10 @@ function wire(){
   list.querySelectorAll('[data-refresh]').forEach(b=>b.addEventListener('click',()=>refresh(b)));
   list.querySelectorAll('[data-send]').forEach(b=>b.addEventListener('click',()=>openSend(b.getAttribute('data-send'))));
 }
+// No answer, or one from a server that stopped on the way, says nothing about how far it got: it may be done all the same.
+// Only our own server's word that a read or the save itself failed means that nothing was changed
+const LOST='We lost the connection, so we can’t tell ';
+const unsure=r=>!r||!r.status||(r.status>=500&&!/^(read|write)_failed$/.test((r.body&&r.body.error)||''));
 async function rename(id){
   if(BUSY)return;const k=KITS.find(x=>x.id===id);const i=document.getElementById('kn-'+id);if(!k||!i)return;
   const name=i.value.replace(/\s+/g,' ').trim();
@@ -257,7 +264,7 @@ async function rename(id){
   if(name===k.name){EDITING=null;render();return;}
   BUSY=true;const sv=document.querySelector('[data-save="'+CSS.escape(id)+'"]');if(sv){sv.disabled=true;sv.textContent='Saving…';}
   const r=await api('PATCH','/agency/kits/'+encodeURIComponent(id),{name});BUSY=false;
-  if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save.',true);if(sv){sv.disabled=false;sv.textContent='Save';}return;}
+  if(!r.ok){toast(unsure(r)?LOST+'whether it saved. Press Save again.':(r.body&&r.body.message)||'That didn’t save.',true);if(sv){sv.disabled=false;sv.textContent='Save';}return;}
   k.name=(r.body.data&&r.body.data.name)||name;EDITING=null;render();toast('Renamed “'+k.name+'”.');
   const e=document.querySelector('[data-edit="'+CSS.escape(id)+'"]');if(e)e.focus();
 }
@@ -267,7 +274,7 @@ async function remove(b){
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Remove '+k.name+'? Press again';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Remove';}},4000);return;}
   BUSY=true;b.disabled=true;b.textContent='Removing…';
   const r=await api('DELETE','/agency/kits/'+encodeURIComponent(id));BUSY=false;
-  if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.',true);b.disabled=false;delete b.dataset.armed;b.textContent='Remove';return;}
+  if(!r.ok){toast(unsure(r)?LOST+'whether “'+k.name+'” was removed. Reload this page to see.':(r.body&&r.body.message)||'That didn’t go through.',true);b.disabled=false;delete b.dataset.armed;b.textContent='Remove';return;}
   KITS=KITS.filter(x=>x.id!==id);render();toast('Removed “'+k.name+'”. Sites already started from it keep everything they got.');
   const h=$('pagehead');if(h)h.focus();
 }
@@ -285,12 +292,12 @@ async function refresh(b){
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Update from '+k.from_name+' as it is now? Press again';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=label;}},4000);return;}
   BUSY=true;b.disabled=true;b.textContent='Updating…';
   const r=await api('POST','/agency/kits/'+encodeURIComponent(id)+'/refresh');BUSY=false;
-  if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'That didn’t go through. The template is as it was.',true);if(b.isConnected){b.disabled=false;delete b.dataset.armed;b.textContent=label;}return;}
+  if(!r||!r.ok){toast(unsure(r)?LOST+'whether “'+k.name+'” was updated. Update it again to be sure.':(r.body&&r.body.message)||'That didn’t go through. The template is as it was.',true);if(b.isConnected){b.disabled=false;delete b.dataset.armed;b.textContent=label;}return;}
   const d=(r.body&&r.body.data)||{};
   if(d.summary)k.summary=d.summary;if(d.setup)k.setup=d.setup;if(typeof d.sites==='number')k.sites=d.sites;
   render();
-  const n=Number(k.sites)||0;
-  toast('Updated “'+k.name+'” from '+k.from_name+'.'+(n?' The '+(n===1?'site made from it has its':n+' sites made from it have their')+' own copies until you send changes.':''),false,n?{label:'Send changes',onClick:()=>openSend(id)}:undefined);
+  const c=Number(k.sites)||0,s=k.summary||{};
+  toast('Updated “'+k.name+'” from '+k.from_name+'.'+(s.photos_over?' A template keeps the first 80 photos and files, so '+s.photos_over+' stayed behind.':'')+(s.photos_failed?' '+n(s.photos_failed,'photo')+' couldn’t be copied.':'')+(Array.isArray(d.skipped)&&d.skipped.length?' Not kept: '+d.skipped.join('; ')+'.':'')+(c?' The '+(c===1?'site made from it has its':c+' sites made from it have their')+' own copies until you send changes.':''),false,c?{label:'Send changes',onClick:()=>openSend(id)}:undefined);
   const again=document.querySelector('[data-refresh="'+CSS.escape(id)+'"]');if(again)again.focus();
 }
 let SEND=null;   // { id, name, sites, loading, error, ticked: Set of 'site|key', results, busy }
@@ -303,11 +310,11 @@ function changeHtml(s,c,n){
   const k=sendKey(s.site_id,c.key),res=SEND.results[k],id='sdw'+n;
   const sent=res&&res.ok;
   const title=`<b>${esc(c.label)}</b>`;
-  const head=c.sendable&&!sent?`<label class="sdtick"><input type="checkbox" class="sdbox" data-tick="${esc(k)}" aria-describedby="${id}"${SEND.ticked.has(k)?' checked':''}>${title}</label>`:`<div class="sdtick">${title}</div>`;
-  const why=`<span class="sdwhy${c.kind==='theirs'?' warn':''}" id="${id}">${esc(KIND_WHY[c.kind]||'')}</span>`;
+  const head=c.sendable&&!sent?`<label class="sdtick"><input type="checkbox" class="sdbox" data-tick="${esc(k)}" aria-describedby="${id}${c.reach?' '+id+'r':''}"${SEND.ticked.has(k)?' checked':''}>${title}</label>`:`<div class="sdtick">${title}</div>`;
+  const why=`<span class="sdwhy${c.kind==='theirs'?' warn':''}" id="${id}">${esc(KIND_WHY[c.kind]||'')}</span>${c.reach&&!sent?`<span class="sdwhy warn" id="${id}r">It has a phone number, an email or an address in it. Check that it’s right for this site before you send it.</span>`:''}`;
   const show=c.kind==='theirs'?`<div class="sdpair"><div><span>On this site now</span>${linesHtml(c.site)}</div><div><span>The template now</span>${linesHtml(c.template)}</div></div>`
     :c.template?`<div class="sdnew"><span>The template now</span>${linesHtml(c.template)}</div>`:c.site?`<div class="sdnew"><span>On this site</span>${linesHtml(c.site)}</div>`:'';
-  const r=res?`<span class="sdres ${res.ok?'ok':'bad'}" role="status">${esc(res.ok?'Sent.'+(c.key.startsWith('form:')?' It goes live with this site’s next publish.':''):(REFUSED[res.why]||'Not sent.'))}</span>`:'';
+  const r=res?`<span class="sdres ${res.unlisted?'look':res.ok?'ok':'bad'}" role="status">${esc(res.ok?'Sent.'+(c.key.startsWith('form:')?' It goes live with this site’s next publish.':'')+(res.unlisted?' It has a phone number, an email or an address in it, and publishing won’t ask about it, so check it on this site now.':''):(REFUSED[res.why]||'Not sent.'))}</span>`:'';
   return `<li class="sdch" data-kind="${esc(c.kind)}" data-change="${esc(k)}">${head}${why}${show}${r}</li>`;
 }
 function paintSend(){
@@ -330,8 +337,11 @@ function countSend(){
   delete go.dataset.armed;go.disabled=!n||SEND.busy;go.textContent=SEND.busy?'Sending…':n?'Send '+(n===1?'1 change':n+' changes'):'Send';
   const clean=$('sendClean');if(clean)clean.disabled=SEND.loading||!!SEND.error||SEND.busy;
 }
+// What became of the last press, in the window: the page's own message lies behind it (builder item 1205). Closed meanwhile, it is said there,
+// and with the window open for another template, in that one, by this template's name
+const saySend=(m,bad)=>{const p=$('sendSaid');p.textContent=m;p.classList.toggle('bad',!!bad);};
 async function loadSend(){
-  if(!SEND)return;const id=SEND.id;
+  if(!SEND)return;const id=SEND.id;saySend('');
   SEND.loading=true;SEND.error='';SEND.sites=[];SEND.ticked=new Set();SEND.results={};paintSend();
   let r=null;try{r=await api('GET','/agency/kits/'+encodeURIComponent(id)+'/changes');}catch(_){r=null;}
   if(!SEND||SEND.id!==id)return;
@@ -347,8 +357,8 @@ function openSend(id){
   $('sendDlg').showModal();$('sendX').focus();
   loadSend();
 }
-$('sendBody').addEventListener('change',(e)=>{const i=e.target.closest('[data-tick]');if(!i||!SEND)return;const k=i.getAttribute('data-tick');if(i.checked)SEND.ticked.add(k);else SEND.ticked.delete(k);countSend();});
-$('sendClean').onclick=()=>{if(!SEND||SEND.loading||SEND.busy)return;for(const s of SEND.sites)for(const c of s.changes||[]){const k=sendKey(s.site_id,c.key);if(c.sendable&&(c.kind==='update'||c.kind==='add')&&!(SEND.results[k]&&SEND.results[k].ok))SEND.ticked.add(k);}paintSend();};
+$('sendBody').addEventListener('change',(e)=>{const i=e.target.closest('[data-tick]');if(!i||!SEND)return;const k=i.getAttribute('data-tick');if(i.checked)SEND.ticked.add(k);else SEND.ticked.delete(k);saySend('');countSend();});
+$('sendClean').onclick=()=>{if(!SEND||SEND.loading||SEND.busy)return;for(const s of SEND.sites)for(const c of s.changes||[]){const k=sendKey(s.site_id,c.key);if(c.sendable&&(c.kind==='update'||c.kind==='add')&&!(SEND.results[k]&&SEND.results[k].ok))SEND.ticked.add(k);}saySend('');paintSend();};
 $('sendAgain').onclick=()=>{if(SEND&&!SEND.busy)loadSend();};
 $('sendX').onclick=()=>$('sendDlg').close();
 $('sendDlg').addEventListener('close',()=>{const id=SEND&&SEND.id;SEND=null;const b=id&&document.querySelector('[data-send="'+CSS.escape(id)+'"]');if(b)b.focus();});
@@ -359,18 +369,22 @@ $('sendGo').onclick=async()=>{
   const theirs=picked.filter(p=>p.kind==='theirs').length;
   // replacing what a site changed itself asks twice, as Remove does
   if(theirs&&!go.dataset.armed){go.dataset.armed='1';go.textContent=(theirs===1?'Replace one site’s own change':'Replace '+theirs+' of the sites’ own changes')+'? Press again';setTimeout(()=>{if(go.isConnected&&go.dataset.armed)countSend();},4000);return;}
-  SEND.busy=true;countSend();
-  const id=SEND.id;
+  SEND.busy=true;saySend('');countSend();
+  const id=SEND.id,sites=SEND.sites,name=SEND.name,mine=SEND;
   let r=null;try{r=await api('POST','/agency/kits/'+encodeURIComponent(id)+'/send',{changes:picked.map(p=>({site_id:p.site_id,key:p.key,seen:p.seen}))});}catch(_){r=null;}
-  if(!SEND||SEND.id!==id)return;
-  SEND.busy=false;
-  if(r&&r.status===0){countSend();toast('We lost the connection, so we can’t tell what was sent. Press Look again before sending again.',true);return;}
-  if(!r||!r.ok){countSend();toast((r&&r.body&&r.body.message)||'That didn’t go through. Nothing was sent.',true);return;}
-  const d=(r.body&&r.body.data)||{};
-  for(const x of d.results||[]){const k=sendKey(x.site_id,x.key);SEND.results[k]=x;if(x.ok)SEND.ticked.delete(k);}
+  const here=!!SEND&&SEND.id===id,say=here?saySend:SEND?(m,bad)=>saySend('“'+name+'”: '+m,bad):toast;
+  if(SEND===mine){SEND.busy=false;countSend();}   // opened anew, it may have a Send of its own on the way
+  // sites are sent to one after the other: after a failed read, or with an answer that broke off, some may have it all the same
+  const told=(r&&r.body)||{};
+  if(unsure(r)||r.status>=500||(r.ok&&!(told.data&&Array.isArray(told.data.results)))){say(LOST+'what was sent. '+(here?'Press Look again before sending again.':'Open Send changes again to see.'),true);return;}
+  if(!r.ok){say(told.message||'That didn’t go through. Nothing was sent.',true);return;}
+  const d=told.data,sent=Number(d.sent)||0,refused=Number(d.refused)||0,look=d.results.filter(x=>x.unlisted);
+  const count=(to)=>(sent?'Sent '+(sent===1?'1 change':sent+' changes')+'.':'Nothing was sent'+to)+(sent&&refused?' '+refused+to+(refused===1?' wasn’t':' weren’t'):'');
+  const who=(xs)=>[...new Set(xs.map(x=>(sites.find(s=>s.site_id===x.site_id)||{}).name||'one site'))].join(', ');
+  if(!here){say(count(refused?' to '+who(d.results.filter(x=>!x.ok)):'')+(refused?'.':'')+(look.length?' What went to '+who(look)+' has a phone number, an email or an address in it, and publishing won’t ask about it, so check it there now.':''),!!refused||!!look.length);return;}
+  for(const x of d.results){const k=sendKey(x.site_id,x.key);SEND.results[k]=x;if(x.ok)SEND.ticked.delete(k);}
   paintSend();
-  const sent=Number(d.sent)||0,refused=Number(d.refused)||0;
-  toast(sent?'Sent '+(sent===1?'1 change':sent+' changes')+'.'+(refused?' '+(refused===1?'1 wasn’t':refused+' weren’t')+': each says why.':''):'Nothing was sent: each says why.',!sent);
+  saySend(count('')+(refused?': each says why.':'')+(look.length?' '+(look.length===1?'1 needs':look.length+' need')+' a look: '+(look.length===1?'it says':'each says')+' why.':''),!sent||!!look.length);
 };
 
 function notAgency(){$('main').innerHTML=`<div class="center"><h2>This isn’t an agency account.</h2><p class="muted">Templates lists the starting points a studio saves for its clients’ sites.</p></div>`;}

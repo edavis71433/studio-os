@@ -1,8 +1,8 @@
 // ── Sales 395: whose job is it, asked one way everywhere ─────────────────────────────────────────
 //   deno run --allow-read --allow-env --allow-net tests/presence/whose_job_395_test.mjs
 // Rosa signs in for Oak Bakery, a customer since their website. Rosa's second job isn't started yet (no Start building), so it
-// names Rosa and not Oak Bakery, and so does its $500.00 invoice. The one rule (lib/customer_invoices.ts dealsOfCustomer, sales
-// 388) says it is Oak Bakery's. Nine places still asked the old way and missed it, or called it Rosa's: the link from a
+// names Rosa and not Oak Bakery, and so does its $500.00 invoice. The rule (lib/customer_invoices.ts, sales 388; on the studio's
+// own pages its wider form, sales 453) says it is Oak Bakery's. Nine places still asked the old way and missed it, or called it Rosa's: the link from a
 // customer to their deal, their conversation and what is coming up, Analytics, "owes you money" in Contacts, the portal's
 // Ask, Home's list (home_one_list_r10_test.mjs), a retainer that bills too little, the bookkeeper's export and the Invoices page.
 Deno.env.set('PRESENCE_LINK_SECRET', 'test-secret-395'); Deno.env.set('STRIPE_SECRET', ''); Deno.env.set('SITE_URL', 'https://app.example');
@@ -56,7 +56,8 @@ const upcoming = (x) => JSON.stringify(x.data?.upcoming || x.data || {});
 seed(link); r = await activity('client_id=' + OAK);
 ok('the $500.00 on it is in what’s coming up on their record, and a stranger’s isn’t', /Invoice 2 \(\$500\)/.test(upcoming(r)) && !/Invoice 3/.test(upcoming(r)), upcoming(r));
 r = await activity('client_id=' + OAK + '&deal=' + id('e', 1));
-ok('…a record opened on one deal keeps to that deal', r.status === 200 && !/Invoice 2/.test(upcoming(r)), upcoming(r));
+// …and naming one of their deals takes nothing away: every read after a save names one, and the other job's bills went (sales 461)
+ok('…a record opened on one of their deals shows what they owe on the others too', r.status === 200 && /Invoice 2/.test(upcoming(r)) && !/Invoice 3/.test(upcoming(r)), upcoming(r));
 db.fail.add('presence_contacts'); r = await CRM.handleCrmMessages(rq('/crm/messages?client_id=' + OAK), 'jwt-o', site, owner, {}).then(res); db.fail.clear();
 ok('…their jobs unread: the conversation says it couldn’t load, never a shorter one', r.status === 502, r);
 
@@ -67,12 +68,27 @@ ok('Analytics counts the job still open and the $500.00 waiting, and nobody else
 db.fail.add('presence_contacts'); r = await board(); db.fail.clear();
 ok('…unread, neither figure is given: never a smaller number', r.status === 200 && !/70001/.test(JSON.stringify(r.data)) && (r.data?.sales ? r.data.sales.pipeline : r.data?.pipeline) === null && (r.data?.sales ? r.data.sales.invoices : r.data?.invoices) === null, r.data?.sales || r.data);
 
+// sales item 450: one saved without sending was in "Sent" and in what they owe, and one being paid read Overdue. The box
+// says what Home, Invoices and their record say
+{
+  const four = [inv(2, 2, { title: 'Balance', amount_cents: 40000 }), inv(4, 1, { title: 'Late one', amount_cents: 60000, due_date: '2026-12-10', customer_client_id: OAK }), inv(5, 2, { title: 'Deposit', amount_cents: 40000, first_sent_at: null, link_gen: 0 }), inv(6, 1, { title: 'Draft past its day', amount_cents: 700, due_date: '2026-12-10', first_sent_at: null, link_gen: 0, customer_client_id: OAK })];
+  seed({ presence_invoices: four });
+  const box = async () => { const x = await board(); return (x.data?.sales || x.data).invoices; }, owed = async () => (await S.handleSalesReceivables(rq('/sales/receivables?today=2026-12-21'), site, owner, {}).then(res)).data;
+  let iv = await box(), home = await owed();
+  ok('Analytics leaves out the invoices nobody has sent: $1,000 outstanding, $400 sent and $600 overdue, as Home has it', iv?.outstanding_cents === 100000 && iv.sent_cents === 40000 && iv.overdue_cents === 60000 && same([iv.sent_count, iv.overdue_count], [1, 1]) && home?.total_cents === iv.outstanding_cents && home.overdue_cents === iv.overdue_cents, [iv, home?.total_cents, home?.overdue_cents]);
+  db.tables.presence_invoices.push(inv(7, 1, { title: 'Being paid', amount_cents: 2000, due_date: '2026-12-10', processing_since: '2026-12-20T00:00:00Z', customer_client_id: OAK }));
+  iv = await box(); home = await owed();
+  ok('…a payment on its way is said on its own: not outstanding, never overdue', iv?.processing_cents === 2000 && iv.processing_count === 1 && iv.outstanding_cents === 100000 && iv.overdue_cents === 60000 && home?.total_cents === 100000 && home.processing_cents === 2000, [iv, home?.total_cents, home?.processing_cents]);
+  seed({ presence_invoices: [four[2]] }); iv = await box();
+  ok('…only a draft: nothing sent, nothing owed', iv?.sent_count === 0 && iv.overdue_count === 0 && iv.paid_count === 0 && iv.outstanding_cents === 0, iv);
+}
+
 // ═══ Contacts, "owes you money" ═══
 const owes = () => S.handleSalesContacts(rq('/sales/contacts?owes=1'), site, owner, {}).then(res);
 seed(); r = await owes();
 const names = (x) => (Array.isArray(x.data) ? x.data : x.data?.items || x.data?.contacts || []).map((c) => c.name).sort();
 ok('all of the customer’s people owe it, as they do an invoice that names them', same(names(r), ['Omar Lind', 'Rosa Lind', 'Vic Stone']), r.data);
-db.fail.add('clients'); r = await owes(); db.fail.clear();
+db.fail.add('presence_contacts'); r = await owes(); db.fail.clear();
 ok('…unread, it says so, never a shorter list', r.status >= 500, r);
 
 // ═══ the portal's Ask ═══
@@ -87,7 +103,7 @@ const agreed = (n, cents) => ({ id: id('3', n), site_id: STUDIO, deal_id: id('e'
 seed({ presence_deals: [DONE, deal(2, 1, { stage: 'won', retainer: PLAN })], presence_proposals: [agreed(1, 15000), agreed(2, 5000)] });
 let short = await SHORT.readPlansShort(STUDIO);
 ok('Home’s "agreed to $200 a month" is the customer’s, though the job isn’t started', short?.length === 1 && short[0].client_id === OAK, short);
-db.fail.add('clients'); short = await SHORT.readPlansShort(STUDIO); db.fail.clear();
+db.fail.add('presence_contacts'); short = await SHORT.readPlansShort(STUDIO); db.fail.clear();
 ok('…unread, it says it couldn’t look', short === null, short);
 
 // ═══ the Invoices page ═══

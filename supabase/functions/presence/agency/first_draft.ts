@@ -29,6 +29,7 @@ import { ensureCoverPhoto, kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import type { CoverOutcome } from '../lib/cover_photo.ts';
 import type { WriterRequest } from '../writer/contract.ts';
 import { ownWordsPlace, welcomePost } from '../lib/new_site_answers.ts';
+import { zoneOfPlace } from '../lib/business_clock.ts';   // builder item 998
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -110,7 +111,7 @@ export function draftEdits(payload: Record<string, unknown> | null | undefined, 
   const out: Record<string, unknown> = structuredClone(payload);
   let changed = false;
   const ident = out.identity && typeof out.identity === 'object' ? out.identity as Record<string, unknown> : null;
-  // their words fit the line under the name (140) only when short; longer ones sit whole in the opening's second line,
+  // their words are the line under the name only when short; longer ones sit whole in the opening's second line,
   // put there at Create, and the writer's line under the name stays
   const own = ownWordsPlace(ask.different);
   if (own.tagline && ident && 'tagline' in ident && ident.tagline !== own.tagline) { ident.tagline = own.tagline; changed = true; }
@@ -133,19 +134,21 @@ export function draftEdits(payload: Record<string, unknown> | null | undefined, 
    when it has none (so the writer's facts hold them, and the site shows them), and the tone picked
    becomes the site's voice when none is chosen, the one every later draft and rewrite reads. */
 
-/** The customer record's phone and email: the studio's contact for this customer (its own site's
- *  contacts linked to the customer), then the record's own address. '' for what isn't there. */
+/** The customer record's phone and email: their main contact's in the studio's contacts (sales item 453: never
+ *  a helper's), then the record's own address. '' for what isn't there. */
 export async function recordContact(clientId: string, ownSiteId: string | null): Promise<{ phone: string; email: string }> {
   const out = { phone: '', email: '' };
   if (!/^[0-9a-f-]{36}$/i.test(String(clientId || ''))) return out;
-  const [people, client] = await Promise.all([
-    svc(`presence_contacts?client_id=eq.${clientId}${ownSiteId ? `&site_id=eq.${ownSiteId}` : ''}&deleted_at=is.null&select=phone,email&order=created_at.asc&limit=5`).catch(() => null),
+  const theirs = async () => {   // no studio's site to ask: the one their first person is on
+    const at = ownSiteId || (await svc(`presence_contacts?client_id=eq.${clientId}&deleted_at=is.null&select=site_id&order=created_at.asc&limit=1`)).json?.[0]?.site_id;
+    return at ? (await import('../lib/own_person.ts')).ownPersonOf(String(at), clientId) : null;
+  };
+  const [own, client] = await Promise.all([
+    theirs().catch(() => null),
     svc(`clients?id=eq.${clientId}&select=email,contact_email&limit=1`).catch(() => null),
   ]);
-  for (const p of (Array.isArray(people?.json) ? people!.json : []) as Array<{ phone?: string; email?: string }>) {
-    if (!out.phone && String(p.phone || '').trim()) out.phone = String(p.phone).trim().slice(0, 32);
-    if (!out.email && String(p.email || '').trim()) out.email = String(p.email).trim().slice(0, 254);
-  }
+  out.phone = String(own?.phone || '').trim().slice(0, 32);
+  out.email = String(own?.email || '').trim().slice(0, 254);
   const c = ((Array.isArray(client?.json) && client!.json[0]) || {}) as { email?: string; contact_email?: string };
   if (!out.email) out.email = String(c.contact_email || c.email || '').trim().slice(0, 254);
   return out;
@@ -279,7 +282,8 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     let town = false;   // the City box took it
     const place = townParts(ask.town), loc = (Array.isArray(locR?.json) && locR!.json[0]) as { id?: string; city?: string; region?: string } | undefined;
     if (place.city && locR?.ok && !String(loc?.city || '').trim()) {
-      const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}) };
+      const region = String(loc?.region || '').trim() || place.region;
+      const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}), ...(loc?.id ? {} : zoneOfPlace({ city: place.city, region })) };   // builder item 998: a new address starts on its town's clock
       const put = await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
         : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, ...at }) })).catch(() => null);
       town = !!put?.ok;

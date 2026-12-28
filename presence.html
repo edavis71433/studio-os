@@ -17,8 +17,9 @@
 <!-- P2-B: adopt the ONE shared shell (top bar · ⌘K · notifications · account · sign-out) + shared state helpers. Additive + non-invasive; the editor SPA below is unchanged. -->
 <link rel="stylesheet" href="/shell.css">
 <script src="/shell.js" defer></script>
+<script src="/back-steps.js?v=920" defer></script>
 <script src="/fresh-code.js?v=792" defer></script>
-<link rel="stylesheet" href="/presence.css?v=6" data-inline>
+<link rel="stylesheet" href="/presence.css?v=8" data-inline>
 </head>
 <body>
 
@@ -129,15 +130,7 @@
           <div class="field"><label for="f-opening_more">A second line <span class="biz-new">New</span></label><textarea id="f-opening_more" data-sing="identity" data-field="opening_more" maxlength="300" rows="2"></textarea><div class="hint" data-shows="opening_more"></div></div>
           <div class="field"><label for="f-description">Description</label><textarea id="f-description" data-sing="identity" data-field="description" maxlength="1000"></textarea><div class="hint" data-shows="description"></div></div>
           <div class="field"><label for="f-story">Your story</label><textarea id="f-story" data-sing="identity" data-field="story" maxlength="4000"></textarea><div class="hint" data-shows="story"></div></div>
-          <div class="field" data-needs="configure"><label for="f-industry">What kind of business</label><select id="f-industry">
-            <option value="generic">General / other</option>
-            <option value="restaurant">Restaurant</option><option value="coffee_shop">Coffee shop / café</option><option value="bar">Bar</option>
-            <option value="salon">Salon</option><option value="barber">Barber</option><option value="spa">Spa</option><option value="fitness">Fitness / gym</option>
-            <option value="home_services">Home services</option><option value="plumber">Plumber</option><option value="hvac">HVAC</option><option value="electrician">Electrician</option><option value="contractor">Contractor</option><option value="landscaping">Landscaping</option><option value="cleaning">Cleaning</option><option value="roofing">Roofing</option>
-            <option value="medical">Medical</option><option value="dental">Dental</option><option value="veterinary">Veterinary</option>
-            <option value="law">Law</option><option value="accounting">Accounting</option><option value="insurance">Insurance</option><option value="consulting">Consulting</option><option value="marketing">Marketing</option><option value="real_estate">Real estate</option><option value="photography">Photography</option>
-            <option value="retail">Retail / shop</option><option value="nonprofit">Nonprofit</option><option value="church">Church</option><option value="professional">Professional services</option>
-          </select><div class="hint" id="industryHint">Sets the words your site uses, like Menu or Services, and tells Google what you are. Applies when you next publish.</div></div>
+          <div class="field" data-needs="configure"><label for="f-industry">What kind of business</label><select id="f-industry"><option value="generic">Any other business</option></select><div class="hint" id="industryHint">Sets the words your site uses, like Menu or Services, and tells Google what you are. Applies when you next publish.</div></div>
           <div class="field" id="voiceField"><label for="f-voice">How you sound</label><select id="f-voice" aria-describedby="voiceHint">
             <option value="">Not chosen yet</option>
             <option value="Warm and friendly">Warm and friendly</option><option value="Calm and professional">Calm and professional</option><option value="Upbeat and fun">Upbeat and fun</option><option value="Simple and to the point">Simple and to the point</option><option value="Polished and upscale">Polished and upscale</option>
@@ -153,6 +146,11 @@
           <div class="field"><label for="f-booking_url">Booking link</label><input type="text" inputmode="url" id="f-booking_url" data-sing="identity" data-field="booking_url" placeholder="https://… or a page of your site, like /book-a-visit/" aria-describedby="err-booking_url"><div class="field-err" id="err-booking_url" hidden></div><div class="hint" data-shows="booking_url"></div></div>
           <div class="field"><label for="f-booking_label">Words on that button <span class="biz-new">New</span></label><input type="text" id="f-booking_label" data-sing="identity" data-field="booking_label" maxlength="40" placeholder="e.g. Book a free call"><div class="hint" data-shows="booking_label"></div></div>
           <div class="field"><label for="f-ordering_url">Online ordering link</label><input type="text" inputmode="url" id="f-ordering_url" data-sing="identity" data-field="ordering_url" placeholder="https://… or a page of your site" aria-describedby="err-ordering_url"><div class="field-err" id="err-ordering_url" hidden></div><div class="hint" data-shows="ordering_url"></div></div>
+          </section>
+          <section class="biz-card" id="bizSocial" aria-labelledby="bizSocialH">
+          <h5 class="rune" id="bizSocialH">Social links <span class="biz-new">New</span> <span class="whisper" id="save-social"></span></h5>
+          <p class="hint" id="socialHint">Loading…</p>
+          <div class="soc" id="socialRows"></div>
           </section>
           </div>
           <div class="biz-col">
@@ -183,8 +181,10 @@
           </div>
           <p class="hint" id="hoursModeHint" hidden></p>
           <div class="hoursgrid" id="hoursGrid"></div>
+          <!-- builder item 998: one time zone for the business, Bookings with it (presence-core.js drawClock) -->
+          <div class="biz-clock" data-needs="configure"><label for="bizTz">Time zone</label><select id="bizTz"></select><p class="hint" id="bizTzSay" role="status" hidden></p></div>
           <!-- hours set in one place (builder items 806 and 809): what online booking does with these hours, and the way to its own -->
-          <p class="hint hours-book" id="hoursBooking" hidden></p>
+          <p class="hint hours-book" id="hoursBooking" aria-live="polite" hidden></p>
           <!-- builder item 432: one day closed, or open different hours (presence-core.js renderSpecialDates) -->
           <div class="sd" id="specialDates">
           <p class="sd-h" id="sdH">Special dates</p>
@@ -202,6 +202,9 @@
           </div>
           <label class="closedrow"><input type="checkbox" id="closedSwitch"> Temporarily closed right now</label>
           <div class="field" style="margin-top:10px"><input type="text" id="f-closednote" aria-label="A short note for customers while you’re closed" placeholder="A short note for customers (optional)" maxlength="200" hidden></div>
+          <!-- builder item 1092: closed for now, the site takes no new bookings unless this is ticked; the line says so, and how many are still to come -->
+          <label class="closedrow closedkeep" id="closedKeepRow" data-needs="configure" hidden><input type="checkbox" id="closedKeep"> Keep taking bookings for later</label>
+          <p class="hint" id="closedBook" aria-live="polite" hidden></p>
           <div class="hint biz-hours-hint" data-shows="hours"></div>
           </section>
           <!-- builder item 529: the footer's own line and links, and the privacy page's own words or the owner's own page,
@@ -789,7 +792,7 @@
 </div>
 
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
-<script src="/presence-core.js?v=26"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/presence-core.js?v=34"></script>
 </body>
 </html>

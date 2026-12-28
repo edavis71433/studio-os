@@ -32,7 +32,7 @@ test.describe('Builder item 474: an email or a phone', () => {
     await page.fill('#f-name', 'Dana');
     await page.fill('#f-msg', 'A leaking tap');
     await page.click('button[type=submit]');
-    await expect(page.locator('.ps-note')).toHaveText('Leave an email or a phone number, so we can reply.');
+    await expect(page.locator('#f-email + .ps-why')).toHaveText('Leave an email or a phone number, so we can reply.');   // builder item 1183: under the box
     await expect(page.locator('#f-email')).toBeFocused();
     expect(sent).toHaveLength(0);
   });

@@ -3,11 +3,14 @@
 // and history summaries all speak through it. Sentences are computed at read
 // time by diffing the draft snapshot against the live snapshot — NEVER from
 // provenance (which stores field names only, by contract G1 §14).
+import { placeMapShown } from './place_map_core.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
+import { hoursWords } from './phone_bar.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 import { companionKind } from './page_access.ts';
+import { zoneWords } from './booking_words.ts';
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
@@ -19,6 +22,8 @@ export interface Change {
   new_page?: true;
   /** builder item 921: the same for a blog post: its card never says Live before it is. */
   new_post?: true;
+  /** The live site doesn't have it yet either: the page was private until now, or an FAQ or Updates page with nothing on it (builder item 1119). */
+  opened?: true;
   /** That page is private, and was: a publish takes nothing of it to the live site, so nothing on it waits. */
   kept?: true;
 }
@@ -27,13 +32,7 @@ export interface ChangeSet { count: number; changes: Change[]; first_publish: bo
 
 const DAY: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 
-function fmtT(t: string): string {
-  const [h, m] = t.split(':').map(Number);
-  const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
-  return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
-}
-const dayText = (d: HoursDay | undefined): string =>
-  !d || d.closed || !d.intervals?.length ? 'Closed' : d.intervals.map((i) => `${fmtT(i.open)}–${fmtT(i.close)}`).join(', ');
+const dayText = (d: HoursDay | undefined): string => (!d || d.closed ? 'Closed' : hoursWords(d.intervals));   // builder item 867: said as the site says it
 const q = (s: string, max = 48): string => `“${s.length > max ? s.slice(0, max - 1) + '…' : s}”`;
 // builder item 643: the owner's own words, quoted at the end of a sentence; words that already
 // end with a full stop keep it inside the quote, and no second one is added after it
@@ -183,6 +182,8 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
       const prev = lByDay.get(dd.day);
       if (!jeq(dd, prev)) out.push({ section: 'business', sentence: `${DAY[dd.day] || dd.day} hours change from “${dayText(prev)}” to “${dayText(dd)}”.` });
     }
+    const clock = (x: LocationContent) => zoneWords(x.timezone || 'America/Los_Angeles');   // builder item 998
+    if (clock(dl) !== clock(ll)) out.push({ section: 'business', sentence: `Your site goes by ${clock(dl)}.` });
     if (!jeq(dl.holiday_exceptions || [], ll.holiday_exceptions || [])) out.push({ section: 'business', sentence: 'Your special dates are updated.' });
     if (!!dl.temporarily_closed !== !!ll.temporarily_closed) {
       out.push({ section: 'business', sentence: dl.temporarily_closed ? 'Your site will show a temporarily-closed notice.' : 'The temporarily-closed notice comes down.' });
@@ -218,7 +219,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   const lF = new Map(l.faqs.map((f) => [f.id, f])), dF = new Map(d.faqs.map((f) => [f.id, f]));
   for (const f of d.faqs) {
     const prev = lF.get(f.id);
-    if (!prev) out.push({ section: 'faqs', sentence: `New answer to ${q(f.question)}.`, entity_id: f.id });
+    if (!prev) out.push({ section: 'faqs', sentence: `New answer to ${q(f.question)}.`, entity_id: f.id, ...(l.faqs.length ? {} : { opened: true as const }) });
     else if (prev.question !== f.question || prev.answer !== f.answer) out.push({ section: 'faqs', sentence: `The answer to ${q(f.question)} is updated.`, entity_id: f.id });
   }
   for (const f of l.faqs) if (!dF.has(f.id)) out.push({ section: 'faqs', sentence: `${q(f.question)} comes off the FAQ page.`, entity_id: f.id });
@@ -236,7 +237,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   const lP = new Map(l.posts.map((p) => [p.id, p])), dP = new Map(d.posts.map((p) => [p.id, p]));
   for (const p of d.posts) {
     const prev = lP.get(p.id);
-    if (!prev) out.push({ section: 'updates', sentence: `New blog post: ${q(p.title)}.`, entity_id: p.id, new_post: true });
+    if (!prev) out.push({ section: 'updates', sentence: `New blog post: ${q(p.title)}.`, entity_id: p.id, new_post: true, ...(l.posts.length ? {} : { opened: true as const }) });
     // builder list item 40: a post's category, author and photos count as edits too
     else if (prev.title !== p.title || prev.body_md !== p.body_md || (prev.excerpt || '') !== (p.excerpt || '') || !jeq(prev.hero, p.hero)
       || !jeq(prev.category ?? null, p.category ?? null) || !jeq(prev.author ?? null, p.author ?? null) || !jeq(prev.images ?? null, p.images ?? null)) {
@@ -266,6 +267,8 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     swap(a.icon, b.icon, 'Your own browser-tab icon goes on your site.', 'Your browser-tab icon is changed.', 'Your site goes back to its usual browser-tab icon.');
     swap(a.cover, b.cover, 'The photo at the top of your home page is changed.', 'The photo at the top of your home page is changed.', 'The photo you picked for the top of your home page comes off.');
     swap(a.og_image, b.og_image, 'The picture shown when your site is shared is changed.', 'The picture shown when your site is shared is changed.', 'The picture you picked for when your site is shared comes off.');
+    const map = placeMapShown(b);   // builder item 749: the server draws it, so nobody saved it
+    swap(placeMapShown(a).image, map.image, `Your ${map.contact ? 'Contact page' : 'site'} gets a map of your address.`, 'The map of your address is drawn again.', 'The map of your address comes off your site.');
     for (const [k, who] of [['google', 'Google'], ['bing', 'Bing']] as const) say((a.verification?.[k] || '') !== (b.verification?.[k] || ''), b.verification?.[k] ? `Your verification code for ${who} goes on your site.` : `Your verification code for ${who} comes off your site.`);
   }
 
@@ -357,7 +360,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   const sameMenu = jeq(ds.nav || [], ls.nav || []), ownMenu = (ds.nav || []).length > 0;
   for (const p of ds.pages || []) {
     const prev = lPages.get(p.slug) || moved.get(p.slug), now = p.access || 'everyone', was = prev ? prev.access || 'everyone' : now;
-    const kept = now === 'private' && was === now ? { kept: true as const } : undefined, say = (sentence: string) => out.push({ section: 'site', sentence, page: p.slug, ...kept });
+    const kept = now === 'private' && was === now ? { kept: true as const } : undefined, say = (sentence: string, more?: { opened: true }) => out.push({ section: 'site', sentence, page: p.slug, ...kept, ...more });
     // builder item 858: the sections under About and Contact are kept as a page, and the page they show on is live
     // already: the first one added there read as "New page: “Contact”."
     if (!prev && companionKind(p)) { blockDelta({ ...p, blocks: [] }, p, q(p.title), p.slug); continue; }
@@ -377,7 +380,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     if (was !== now) {
       say(now === 'password' ? `${q(p.title)} will need a password to open.`
         : now === 'private' ? `${q(p.title)} comes off your live site and stays private.`
-        : `${q(p.title)} is open to everyone.`);
+        : `${q(p.title)} is open to everyone.`, was === 'private' ? { opened: true } : undefined);
     } else if (now === 'password' && prev.lock !== p.lock) say(`${q(p.title)} gets a new password.`);
     if (now === 'password' && was === now && ((prev.lockTitle || '') !== (p.lockTitle || '') || (prev.lockNote || '') !== (p.lockNote || ''))) say(`The words on ${q(p.title)}’s password box change.`);
     // a menu of the owner's own that changed says so below; in one it isn't in, only the site's own search follows

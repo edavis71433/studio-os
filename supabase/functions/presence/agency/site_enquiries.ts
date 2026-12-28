@@ -11,6 +11,7 @@ import { svc } from '../lib/db.ts';
 import { filesOf } from '../lib/form_files.ts';
 import { enquiryState } from '../lib/enquiry_state.ts';
 import { leadReplies, leadNote } from '../routes/commercial.ts';
+import type { ReadRows } from '../lib/own_person.ts';
 
 /** The studio Inbox lists the newest this many; `more` says it was cut. */
 export const SITE_ENQUIRIES_PAGE = 100;
@@ -62,12 +63,12 @@ export async function readSiteEnquiries(siteIds: string[], names: Record<string,
 // exactly (the business name a customer goes by, else the client record's), which
 // tests/presence/inbox_speed_206_test.mjs checks against the gather itself.
 export interface SiteEnquiryInputs { ids: string[]; clientNames: Record<string, string>; clientOfSite: Map<string, string> }
-type Reader = (path: string) => Promise<any[]>;
 const rowsOf = (r: { ok?: boolean; json?: unknown } | null): any[] => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : []);
 
 /** The names the gather gives each site (agency/routes.ts gather: bizBySite, else the client record's name). */
-export async function siteNamesLikeGather(sites: Array<{ id: string; client_id?: string | null }>, serviceLinks: Array<{ agency_site_id?: string; customer_site_id?: string; customer_client_id?: string }>, read: Reader): Promise<Record<string, string>> {
-  const { loadCustomerNames } = await import('../lib/customer_names.ts');
+export async function siteNamesLikeGather(sites: Array<{ id: string; client_id?: string | null }>, serviceLinks: Array<{ agency_site_id?: string; customer_site_id?: string; customer_client_id?: string }>, reader?: ReadRows): Promise<Record<string, string>> {
+  const [{ loadCustomerNames }, { rowsOrThrow }] = await Promise.all([import('../lib/customer_names.ts'), import('../lib/own_person.ts')]);
+  const read = reader || rowsOrThrow;
   const clientIds = [...new Set(sites.map((s) => String(s.client_id || '')).filter((x) => SITE_ID_RE.test(x)))];
   const nameByClient: Record<string, string> = {};
   if (clientIds.length) for (const c of await read(`clients?id=in.(${clientIds.join(',')})&select=id,name&limit=1000`).catch(() => [] as any[])) nameByClient[String(c.id)] = c.name;
@@ -92,7 +93,6 @@ export async function readStudioSiteEnquiries(agencyId: string, quietOf: Promise
   if (!linksQ.ok || !Array.isArray(linksQ.json)) return null;
   const all = [...new Set(rowsOf(linksQ).map((l) => String(l.site_id || '')).filter((x) => SITE_ID_RE.test(x)))];
   if (!all.length) return { enquiries: [], more: false };
-  const read: Reader = (path) => svc(path).then((r) => rowsOf(r));
   // the sites, whose customers they are, the switches and the enquiries themselves, side by side
   const [sitesQ, slQ, quiet, enqQ] = await Promise.all([
     svc(`presence_sites?id=in.(${all.join(',')})&select=id,client_id&limit=1000`),
@@ -109,7 +109,7 @@ export async function readStudioSiteEnquiries(agencyId: string, quietOf: Promise
   if (!enq.ok || !Array.isArray(enq.json)) return null;
   const sites = rowsOf(sitesQ) as Array<{ id: string; client_id?: string | null }>;
   const clientOfSite = new Map(sites.filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
-  const names = await siteNamesLikeGather(sites, rowsOf(slQ), read);
+  const names = await siteNamesLikeGather(sites, rowsOf(slQ));
   const rows = (enq.json as SiteEnquiryRow[]).filter((e) => !quiet.has(String(e.site_id).toLowerCase()));
   return shapeSiteEnquiries(rows, names, clientOfSite);
 }

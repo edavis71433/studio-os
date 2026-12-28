@@ -44,7 +44,7 @@ interface RoomState {
   draftHash: string;               // M9: the M3 version token for optimistic locking
   asLive: boolean;                 // builder item 979: the draft and the live version are the same, whole: words, pages and look
   blockers: number; warnings: number;
-  blockerList: { field: string; message: string; at?: { page: string; index: number } }[];   // the same validation, by name, for the publish page
+  blockerList: { field: string; message: string; at?: { page: string; index: number }; go?: string }[];   // the same validation, by name, for the publish page
   warningList: { field: string; message: string; at?: { page: string; index: number } }[];   // item 275: what can publish but deserves a look, by name
   changes: ReturnType<typeof describeChanges>;
   lastLive: { id: string; created_at: string; completed_at: string | null; actor_kind: string } | null;
@@ -88,8 +88,9 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
   const draftHash = await computeDraftHash(snapshot); // M9: reuse THIS serialize (no extra work)
   // `changes` leaves out the look (colours, fonts, custom code), so "nothing waits" is asked of the whole version, but for
-  // the day a post was last changed, which only a version that went out carries (lib/post_dates.ts, builder item 773)
-  const asLive = !!live && await computeDraftHash({ ...live, content: { ...live.content, posts: live.content.posts?.map(({ changed_at: _, ...p }) => p) } }) === draftHash;
+  // the day a post was last changed, which only a version that went out carries (lib/post_dates.ts, builder item 773). The map
+  // drawn of the address is in no draft's version (lib/draft_hash.ts, item 749), and it is in the list: so nothing may be there either
+  const asLive = !!live && !changes.count && await computeDraftHash({ ...live, content: { ...live.content, posts: live.content.posts?.map(({ changed_at: _, ...p }) => p) } }) === draftHash;
 
   // oldest change event since the last live publish (staleness signal)
   let oldest: string | null = null;
@@ -347,7 +348,7 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   return json({
     data: {
       ok: true,
-      message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + (safetyId ? '' : detailsSentence(res.applied?.details)) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
+      message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + (safetyId ? '' : detailsSentence(res.applied?.details, res.applied?.zone)) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
       ...setAsideAnswer(res.safety_snapshot_id, kept),
       applied: res.applied,
     },

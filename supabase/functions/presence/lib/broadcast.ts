@@ -248,11 +248,14 @@ export async function audienceRead(path: string, order = 'created_at,id'): Promi
   return r ? r.rows.slice(0, RECIPIENT_CAP) : null;
 }
 
+export type Need = (path: string) => Promise<any[]>;
+/** final pass (Nov 8, batch D): strict, a failed read throws instead of reading as nobody
+ *  (the audience picker showed "Contacts · 0" when the contacts couldn't be read) */
+export const needOf = (strict = false): Need => async (path) => { const r = await audienceRead(path); if (!r) { if (strict) throw new Error('audience_read_failed'); return []; } return r; };
+
 /** Raw audience rows for a segment, SITE-SCOPED. Never crosses tenants. */
 export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: { strict?: boolean } = {}): Promise<Array<{ email?: string; name?: string }>> {
-  // final pass (Nov 8, batch D): strict, a failed read throws instead of reading as nobody
-  // (the audience picker showed "Contacts · 0" when the contacts couldn't be read)
-  const need = async (path: string) => { const r = await audienceRead(path); if (!r) { if (opts.strict) throw new Error('audience_read_failed'); return []; } return r; };
+  const need = needOf(opts.strict);
   // Nov 30 hands-on test: an update nobody picked an audience for reaches nobody (it used to
   // read as every website enquiry, the last case below)
   if (!isAudienceKey(key)) return [];
@@ -263,27 +266,7 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
     // Strict: if they can't be read, this throws, so nothing goes to strangers.
     return keepKnown(l.people, await knownEmails(siteId)).kept.slice(0, RECIPIENT_CAP);
   }
-  if (key === 'customers' || key === WITH_PAST_CUSTOMERS) {
-    // the studio's active service links prove who is a customer of THIS site
-    const links = await need(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&select=customer_client_id`);
-    let ids = [...new Set(links.map((l: any) => String(l.customer_client_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
-    if (key === 'customers' && ids.length) {
-      // builder item 909: a customer whose last day has passed gets it only when ticked. When who has left can't be
-      // read, this throws, strict or not, so nothing goes to somebody who has left.
-      const { studioToday } = await import('./client_leaving.ts');
-      const today = await studioToday(new Date().toISOString(), siteId);
-      const gone = await audienceRead(`presence_customer_endings?studio_site_id=eq.${siteId}&stopped_at=is.null&last_day=lt.${today}&select=client_id`, 'started_at,id');
-      if (!gone) throw new ReadFailed('who has left');
-      const left = new Set(gone.map((g: any) => String(g.client_id)));
-      ids = ids.filter((x) => !left.has(x));
-    }
-    if (!ids.length) return [];
-    const out: Array<{ email?: string; name?: string }> = [];
-    for (let i = 0; i < ids.length; i += 100) {   // a hundred to a read: thousands of ids don't fit in one address
-      out.push(...(await need(`clients?id=in.(${ids.slice(i, i + 100).join(',')})&select=name,email,contact_email`)).map((c: any) => ({ email: c.email || c.contact_email || '', name: c.name || '' })));
-    }
-    return out;
-  }
+  if (key === 'customers' || key === WITH_PAST_CUSTOMERS) return (await customersAudience(siteId, key, opts.strict)).rows;   // sales items 440 and 451
   if (key === 'contacts') return (await allContactsAudience(siteId, opts)).rows;   // sales item 230
   if (key === 'subscribers') {   // item 146: contacts who joined the list (migration 0157)
     return await need(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&subscribed_at=not.is.null&select=email,name`);
@@ -296,14 +279,18 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
   return await need(base);   // 'enquiries'
 }
 
+const theirCustomers = () => import('./update_customers.ts');   // asked for when an update needs it
+const customersAudience = async (siteId: string, key: AudienceKey, strict?: boolean) => (await (await theirCustomers()).theCustomers(siteId, strict))(key === WITH_PAST_CUSTOMERS);
+
 /** S4: the addresses that are THIS studio's own people: its contacts, its
  *  enquiries and its customers (the same reads as those audiences). Strict: a read
  *  that fails throws; it never reads as "nobody" or "everybody". Every contact counts
- *  here, however they came in: a picked list is the studio picking them by name. */
+ *  here, however they came in, and every customer, in the Trash or not (sales item
+ *  440): a picked list is the studio picking them by name. */
 export async function knownEmails(siteId: string): Promise<Set<string>> {
   // sales item 353: every contact, not the first 1,000 (past them, real people on a picked list were dropped as strangers)
   const contacts = audienceRead(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name`).then((r) => { if (!r) throw new Error('audience_read_failed'); return r; });
-  const all = await Promise.all([contacts, ...(['enquiries', WITH_PAST_CUSTOMERS] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
+  const all = await Promise.all([contacts, fetchAudienceRows(siteId, 'enquiries', { strict: true }), theirCustomers().then((m) => m.customerRows(siteId, needOf(true)))]);
   return new Set(normalizeRecipients(all.flat()).map((r) => r.email));
 }
 
@@ -409,10 +396,14 @@ export interface SendableDeps {
  *  opted-out. A broadcast must never mail a suppressed contact, so we filter here
  *  (up front, for the count the owner sees) AND again at the ONE send point. Deps
  *  are injectable so the whole thing is tested without a database. */
-export async function resolveSendable(siteId: string, key: AudienceKey, deps: SendableDeps = {}): Promise<{ recipients: Recipient[]; suppressed: number; audience: number; cold_left_out?: number }> {
-  // sales item 230: "All contacts" also says how many who came in cold it left out
-  let coldLeftOut = 0;
-  const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId, { strict: deps.strict }).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k, { strict: deps.strict }));
+export async function resolveSendable(siteId: string, key: AudienceKey, deps: SendableDeps = {}): Promise<{ recipients: Recipient[]; suppressed: number; audience: number; cold_left_out?: number; trash_left_out?: number; no_email?: number }> {
+  // who a list leaves out, and why: who came in cold (sales item 230), is in the Trash (440) or has no address (451)
+  let left: { cold_left_out?: number; trash_left_out?: number; no_email?: number } = {};
+  const fetchRows = deps.fetchRows || (async (k: AudienceKey) => {
+    if (k === 'contacts') { const a = await allContactsAudience(siteId, { strict: deps.strict }); if (a.left_out) left = { cold_left_out: a.left_out }; return a.rows; }
+    if (k === 'customers' || k === WITH_PAST_CUSTOMERS) { const a = await customersAudience(siteId, k, deps.strict); left = { trash_left_out: a.in_trash, no_email: a.no_email }; return a.rows; }
+    return fetchAudienceRows(siteId, k, { strict: deps.strict });
+  });
   const recips = normalizeRecipients(await fetchRows(key));
   // PR 707 review M1: one read for every 100 addresses (it was one read a person, in a row: 5,000 people
   // took longer than a whole run, so a big update sent nobody and went back in the queue for ever).
@@ -424,15 +415,16 @@ export async function resolveSendable(siteId: string, key: AudienceKey, deps: Se
     if (gone ? gone.has(r.email.toLowerCase()) : await deps.isSuppressed!(r.email, siteId)) suppressed++;   // item 532: this business's list
     else kept.push(r);
   }
-  return { recipients: kept, suppressed, audience: recips.length, ...(coldLeftOut ? { cold_left_out: coldLeftOut } : {}) };
+  return { recipients: kept, suppressed, audience: recips.length, ...left };
 }
 
 /** PR 707 review M1: which of these addresses get no update from this business, by the same rule as
  *  isSuppressed (an unsubscribe from it or from everyone, a bounce, a spam report), one read per 100
  *  addresses, each read paged on the table's key so no row is cut. A read that fails, or is cut,
  *  throws ReadFailed: the send stops before anyone is sent to and the run tries again later. An
- *  unchecked person is never taken as "not unsubscribed" (the law gives an unsubscribe its weight). */
-export async function suppressedAmong(emails: string[], scope: string): Promise<Set<string>> {
+ *  unchecked person is never taken as "not unsubscribed" (the law gives an unsubscribe its weight).
+ *  `asked`: only what a person asked for, by an unsubscribe or a spam report, not that an address bounced. */
+export async function suppressedAmong(emails: string[], scope: string, asked = false): Promise<Set<string>> {
   const out = new Set<string>();
   const all = [...new Set(emails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))];
   for (let i = 0; i < all.length; i += 100) {
@@ -441,7 +433,7 @@ export async function suppressedAmong(emails: string[], scope: string): Promise<
     if (!r || r.truncated) throw new ReadFailed('who asked not to get updates');
     const by = new Map<string, unknown[]>();
     for (const row of r.rows as any[]) { const e = String(row?.email || '').toLowerCase(); by.set(e, [...(by.get(e) || []), row]); }
-    for (const [e, list] of by) if (suppressionFor(list, scope)) out.add(e);
+    for (const [e, list] of by) if (suppressionFor(asked ? list.filter((r: any) => !/bounce/.test(String(r?.reason))) : list, scope)) out.add(e);
   }
   return out;
 }

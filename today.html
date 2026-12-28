@@ -737,16 +737,17 @@ function monthCardHtml(d){
 // "Open" is an ALLOWLIST of the four open stages (lib/sales_lifecycle.ts
 // STAGES minus won/lost) — a stage!=='won' guard would let lost deals (and
 // legacy 'converted' rows, routes/sales.ts) pose as key open deals.
+const dealWorth=d=>Number(d.expected_value_cents)||d.invoiced_cents||0;   // sales item 493: with no value typed, its invoices, as Pipeline counts it
 function keyDeals(list){
   return (Array.isArray(list)?list:[])
     .filter(d=>d&&d.id&&(d.stage==='lead'||d.stage==='qualified'||d.stage==='proposal'||d.stage==='contract'))
-    .sort((a,b)=>(Number(b.expected_value_cents)||0)-(Number(a.expected_value_cents)||0))
+    .sort((a,b)=>dealWorth(b)-dealWorth(a))
     .slice(0,5);
 }
 function keyDealsCardHtml(list){
   const ds=keyDeals(list);
   if(!ds.length)return'';
-  return `<div class="rcard" id="rail-deals"><h2 class="rh">Key deals</h2><div class="rrows">${ds.map(d=>`<a href="${esc(scopeHref('/pipeline.html?deal='+encodeURIComponent(d.id)))}">${esc(d.title||'A deal')}<span class="rn">${money(d.expected_value_cents)}</span></a>`).join('')}</div><div class="rfoot"><a class="link" href="${esc(scopeHref('/pipeline.html'))}">Pipeline →</a></div></div>`;
+  return `<div class="rcard" id="rail-deals"><h2 class="rh">Key deals</h2><div class="rrows">${ds.map(d=>`<a href="${esc(scopeHref('/pipeline.html?deal='+encodeURIComponent(d.id)))}">${esc(d.title||'A deal')}<span class="rn">${money(dealWorth(d))}</span></a>`).join('')}</div><div class="rfoot"><a class="link" href="${esc(scopeHref('/pipeline.html'))}">Pipeline →</a></div></div>`;
 }
 // "Recent wins" (C6) — rendered from the dash payload ALREADY in hand (the
 // slice-8 recent_wins array; no extra read). Hidden entirely when empty; rows
@@ -762,6 +763,15 @@ function recentsCardHtml(){
   const rec=readRecents();
   if(!rec.length)return'';
   return `<div class="rcard" id="rail-recents"><h2 class="rh">Recent records</h2><div class="rrows">${rec.map(r=>`<a data-noscope="1" href="${esc(r.href)}">${esc(r.label)}</a>`).join('')}</div></div>`;
+}
+// builder item 1063: the names whose record is gone come off it, and the card goes with the last of them
+async function recentsLeft(){
+  const card=document.getElementById('rail-recents');
+  if(!card||!window.ddsRecentsGone)return;
+  if(!(await window.ddsRecentsGone()).length||card.querySelector('a'))return;
+  card.remove();
+  const aside=document.getElementById('col-rail'),cols=document.getElementById('home-cols');
+  if(aside&&!aside.querySelector('.rcard')){aside.hidden=true;if(cols)cols.classList.add('norail');}
 }
 // "Today's schedule" — real bookings or an honest line. 'dormant' means the
 // route answered 404/403 (bookings aren't in play on this site — no card at
@@ -1312,6 +1322,7 @@ const SHELL_READY = document.readyState === 'loading' ? new Promise((r)=>documen
     healthLine();
     journeyStrip();
     waitingCard();
+    recentsLeft();
   }catch(_){ trouble(); }
 })();
 

@@ -10,7 +10,7 @@
 <meta name="description" content="Write a proposal right on the page your client will see.">
 <link rel="stylesheet" href="/fonts/brand.css">
 <link rel="stylesheet" href="/shell.css">
-<link rel="stylesheet" href="/proposal-page.css?v=317">
+<link rel="stylesheet" href="/proposal-page.css?v=419">
 <!-- ═══════════════════════════════════════════════════════════════════════
   The proposal editor (sales item 178, Nov 29 2026). Drawn in Figma (file
   HSP7ScFSz2mg1xGzHRrEZi, page 471:2): direction A, the proposal as one web
@@ -141,6 +141,9 @@
   .ed-pricing label{font-size:14px;font-weight:600;color:var(--ed-sub);display:block;margin-bottom:6px}
   .ed-pricing select,.ed-pricing input,.ed-pricing textarea{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid #D6D4E2;padding:8px 12px;background:#fff;color:var(--ed-ink);width:100%}
   .ed-pricing textarea{min-height:88px;resize:vertical}
+  .ed-know{gap:6px;border-style:solid}   /* sales item 505: these words are the client's to read, so they stand in a box of their own */
+  .ed-know label{margin:0} .ed-know p{font-size:13.5px;color:var(--ed-sub);margin:0}
+  .pp.edit .pp-pill [data-path]:empty::before{color:inherit;opacity:1;font-weight:400}   /* sales item 507 */
   .ed-pricing .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   /* builder item 996: on a phone "$1,200.50" was cut beside its kind, so it goes under it there; Tax stays beside them */
   .ed-amt{display:flex;flex-wrap:wrap;gap:8px} .ed-amt select{flex:1 1 130px;min-width:0} .ed-amt input{flex:1 1 104px;min-width:0}
@@ -192,7 +195,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=331"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=507"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -330,7 +333,7 @@ function draw(){
     cv.innerHTML=`<div class="ed-phone"><iframe id="phoneView" title="The proposal as ${esc(forName())} sees it on a phone"></iframe></div>`;
     const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',...clientLook()});
     const a=D&&D.brand&&D.brand.accent?`--p:${D.brand.accent};--brand:${D.brand.accent};--pt:${D.brand.accent};`:'';
-    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=317"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
+    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=419"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
     return;
   }
   const edit=!READONLY&&!PREVIEW;
@@ -352,13 +355,15 @@ function decorate(pp){
   if(cover)cover.after(bar(0));
   secs.forEach((el)=>{el.insertAdjacentHTML('beforeend',toolsHtml(+el.dataset.sec));el.after(bar(+el.dataset.sec+1));});
   const price=pp.querySelector('.pp-choices');
-  if(price){const box=document.createElement('div');box.className='ed-pricing';box.innerHTML=pricingHtml();price.appendChild(box);wirePricing(box);}
+  if(price){price.insertAdjacentHTML('beforeend',knowHtml());const box=document.createElement('div');box.className='ed-pricing';box.innerHTML=pricingHtml();price.appendChild(box);wirePricing(box);}
   keepWrong();
 }
+// sales item 505: Good to know is printed on the client's page (proposal-page.js), so it never stands under "Only you see these"
+const knowHtml=()=>`<div class="ed-pricing ed-know"><label for="edTerms">Good to know, on their page</label><p id="edTermsSay">They read this under the prices.</p><textarea id="edTerms" aria-describedby="edTermsSay" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
 function pricingHtml(){
   const s=PRICING.schedule;const key=!s?'':JSON.stringify(s)===JSON.stringify([{pct:50,when:'sign'},{pct:50,when:'done'}])?'half':JSON.stringify(s)===JSON.stringify([{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}])?'thirds':'own';
   const d=PRICING.discount;
-  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div class="two"><div class="ed-cell"><label for="edDisc">Discount</label><div class="ed-amt"><select id="edDiscMode" aria-label="Discount type"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div><p class="ed-said" id="edDiscSay" role="status">${discSaid()}</p></div><div class="ed-cell"><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div></div><div><label for="edTerms">Good to know</label><textarea id="edTerms" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
+  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div class="two"><div class="ed-cell"><label for="edDisc">Discount</label><div class="ed-amt"><select id="edDiscMode" aria-label="Discount type"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div><p class="ed-said" id="edDiscSay" role="status">${discSaid()}</p></div><div class="ed-cell"><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div></div>`;
 }
 function wirePricing(box){
   const pay=$('edPay');pay.onchange=()=>{const v=pay.value;if(v==='own')return;PRICING.schedule=v==='half'?[{pct:50,when:'sign'},{pct:50,when:'done'}]:v==='thirds'?[{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}]:null;draw();changed();};

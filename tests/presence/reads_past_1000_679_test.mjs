@@ -93,6 +93,35 @@ if (typeof DB.readAll !== 'function' || typeof DB.mustCount !== 'function' || ty
   ok('speed scores: a site whose last run sits behind another site\'s 1,200 still shows its score', got.get(uuid('b'))?.phones === 41 && got.get(uuid('a'))?.phones === 90, JSON.stringify([...got.entries()]));
 }
 
+// Contacts' worked-out filters (sales item 445): they asked for 5,000 people, deals and calls and got 1,000 of each, so the list,
+// Download and Print left people out and called it everyone
+{
+  const S = await import(`${P}/routes/sales.ts`), SITE = uuid('a'), CUST = uuid('c');
+  const many = 1150, who = (i) => ({ id: idOf(i), site_id: SITE, name: 'Person ' + String(i).padStart(4, '0'), email: `p${i}@example.com`, phone: '', company: '', client_id: i === many - 1 ? CUST : null, found_via: '', tags: [], deleted_at: null, created_at: at(9), updated_at: at(9) });
+  const job = (i, o = {}) => ({ id: idOf(20000 + i), site_id: SITE, contact_id: idOf(i), converted_client_id: null, title: 'Job', stage: 'lead', deleted_at: null, created_at: at(9), updated_at: at(9), ...o });
+  const call = (i) => ({ id: idOf(40000 + i), site_id: SITE, deal_id: idOf(20000 + i), kind: 'note', detail: { activity_kind: 'call', occurred_at: at(60) }, created_at: at(60) });
+  const bill = (i) => ({ id: idOf(60000 + i), site_id: SITE, deal_id: idOf(20000 + i), customer_client_id: null, status: 'open', stripe_url: 'https://pay.example/x', amount_cents: 100, processing_since: null, first_sent_at: at(9), link_gen: 1, deleted_at: null });
+  const all = Array.from({ length: many }, (_, i) => i);
+  const list = async (q) => (await S.handleSalesContacts(new Request(`https://fn.test/functions/v1/presence/sales/contacts?${q}`), { id: SITE, client_id: uuid('b'), status: 'live', edition: 'presence' }, { kind: 'client', userId: uuid('3'), email: 'owner@studio.test', jwt: 'jwt', requestId: 't' }, {})).json();
+  const reset = (o) => db.reset({ presence_contacts: all.map(who), presence_deals: [], presence_deal_events: [], presence_person_events: [], presence_invoices: [], ...o });
+  reset({}); let r = await list('nodeal=1&sort=name&total=1&limit=100&offset=1100');
+  ok('Contacts, no deal yet: all 1,150 people are counted, and the last of them are in it', r.total === many && r.data?.at(-1)?.name === 'Person 1149' && !r.partial, JSON.stringify([r.total, r.data?.length, r.partial]));
+  reset({ presence_deals: all.map((i) => job(i)) }); r = await list('nodeal=1&total=1');
+  ok('…and nobody whose deal is past the first 1,000 is said to have none', r.total === 0 && !r.partial, JSON.stringify([r.total, r.partial]));
+  reset({ presence_deals: all.map((i) => job(i)), presence_deal_events: all.map(call) }); r = await list('quiet=30&total=1');
+  ok('…nor said not to have been contacted, when their call is', r.total === 0 && !r.partial, JSON.stringify([r.total, r.partial]));
+  reset({ presence_person_events: all.map((i) => ({ id: idOf(80000 + i), site_id: SITE, contact_id: idOf(i), client_id: null, kind: 'call', body: '', occurred_at: at(60), created_at: at(60), deleted_at: null })) }); r = await list('quiet=30&total=1');
+  ok('…also when it was logged for the person themself', r.total === 0 && !r.partial, JSON.stringify([r.total, r.partial]));
+  db.fail.add('presence_person_events'); r = await list('quiet=30&total=1'); db.fail.clear();
+  ok('…and when those can’t be read it says so, never a wrong list', r.error === 'read_failed' && /couldn.t work out that filter/.test(r.message), JSON.stringify(r).slice(0, 200));
+  reset({ presence_deals: all.map((i) => job(i)), presence_invoices: all.map(bill) }); r = await list('owes=1&total=1');
+  ok('…and everybody who owes you money is in that list', r.total === many && !r.partial, JSON.stringify([r.total, r.partial]));
+  // 250 customers who each owe, by an invoice that names the customer alone
+  const clients = Array.from({ length: 250 }, (_, i) => `cccccccc-cccc-4ccc-8ccc-${String(i).padStart(12, '0')}`);
+  reset({ presence_contacts: clients.map((c, i) => ({ ...who(i), client_id: c })), presence_invoices: clients.map((c, i) => ({ ...bill(i), deal_id: null, customer_client_id: c })) }); r = await list('owes=1&total=1');
+  ok('…also past the two hundredth customer', r.total === 250, JSON.stringify([r.total, r.partial]));
+}
+
 // ═══ 3. the rule: no read asks for more than 1,000 rows ═══
 {
   const ROOT = new URL('../../supabase/functions/', import.meta.url);

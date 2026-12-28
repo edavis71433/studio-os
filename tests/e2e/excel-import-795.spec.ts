@@ -371,6 +371,7 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
   });
 
   test('a column whose cents come after a comma: 298,375 there is $298.38, and 1,200 is still $1,200', async ({ page }) => {
+    test.slow();   // the page is opened eight times
     for (const [want, ask, rows] of [
       [{ 'Website rebuild': 120050, 'Photo day': 29838, Sign: 95000 }, 'Amounts like 298,375 are read as $298.38. If yours means $298,375, write it as 298375 in the file and choose it again.', [['Website rebuild', '1.200,50'], ['Photo day', '298,375'], ['Sign', '950,00']]],
       [{ 'Website rebuild': 95050, Mural: 120000 }, 'Amounts like 1,200 are read as $1,200. If yours means $1.20, write it as 1.20 in the file and choose it again.', [['Website rebuild', '950,50'], ['Mural', '1,200']]],
@@ -669,7 +670,7 @@ test.describe('item 795: the reader is its own file, fetched when it is needed',
   const FILE = '**/excel-reader.js*';
   const small = () => workbook([['Name'], ['Ana Ruiz']]);
 
-  test('nothing is fetched for a CSV; the first Excel file fetches the reader once', async ({ page }) => {
+  test('a CSV doesn’t fetch it; the first Excel file does, once', async ({ page }) => {
     const asked: string[] = [];
     page.on('request', (r) => { if (r.url().includes('excel-reader')) asked.push(new URL(r.url()).search); });
     await contacts(page);
@@ -764,7 +765,7 @@ test.describe('item 795: the sheet says what it takes', () => {
       expect(title.width).toBeGreaterThan(card.width * 0.8);
       expect(file.x + file.width).toBeLessThanOrEqual(card.x + card.width);
       // .xls and Numbers files can be picked too, so the sheet can say what to do with them; greyed out, they'd say nothing
-      expect(((await box.getAttribute('accept')) || '').split(',').sort()).toEqual(['.csv', '.numbers', '.xls', '.xlsx', XLSX, 'text/csv'].sort());
+      expect(((await box.getAttribute('accept')) || '').split(',').sort()).toEqual(['.csv', '.numbers', '.tsv', '.txt', '.xls', '.xlsx', XLSX, 'text/csv', 'text/plain', 'text/tab-separated-values'].sort());
     });
     // on a phone Import waits in the header's ⋯ sheet: Pipeline left that sheet open, over the one it had just
     // opened, and closing the import gave the focus to a button that was no longer there to be seen

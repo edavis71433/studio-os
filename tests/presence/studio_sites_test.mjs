@@ -210,7 +210,7 @@ function reset() {
       { site_id: S1, name: 'Hidden one', category: 'Dinner', description: '', price_text: '', sort_order: 1, deleted_at: null, is_visible: false },
     ],
     presence_faqs: [{ site_id: S1, question: 'Do you take bookings?', answer: 'Yes, online.', sort_order: 0, deleted_at: null, is_visible: true }],
-    presence_voice: [{ site_id: S1, tone_notes: 'Warm and brief', preferred_vocabulary: '', never_claim: '' }],
+    presence_brand_profile: [{ site_id: S1, voice_characteristics: 'Warm and brief', preferred_vocabulary: '', never_claims: '' }],
     presence_settings: [{ site_id: S1, industry_key: 'restaurant', category_order: ['Dinner'] }],
     presence_dev_customizations: [{ site_id: S1, theme_tokens: { accent: '#7a2e2e' } }],
   };
@@ -385,7 +385,7 @@ async function call(member, method, route, body, { jwt = 'jwt-studio', principal
   ok('kits: applying still fills the empty site and reports it', applied.status === 200 && applied.body.data.applied.offerings === 1 && applied.body.data.applied.colors === true && Array.isArray(applied.body.data.skipped));
   ok('kits: …and its history names the kit, on that site only', writes.filter((w) => w.table === 'presence_change_events').every((w) => w.body.site_id === S3) && writes.some((w) => w.table === 'presence_change_events' && /Applied the “Bistro starter” starter kit/.test(w.body.summary || '')));
   const again = await call(asMember(), 'POST', `/agency/kits/${kit.id}/apply`, { site_id: S3 });
-  ok('kits: applying twice never overwrites (fill-only-empty holds)', again.status === 200 && again.body.data.applied.offerings === 0 && again.body.data.skipped.some((s) => /offerings/.test(s)));
+  ok('kits: applying twice never overwrites (fill-only-empty holds)', again.status === 200 && again.body.data.applied.offerings === 0 && again.body.data.skipped.includes('the services (this site has its own)'));
 }
 
 // ── the browser test's fakes use only what the routes send (site_read_shape_test's rule) ──

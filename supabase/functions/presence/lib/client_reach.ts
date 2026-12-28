@@ -11,6 +11,9 @@
 // 267: the studio's copy of those emails was addressed through the active service link
 // only. A site made with "+ New site" has no link until its owner is invited, so the
 // studio heard nothing about it. The studio is found through its list of sites too.
+//
+// Sales item 453: the linked person is the customer's main contact (lib/own_person.ts) when that one has an address, not
+// whoever was put in Contacts first.
 import { svc } from './db.ts';
 
 const lower = (v: unknown) => String(v || '').trim().toLowerCase();
@@ -34,6 +37,16 @@ export function allClientEmails(p: ClientPlaces | null | undefined): string[] {
   return [...new Set([p.client.email, p.client.contact_email, p.contact?.email, p.person?.email].map(lower).filter(Boolean))];
 }
 
+/** The linked person: their main contact, else the first of theirs with an address. Null when there is none, or it can't be told. */
+export async function linkedPerson(clientId: string): Promise<{ name?: string | null; email?: string | null } | null> {
+  try {
+    const all = rowsOf<{ site_id: string; name?: string | null; email?: string | null }>(await svc(`presence_contacts?client_id=eq.${encodeURIComponent(clientId)}&deleted_at=is.null&email=neq.&select=site_id,name,email&order=created_at.asc&limit=50`));
+    if (all.length < 2) return all[0] || null;
+    const own = await (await import('./own_person.ts')).ownPersonOf(String(all[0].site_id), clientId);
+    // one who is only on the job that made them is not among their people, or no longer is (their website was sold)
+    return own && String(own.client_id || '') === clientId && lower(own.email) ? { name: own.name, email: own.email } : all[0];
+  } catch { return null; }
+}
 /** The four places, read. Null client when there is no such record. */
 export async function clientPlaces(clientId: string | null | undefined): Promise<ClientPlaces> {
   const id = String(clientId || '');
@@ -42,7 +55,7 @@ export async function clientPlaces(clientId: string | null | undefined): Promise
   if (!client) return { client: null, contact: null, person: null };
   const [contact, person] = await Promise.all([
     client.contact_id ? svc(`contacts?id=eq.${encodeURIComponent(String(client.contact_id))}&select=name,email&limit=1`).then((q) => rowsOf<NonNullable<ClientPlaces['contact']>>(q)[0] || null).catch(() => null) : Promise.resolve(null),
-    svc(`presence_contacts?client_id=eq.${encodeURIComponent(id)}&deleted_at=is.null&email=neq.&select=name,email&order=created_at.asc&limit=1`).then((q) => rowsOf<NonNullable<ClientPlaces['person']>>(q)[0] || null).catch(() => null),
+    linkedPerson(id),
   ]);
   return { client, contact, person };
 }

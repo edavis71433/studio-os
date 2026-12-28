@@ -43,27 +43,53 @@ export function phoneBarOf(raw: unknown): 'light' | 'dark' | null {
 // the one rule every Call link on a published site follows: the first number in the box. A second
 // number (after "or", "and", "/", "," or ";"), an extension ("ext", "x 12", "#2") and any words after
 // the number are left out; a label before it ("Tel:") is skipped; a vanity number's capital letters
-// become the keypad's digits; a "+" counts only at the start. A number without a "+" stops at 10
-// digits, or 11 when it starts with 1 (the US and Canada); one with a "+", or one starting with 0,
-// at 15. Fewer than 7 digits is no number. Pure.
+// become the keypad's digits; a "+" counts only at the start. A number has 10 digits, or 11 when it
+// starts with 1 or +1 (the US and Canada); with another "+", or a 0 in front, up to 15. Fewer than 7
+// digits is no number. Builder item 1099 (Dec 27): a number is dialled whole or not at all. One with
+// too many digits was cut to fit, so 442079460958, from abroad with no "+", rang 442-079-4609, a
+// stranger; so did "24/7 818-555-0142". Now "24/7" and "24 hr" are left out, and a number we still
+// can't be sure of is '': the page shows it as words, with no link. Pure.
 const KEYPAD = 'ABC2DEF3GHI4JKL5MNO6PQRS7TUV8WXYZ9'.match(/[A-Z]+\d/g)!.reduce((m, g) => { for (const ch of g.slice(0, -1)) m[ch] = g.slice(-1); return m; }, {} as Record<string, string>);
+const ALL_HOURS = /(?<![\d+.-])24(?:\s*[\/-]\s*7(?:\s*\/\s*365)?|[\s-]?h(?:(?:ou)?rs?)?)(?![a-z\d])/gi;
+// A dot in the middle, or a bullet, is a US number's own when it stands between all its groups, spaced alike
+// (818·555·0142, (818) • 555 • 0142), and so is one in a number that starts with a "+" (+61·412·345·678). Any
+// other parts the number from the words beside it, as in 555-0142 • 2 locations.
+const OWN_DOTS = /(?<!\d)(?:\(\d{3}\)\s?|(?:1\s?[\u00b7\u2022]\s?)?\(?\d{3}\)?(\s?)[\u00b7\u2022]\1)\d{3}(\s?)[\u00b7\u2022]\2\d{4}(?!\d)|\+\d{1,3}(?:[\u00b7\u2022]\d{2,4}){2,4}(?![\u00b7\u2022]?\d|\s?[A-Za-z])/g;
+/** The text with a number's own dots as hyphens, so that a dot that is left is a mark between two things. Pure. */
+export const ownDots = (s: string): string => s.replace(OWN_DOTS, (m) => m.replace(/[\u00b7\u2022]/g, '-'));
 export function dialNumber(raw: unknown): string {
   // every dash a phone box may hold (en and em dashes, the non-breaking hyphen, a minus sign) is a hyphen
-  const s = String(raw ?? '').slice(0, 100).replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-');
+  // and so are a number's own dots; the marks nobody sees that a number copied from a Mac's or an
+  // iPhone's Contacts comes with are left out. "24/7" is part of the number when a number has begun: (818) 24-7-HELP
+  const s = ownDots(String(raw ?? '').slice(0, 100).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-'))
+    .replace(ALL_HOURS, (m, i, all) => { const n = all.slice(0, i).replace(/\D/g, '').length; return n && n < 7 ? m : ' '; });
   const at = s.search(/[+\d]/);
   if (at < 0) return '';
   const plus = s[at] === '+';
-  // the first number only: cut at a second one, an extension, or a mark that starts something else; a
+  // the first number only: cut at a second one, an extension, a time (555-0142 8:30-5), or a mark that starts something else; a
   // slash cuts only with a space beside it ("818-555-0147 / 818-555-0199"), as "818/555-0147" is one number
-  const one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#]|\b(?:ext|extn|extension)\b|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
-  let d = '';
-  for (const part of one.split(/[\s().\-\/]+/).filter(Boolean)) {
-    const max = plus || d.startsWith('0') ? 15 : d.startsWith('1') ? 11 : 10;
+  let one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:?!\u00b7\u2022]|(?<!\d)\d{1,2}(?=:\d\d)|(?<![A-Za-z])ext(?:n|ension)?(?![A-Za-z])|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
+  // "+44 (0)20": the 0 in brackets is for calls inside that country only (Italy's is always dialled)
+  if (plus || one.startsWith('00')) one = one.replace(/^((?:00)?(?!39\D)\d{1,3})\s*\(0\)/, '$1 ');
+  const parts = one.split(/[\s().\-\/]+/).filter(Boolean), ends: number[] = [];
+  let d = '', letters = false;
+  for (const [i, part] of parts.entries()) {
+    // by the first digit, which may stand in this very piece
+    const first = (d || part)[0], us = first === '1' || (!plus && first !== '0'), max = !us ? 15 : first === '1' ? 11 : 10;
+    const spelled = us && (d ? d.length >= 3 && (first === '1' || d.length < 7) : /^1?\d{3}[A-Z]/.test(part));   // 1-800-GO-PLUMB, not the word after 555-0142
+    if (/^(?=.*\d)(?=.*O)[O\d]+$/.test(part)) return '';   // 555-O142: a letter O typed for a 0
     if (/^\d+$/.test(part)) d += part;
-    else if (/^[A-Z\d]+$/.test(part) && d.length >= 3) d += [...part].map((ch) => KEYPAD[ch] || ch).join('');   // 1-800-GO-PLUMB
+    else if (spelled && /^[A-Z\d]+$/.test(part)) { letters = true; d = (d + [...part].map((ch) => KEYPAD[ch] || ch).join('')).slice(0, max); }   // letters to spare aren't dialled
     else break;   // words after the number
-    if (d.length >= max) { d = d.slice(0, max); break; }
+    if (d.length > max) return '';   // too many digits to be one number: which of them to dial, nobody can say
+    if (d.length === max) {
+      // more digits after a whole number: it is the first of two only when it is written as one, 818 555 0142 or 1-800-GO-PLUMB
+      if (/^\d/.test(parts[i + 1] || '') && !letters && !(us && ends.every((n) => (first === '1' ? [1, 4, 7] : [3, 6]).includes(n)))) return '';
+      break;
+    }
+    ends.push(d.length);
   }
+  if (d[0] === '1' && d.length < (letters ? 11 : 10)) return '';   // 1-800-GOT junk: only half of it is spelled for the keypad; 1-818-555-0142* is 1818555 up to the mark
   return d.length >= 7 ? (plus ? '+' : '') + d : '';
 }
 /** The page's own link to it: "tel:" and the number, or '' with none. Pure. */
@@ -98,12 +124,20 @@ export function phoneBarButtons(c: Details | null | undefined): BarButton[] {
 }
 
 // 9am, 5:30pm: the way the templates write a time
-function fmtTime(t: string): string {
+export function fmtTime(t: string): string {
   const [h, m] = String(t).split(':').map(Number);
   if (!Number.isFinite(h)) return esc(t);
   const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
   return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
 }
+
+// Builder item 867: a day open from midnight to midnight read "12am–12am" on the page, in this bar's tray and in the
+// change list. It is the whole day (so is midnight to 11:59pm), and Google wants it as 00:00 to 23:59 (item 723).
+/** Pure: is this opening the whole day? Only from midnight: 9am to 9am isn't one. */
+export const isAllDay = (i: Interval): boolean => i.open === '00:00' && (i.close === '00:00' || i.close === '23:59');
+/** One day's openings in words: "9am–12pm, 1pm–5pm", "Open 24 hours", "Closed" with none. Pure. */
+export const hoursWords = (iv: Interval[] | null | undefined): string =>
+  !iv || !iv.length ? 'Closed' : iv.some(isAllDay) ? 'Open 24 hours' : iv.map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
 
 // "Thu Nov 26", the way the templates write a special date (template_kit.ts dayDate); this file imports nothing
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -126,14 +160,14 @@ function hoursTray(c: Details | null | undefined): string {
   const byDay = new Map((loc.hours || []).map((d) => [d.day, d]));
   const rows = DAYS.map(([k, name]) => {
     const d = byDay.get(k);
-    const val = loc.hours_mode === 'always' ? 'Open 24 hours' : !d || d.closed || !(d.intervals || []).length ? 'Closed' : (d.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = loc.hours_mode === 'always' ? 'Open 24 hours' : !d || d.closed ? 'Closed' : hoursWords(d.intervals);
     return `<tr data-day="${k}"><th scope="row">${name}</th><td>${esc(val)}</td></tr>`;
   }).join('');
   const tz = String(loc.timezone || '').trim();
   const special = (loc.holiday_exceptions || []).map((e) => {
     const when = dateWords(String(e?.date || ''));
     if (!when) return '';
-    const val = e.closed || !(e.intervals || []).length ? 'Closed' : (e.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = e.closed ? 'Closed' : hoursWords(e.intervals);
     const note = String(e.label || '').trim();
     return `<tr data-date="${esc(e.date)}"><th scope="row">${when}${note ? `<span class="dds-pb-note">${esc(note)}</span>` : ''}</th><td>${esc(val)}</td></tr>`;
   }).join('');

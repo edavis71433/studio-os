@@ -55,9 +55,9 @@ nav.primary a[aria-current="page"]{color:#fff;background:var(--accent)}
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:var(--radius,18px);padding:24px;box-shadow:0 1px 3px rgba(22,23,40,.05);transition:transform .12s,box-shadow .12s}
 .svc:hover{transform:translateY(-3px);box-shadow:0 16px 40px rgba(22,23,40,.09)}
-.svc .nm{font-weight:800;font-size:1.08rem;letter-spacing:-.01em}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
-.svc .pr{color:var(--accent-dark);font-weight:800;margin-top:10px}
+:is(.svc,.card) .nm{font-weight:800;font-size:1.08rem;letter-spacing:-.01em}
+:is(.svc,.card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.card) .pr{color:var(--accent-dark);font-weight:800;margin-top:10px}
 .svc img{width:100%;height:auto;border-radius:var(--radius,12px);margin-top:12px}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 .cat-h{margin-top:38px;padding-bottom:8px;border-bottom:2px solid var(--wash)}
@@ -72,7 +72,7 @@ table.hours{border-collapse:collapse;width:100%;max-width:420px}
 table.hours caption{text-align:left;font-weight:800;margin-bottom:10px;font-size:1.05rem}
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.94rem}
 :root{--field-radius:12px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}

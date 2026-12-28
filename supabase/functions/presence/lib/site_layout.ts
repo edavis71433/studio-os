@@ -24,6 +24,9 @@
 //
 // This module is pure; agency/kit_io.ts does the reads and writes.
 import { mediaIdsIn } from './dam.ts';
+import { listWords } from './setup_waiting.ts';
+import { MAX_LAYOUT_MEDIA } from './site_limits.ts';
+export { MAX_LAYOUT_MEDIA };
 
 /** The settings columns that carry a site's pages, sections and menu. */
 export const LAYOUT_COLUMNS = ['blocks', 'pages', 'nav', 'sections_order', 'sections_hidden', 'hero_layout', 'nav_style', 'footer_hours', 'footer_social'] as const;
@@ -41,6 +44,7 @@ export interface SiteLayout {
   custom_css: string;
   library: LayoutLibraryItem[];
   media: LayoutMedia[];
+  left?: PhotosLeft;              // the photos and files that didn't come along, when there are any
 }
 
 /** The copy, recorded on the new site. */
@@ -50,8 +54,26 @@ export interface CopiedRecord {
   sections: string[];              // a print of each section as it arrived
   media: string[];                 // the new site's own copies of the photos and files
   kept: boolean;                   // the studio said "keep them as they are"
+  // builder item 1205: what else landed (lib/copied_words.ts), each there only when it holds something
+  services?: string[];             // a print of each service
+  questions?: string[];            // …of each question and its answer
+  setup?: Record<string, string>;  // …of each part of the set-up that holds words, by its key (lib/kit_setup.ts setupBase)
+  ways?: string[];                 // …of each phone number, email and address in what was copied, wherever it was
 }
-export const MAX_LAYOUT_MEDIA = 80;   // photos and files copied with one site's pages
+/** Builder item 1190: how many photos and files stayed behind, so the page can say it: past the
+ *  first MAX_LAYOUT_MEDIA, or one the storage wouldn't copy. A part is there only when it isn't 0. */
+export interface PhotosLeft { photos_over?: number; photos_failed?: number }
+/** The parts of it that hold something. Pure. */
+export function photosLeft(over: number, failed: number): PhotosLeft {
+  return { ...(over > 0 ? { photos_over: over } : {}), ...(failed > 0 ? { photos_failed: failed } : {}) };
+}
+/** The photos and files one copy takes: the first ones as the sections use them (`ids`: Home from
+ *  the top, then each page), whatever order they were read in, and how many are past the last. Pure. */
+export function firstPhotos<T extends { id: string }>(ids: string[], found: T[]): { media: T[]; over: number } {
+  const at = new Map(ids.map((id, i) => [id.toLowerCase(), i]));
+  const inOrder = found.slice().sort((a, b) => (at.get(String(a.id).toLowerCase()) ?? ids.length) - (at.get(String(b.id).toLowerCase()) ?? ids.length));
+  return { media: inOrder.slice(0, MAX_LAYOUT_MEDIA), over: Math.max(0, inOrder.length - MAX_LAYOUT_MEDIA) };
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -107,7 +129,7 @@ export function swapIds<T>(value: T, map: Record<string, string>, depth = 0): T 
 }
 
 // words only: never an id, a type, a link or a style choice
-const NOT_WORDS = new Set(['id', 'ref', 'type', 'href', 'url', 'link', 'directions_url', 'look', 'style', 'variant', 'side', 'aspect', 'kind', 'slug', 'show_from', 'show_until']);
+export const NOT_WORDS: ReadonlySet<string> = new Set(['id', 'ref', 'type', 'href', 'url', 'link', 'directions_url', 'look', 'style', 'variant', 'side', 'aspect', 'kind', 'slug', 'show_from', 'show_until']);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The old business's name swapped for the new one in the words of a value:
  *  whole words, exact case, never inside a link, an id or a style choice. Pure. */
@@ -184,19 +206,23 @@ export function print53(s: string): string {
 // `slug` and `index` say where the section sits ('' is Home), so the publish item can open it (item 196)
 export interface PrintedSection { print: string; page: string; title: string; slug: string; index: number }
 const SECTION_WORD: Record<string, string> = { richtext: 'Text', image_text: 'Image and text', image: 'Image', gallery: 'Gallery', carousel: 'Slideshow', team: 'Team', cards: 'Cards', columns: 'Columns', features: 'Features', stats: 'Numbers', process: 'Steps', pricing: 'Prices', faq: 'FAQ', accordion: 'Questions', tabs: 'Tabs', cta: 'Call to action', title: 'Title', video: 'Video', map: 'Map', events: 'Events', social: 'Social links', partners: 'Logos', before_after: 'Before and after', spotlight: 'Spotlight', form: 'Form', booking: 'Booking', appointment: 'Appointments', newsletter: 'Newsletter', certifications: 'Credentials', service_areas: 'Service areas', reviews: 'Rating', progress: 'Progress', buttons: 'Buttons', download: 'Download', link_list: 'Links', table: 'Table', freeform: 'Free-form', stack: 'Blocks' };
+/** What a section is called on the list: its heading, or what kind of section it is. Pure. */
+export const sectionName = (b: Record<string, unknown>): string => String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 40) || SECTION_WORD[String(b.type)] || 'A section';
+/** Where the editor keeps the snapshot's section `i` (`src`: its list's blocks_src): one that draws nothing here, such as a
+ *  reviews wall on a new site, is left out of the snapshot, so counting the rest opened the section before the right one. */
+export const keptAt = (src: unknown, i: number): number => (Array.isArray(src) && Number.isInteger(src[i]) ? src[i] : i);
 /** Every section of a snapshot, printed, with its page and a name for it. Pure. */
 export function printSections(content: unknown): PrintedSection[] {
   const settings = isObj(content) && isObj(content.settings) ? content.settings : {};
   const out: PrintedSection[] = [];
-  const add = (blocks: unknown, page: string, slug: string) => {
-    (Array.isArray(blocks) ? blocks : []).forEach((b, index) => {
+  const add = (blocks: unknown, page: string, slug: string, src: unknown) => {
+    (Array.isArray(blocks) ? blocks : []).forEach((b, i) => {
       if (!isObj(b) || NOTHING_OF_THEIRS.has(String(b.type))) return;
-      const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 40) || SECTION_WORD[String(b.type)] || 'A section';
-      out.push({ print: print53(canon(b)), page, title, slug, index });
+      out.push({ print: print53(canon(b)), page, title: sectionName(b), slug, index: keptAt(src, i) });
     });
   };
-  add(settings.blocks, 'Home', '');
-  for (const p of Array.isArray(settings.pages) ? settings.pages : []) if (isObj(p)) add(p.blocks, String(p.title || p.slug || 'A page').slice(0, 40), String(p.slug || ''));
+  add(settings.blocks, 'Home', '', settings.blocks_src);
+  for (const p of Array.isArray(settings.pages) ? settings.pages : []) if (isObj(p)) add(p.blocks, String(p.title || p.slug || 'A page').slice(0, 40), String(p.slug || ''), p.blocks_src);
   return out;
 }
 
@@ -208,6 +234,14 @@ export function printPageSections(content: unknown, slug: string): string[] {
   const blocks = slug === '' ? settings.blocks : isObj(page) ? page.blocks : undefined;
   return (Array.isArray(blocks) ? blocks : []).filter((b) => isObj(b) && !NOTHING_OF_THEIRS.has(String(b.type))).map((b) => print53(canon(b)));
 }
+
+/** Builder item 1205: one copied thing by name, and where it is changed: a section (`at`), or a place the editor
+ *  opens (`go`: a service or a question by its id, a tab of the editor, "/page.html#part" for a page of its own). */
+export interface CopiedPlace { words: string; at?: { page: string; index: number }; go?: string; setup?: true }
+/** What is left of the words that aren't sections. `ways`: the places that hold a way to reach somebody else. `offering`: what this kind of business sells, one and many. */
+export interface CopiedWordsLeft { ways: CopiedPlace[]; services: CopiedPlace[]; questions: CopiedPlace[]; setup: CopiedPlace[]; offering: [string, string] }
+/** The row of the publish list. */
+export interface CopiedStop { field: string; message: string; at?: { page: string; index: number }; go?: string }
 
 /** What is still exactly as it was copied: the sections whose print hasn't
  *  changed, and the copied photos still in use. Nothing once the studio kept
@@ -228,20 +262,44 @@ export function copiedLeftovers(record: CopiedRecord | null | undefined, content
  *  editor's Fix opens; the studio's Keep sits beside it there, and a client is
  *  told to ask their studio (item 196: the old words sent a client to Sites, a
  *  page only the studio has). Pure. */
-export function copiedBlocker(left: { sections: PrintedSection[]; photos: number }): { field: string; message: string; at?: { page: string; index: number } } | null {
-  const n = left.sections.length, p = left.photos;
-  if (!n && !p) return null;
+export function copiedBlocker(left: { sections: PrintedSection[]; photos: number; words?: CopiedWordsLeft }): CopiedStop | null {
+  const n = left.sections.length, p = left.photos, w = left.words;
+  if (!n && !p && !w) return null;
   const byPage = new Map<string, string[]>();
   for (const s of left.sections) byPage.set(s.page, [...(byPage.get(s.page) || []), s.title]);
   const where = [...byPage].slice(0, 4).map(([page, titles]) => `${page}: ${titles.slice(0, 3).join(', ')}${titles.length > 3 ? '…' : ''}`).join('; ');
-  const what = [n ? `${n} section${n === 1 ? '' : 's'}${where ? ` (${where}${byPage.size > 4 ? '; …' : ''})` : ''}` : '', p ? `${p} photo${p === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
-  const first = left.sections[0];
-  return { field: 'copied', message: `Still exactly as copied from another site: ${what}. Change them for this business before publishing.`, ...(first ? { at: { page: first.slug, index: first.index } } : {}) };
+  // builder item 1205: first what reaches the other business, last the photos; services, questions and set-up between
+  const named = (xs: CopiedPlace[]) => ` (${xs.slice(0, 3).map((x) => x.words).join(', ')}${xs.length > 3 ? '…' : ''})`;
+  const many = (k: number, one: string, more: string) => `${k} ${k === 1 ? one : more}`;
+  const ways = w?.ways || [], over = ways.length - 4;
+  const what = listWords([
+    ways.length ? `a phone number, an email or an address in ${many(ways.length, 'place', 'places')} (${ways.slice(0, 4).map((l) => l.words).join('; ')}${over > 0 ? `; and ${over} more` : ''})` : '',
+    n ? `${n} section${n === 1 ? '' : 's'}${where ? ` (${where}${byPage.size > 4 ? '; …' : ''})` : ''}` : '',
+    w?.services.length ? many(w.services.length, w.offering[0], w.offering[1]) + named(w.services) : '',
+    w?.questions.length ? many(w.questions.length, 'question', 'questions') + named(w.questions) : '',
+    w?.setup.length ? 'set-up words' + named(w.setup) : '',
+    p ? `${p} photo${p === 1 ? '' : 's'}` : '',
+  ].filter(Boolean));
+  // the first of those, else the first section, else the first of the rest: what the editor's button opens
+  const sec = left.sections[0];
+  const first: CopiedPlace | undefined = ways[0] || (sec ? { words: '', at: { page: sec.slug, index: sec.index } } : w ? [...w.services, ...w.questions, ...w.setup][0] : undefined);
+  return { field: 'copied', message: `Still exactly as copied from another site: ${what}. Change them for this business before publishing.`, ...(first?.at ? { at: first.at } : {}), ...(first?.go ? { go: first.go } : {}) };
 }
 
 /** A stored record, read safely: anything malformed is no record. Pure. */
 export function normalizeCopied(raw: unknown): CopiedRecord | null {
   if (!isObj(raw)) return null;
   const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, max) : []);
-  return { from: String(raw.from || '').slice(0, 120), at: String(raw.at || ''), sections: list(raw.sections, 400), media: list(raw.media, MAX_LAYOUT_MEDIA * 2), kept: raw.kept === true };
+  const more: Partial<CopiedRecord> = {};
+  for (const k of ['services', 'questions', 'ways'] as const) { const l = list(raw[k], MAX_PRINTS); if (l.length) more[k] = l; }
+  const setup = isObj(raw.setup) ? Object.entries(raw.setup).filter(([k, v]) => k && typeof v === 'string' && v).slice(0, MAX_PRINTS) as Array<[string, string]> : [];
+  if (setup.length) more.setup = Object.fromEntries(setup);
+  return { from: String(raw.from || '').slice(0, 120), at: String(raw.at || ''), sections: list(raw.sections, MAX_PRINTS), media: list(raw.media, MAX_LAYOUT_MEDIA * 2), kept: raw.kept === true, ...more };
+}
+const MAX_PRINTS = 400;
+/** What just landed joins the record: an open one keeps its leftovers, one already kept starts again with this. Pure. */
+export function joinCopied(was: CopiedRecord | null, from: string, at: string, add: Partial<Omit<CopiedRecord, 'from' | 'at' | 'kept'>>): CopiedRecord {
+  const old = was && !was.kept ? was : null;
+  const both = (k: 'sections' | 'media' | 'services' | 'questions' | 'ways') => [...new Set([...(old?.[k] || []), ...(add[k] || [])])];
+  return normalizeCopied({ from: old?.from || from, at, kept: false, sections: both('sections'), media: both('media'), services: both('services'), questions: both('questions'), ways: both('ways'), setup: { ...old?.setup, ...add.setup } })!;
 }

@@ -14,6 +14,7 @@ import { isDecision, isSubjectType, canDecideApproval, approvalHash, cleanDueDat
 import { emailBridgedCustomer } from '../lib/service_bridge.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { asKept } from '../../_shared/half_emoji.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
@@ -152,6 +153,7 @@ export async function handleApprovalsCreate(req: Request, jwt: string, site: Sit
   const dueDate = cleanDueDate(b.due_date);
   const website = b.subject_type === 'website';
   let subjectId = UUID_RE.test(b.subject_id || '') ? b.subject_id : null;
+  const said = asKept({ title: clean(b.title, 200), summary: clean(b.summary, 2000) });   // the fingerprint is of what is stored
   let ver: { ok: true; hash: string; title?: string } | { ok: false };
   if (website) {
     // builder list item 179: the client's website draft, captured as it stands
@@ -161,14 +163,14 @@ export async function handleApprovalsCreate(req: Request, jwt: string, site: Sit
     if (!w.ok) return json({ error: w.error, message: w.message }, w.status, cors);
     subjectId = w.snapshotId;
     ver = { ok: true, hash: w.hash, title: WEBSITE_DRAFT_TITLE };
-  } else ver = await subjectVersion(site.id, projectId, b.subject_type, subjectId, clean(b.title, 200), clean(b.summary, 2000));
+  } else ver = await subjectVersion(site.id, projectId, b.subject_type, subjectId, said.title, said.summary);
   if (!ver.ok) return json({ error: 'bad_subject', message: b.subject_type === 'deliverable' ? 'That file isn’t in this project.' : 'That item isn’t in this workspace.' }, 422, cors);
   // a deliverable approval defaults its title to the file's (the studio rarely has a better name for it)
-  const title = clean(b.title, 200) || ver.title || '';
+  const title = said.title || ver.title || '';
   if (!title) return json({ error: 'validation', message: 'An approval request needs a title.' }, 422, cors);
   const { by, kind } = actor(principal);
   const row: Record<string, unknown> = { site_id: site.id, project_id: projectId, subject_type: b.subject_type, subject_id: subjectId,
-      title, summary: clean(b.summary, 2000), content_hash: ver.hash, status: 'pending',
+      title, summary: said.summary, content_hash: ver.hash, status: 'pending',
       requested_by: by, requested_by_kind: kind, client_visible: b.client_visible === false ? false : true };
   if (dueDate) row.due_date = dueDate;
   let ins = await svc('presence_approvals', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });

@@ -55,7 +55,7 @@
     '#startDlg::backdrop{background:rgba(23,21,34,.42)}',
     '#startDlg [hidden],.cu-ticks[hidden]{display:none!important}',   // the box's own display rules never undo hidden (review S8)
     '#startDlg form{padding:24px 24px 20px}',
-    '#startDlg input[type=email],#startDlg input[type=date]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--dds-line,#eee9e0);border-radius:10px;padding:10px 12px;min-height:44px;background:var(--dds-bg,#faf8f5);color:var(--dds-ink,#1b1525)}',
+    '#startDlg input:not([type=checkbox]){width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--dds-line,#eee9e0);border-radius:10px;padding:10px 12px;min-height:44px;background:var(--dds-bg,#faf8f5);color:var(--dds-ink,#1b1525)}',
     '#startDlg .row2{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}',
     '#startDlg .btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:14.5px;font-weight:600;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--dds-p,#5b3fa0);background:var(--dds-p,#5b3fa0);color:var(--dds-on-p,#fff);cursor:pointer;text-decoration:none}',
     '#startDlg .btn.ghost{background:var(--dds-card,#fff);color:var(--dds-ink,#1b1525);border-color:var(--dds-line,#d6d4e2)}',
@@ -128,10 +128,9 @@
   // enquiry's sender); an email typed into Add a customer never ticks it. Its words say where the
   // link goes, as the email is typed.
   function inviteTick(p, known, keep) {
-    var t = $(p + '-inv'), why = $(p + '-inv-why'); if (!t) return;
-    var em = p === 'cu' ? (contactOf($('cu-email').value).email || '') : ($(p + '-email') ? String($(p + '-email').value || '').trim() : '');
-    if (!keep) t.checked = !!known;
-    if (why) why.textContent = em ? 'We email ' + em + ' a link to sign in to their portal, on your studio’s brand.' : (p === 'cu' ? 'Type their email above, and we email them a link to sign in to their portal.' : 'We email them a link to sign in to their portal.');
+    var em = p === 'cu' ? contactOf($('cu-email').value).email : $('st-email').value.trim();
+    if (!keep) $(p + '-inv').checked = !!known;
+    $(p + '-inv-why').textContent = em ? 'We email ' + em + ' a link to sign in to their portal, on your studio’s brand.' : (p === 'cu' ? 'Type their email above, and we email them a link to sign in to their portal.' : 'We email them a link to sign in to their portal.');
   }
   // sales item 407: the one box holds their email, so the phone their enquiry came with goes along by itself, to the
   // check, the save and the details (it was left out of all three); a line under the box says so
@@ -235,10 +234,8 @@
       }, function () { if (left()) return; SAME_OK = true; return submit(e); });
     }
     SAME_OK = false;
-    // The pages go live on merge and the server only with the deploy that follows. A server from
-    // before item 241 reads every mode but 'connect' as "set up their website and invite them",
-    // so the box asks for 'connect' with save: true. This server saves the customer; an older one
-    // only saves them to the contacts and emails nobody.
+    // 'connect' with save: true saves the customer and nothing else (builder item 241). In the minutes
+    // before that release, any other mode set up their website and invited them.
     var ticks = { deal: !!OPEN.enquiry && $('cu-deal').checked, web: $('cu-web').checked, inv: $('cu-inv').checked };
     if (ticks.inv && !email) { toastWith(O, 'Type their email, or untick Invite them to their portal.', true); $('cu-email').focus(); ready(); return; }
     var body = { mode: 'connect', save: true, name: name || undefined, business_name: business_name || undefined, email: email || undefined, phone: phone || undefined };
@@ -312,7 +309,8 @@
   function showDone(d, name, business_name, email, done) {
     done = done || {};
     var back = BACK && d.client_id === BACK.client_id ? BACK : null; BACK = null;
-    var who = esc(business_name || name || email);
+    // sales item 492: somebody who was a customer all along keeps their name, so they are named as Customers names them
+    var who = esc(d.already && d.name || business_name || name || email);
     var heading, line, openBtn = '';
     if (d.requested) {
       // final pass S1: an account that isn't yours yet is asked, never taken
@@ -333,13 +331,9 @@
     } else if (d.already) {
       heading = 'Already your customer';
       line = who + ' is already on your Customers list. Nothing new was made.';
-    } else if (d.mode === 'connect') {
-      // an older server's answer, in the minutes before the deploy: a contact, not a customer yet
-      heading = 'Saved to your contacts';
-      line = who + ' is in your contacts. No website yet, and nothing was emailed.';
     } else {
       heading = 'Saved to your customers';
-      line = who + ' is on your Customers list.' + (done.invited === true ? '' : done.web ? ' Nothing was emailed.' : ' No website yet, and nothing was emailed.');
+      line = who + ' is on your Customers list.' + (d.replaced ? ' That name replaces “' + esc(d.replaced) + '” on their contact.' : '') + (done.invited === true ? '' : done.web ? ' Nothing was emailed.' : ' No website yet, and nothing was emailed.');
     }
     // builder item 808: each tick, said as it went
     var items = [];
@@ -381,14 +375,16 @@
     var em = String(o.email || '').trim();
     d.innerHTML = '<form class="dbody" method="dialog" id="st-form">'
       + '<h3 id="st-title">Start building for ' + esc(who) + '</h3>'
+      + '<div id="st-ask">'   // what there is to fill in and press: away once it's done
       + (unknown ? '<p class="st-lead">We couldn’t check what they already have just now, so nothing is offered. Try again in a moment.</p>'
         : '<p class="st-lead">' + (deal ? 'Saves them as your customer, with their project and the usual steps to work through. ' : '') + 'Only what’s ticked below is made or sent.</p>')
       + TICKS('st')
       + '<p class="st-lead" id="st-when" hidden></p>'
       + '<div id="st-em-wrap" hidden><label class="st-em" for="st-email">Their email</label><input id="st-email" type="email" maxlength="160" autocomplete="off" value="' + esc(em) + '"></div>'
+      + '<div id="st-name-wrap" hidden><label class="st-em" for="st-name">Their name or business</label><input id="st-name" maxlength="120" autocomplete="off"></div>'   // sales item 495: asked for when the deal has no name for them
       + (deal ? '<div id="st-date-wrap"><label class="st-em" for="st-date">Target date (optional)</label><input id="st-date" type="date"></div>' : '')   // builder item 954
       + '<p class="st-err" id="st-err" role="alert" hidden></p>'
-      + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + does + '</button></div>'
+      + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + does + '</button></div></div>'
       + '<div id="st-done" hidden></div>'
       + '</form>';
     document.body.appendChild(d);
@@ -421,9 +417,11 @@
       var res = { client_id: o.client_id || '', converted: false, invited: null, invite_msg: '', web: '' };
       var chain = Promise.resolve();
       if (deal) chain = chain.then(function () {
-        return req('POST', '/sales/deals/' + encodeURIComponent(o.deal_id) + '/convert', when ? { target_date: when } : {}).then(function (r) {
-          if (!r || !r.ok) { var x = new Error((r && r.body && r.body.message) || 'That didn’t go through. Nothing changed.'); x.stop = true; throw x; }
-          var x = (r.body && r.body.data) || {}; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null; res.site_id = x.site_id || null; res.target_date = x.target_date || null;
+        return req('POST', '/sales/deals/' + encodeURIComponent(o.deal_id) + '/convert', { target_date: when || undefined, name: $('st-name').value || undefined }).then(function (r) {
+          var b = (r && r.body) || {}, x = b.data || {};
+          if (b.error === 'needs_name') { $('st-name-wrap').hidden = false; $('st-name').focus(); }
+          if (!r || !r.ok) throw new Error(b.message || '');
+          who = x.name || who; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null; res.site_id = x.site_id || null; res.target_date = x.target_date || null;
         });
       });
       chain = chain.then(function () {
@@ -438,14 +436,12 @@
         else if (res.invited === false) items.push('<li class="bad">' + esc(res.invite_msg) + ' Invite them from their page.</li>');
         else items.push('<li>Nobody was emailed.</li>');
         items.push(res.web ? '<li>Next, their website: New site opens for them, to pick how it starts.</li>' : '<li>No website was made.</li>');
-        $('st-ticks').hidden = true; emWrap.hidden = true; go.parentNode.hidden = true;
-        $('st-when').hidden = true; if (deal) $('st-date-wrap').hidden = true;   // nothing left to fill in, or to say about the press
-        var lead = d.querySelector('.st-lead'); if (lead) lead.hidden = true;
+        $('st-ask').hidden = true;
         var done = $('st-done');
         done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><ul class="cu-done-list">' + items.join('') + '</ul></div>'
           + '<div class="row2">' + (res.web ? '<button type="button" class="btn ghost" id="st-close">Done</button><a class="btn" id="st-site" href="/sites.html?for=' + encodeURIComponent(res.web) + '">Make their website</a>' : '<button type="button" class="btn" id="st-close">Done</button>') + '</div>';
         done.hidden = false;
-        var first = $('st-site') || $('st-close'); if (first) first.focus();
+        ($('st-site') || $('st-close')).focus();
         $('st-close').onclick = function () { d.close(); };
         RES = res;
         if (o.onDone) try { o.onDone(res); } catch (_) { /* the page's own refresh never undoes what was done */ }
@@ -455,7 +451,7 @@
       });
     };
     d.showModal();
-    var first = function () { var f = !$('st-t-web').hidden ? $('st-web') : $('st-go'); var a = document.activeElement; if (f && (!d.contains(a) || a === d || a === $('st-form'))) f.focus(); };
+    var first = function () { var a = document.activeElement; if (!d.contains(a) || a === d || a === $('st-form')) $($('st-t-web').hidden ? 'st-go' : 'st-web').focus(); };
     first(); setTimeout(first, 20);
     return d;
   }

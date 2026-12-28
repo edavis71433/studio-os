@@ -41,8 +41,7 @@ import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { registryWarnings, sameCompany, whereToGo } from '../lib/rdap.ts';
 import { mailHosts } from '../lib/domain_health.ts';   // builder item 363: a null mail record takes no email
 import { accessGuide, accessCompanies, accessEmail, cleanInvite, normalizeAccess, askedAccess, tickAccess, accessBadge, firstWord } from '../lib/domain_access.ts';
-import { DOWN_THRESHOLD } from '../monitor/heartbeat.ts';
-import { siteState, publishedOnce } from '../lib/site_live.ts';
+import { siteState, publishedOnce, DOWN_THRESHOLD } from '../lib/site_live.ts';
 import type { SiteExtra, StateKey } from '../lib/site_live.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/domain_notes.ts';
@@ -55,7 +54,7 @@ import type { MediaManifestEntry } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import type { Snapshot } from '../lib/render_types.ts';
-import { computeDraftHash } from '../lib/draft_hash.ts';
+import { computeDrawnHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { previewUrlMap } from '../lib/media.ts';
 import { pageInOne } from '../lib/page_in_one.ts';
@@ -71,7 +70,7 @@ import { normalizeCopied } from '../lib/site_layout.ts';
 import { keepCopied } from '../lib/copied_record.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { galleryPayload } from '../lib/design_gallery.ts';
-import { isKnownIndustry } from '../lib/industry_vocab.ts';
+import { isKnownIndustry, siteVocab, tradeWords } from '../lib/industry_vocab.ts';
 import { roomOf, roomFullMessage, studioList, isSiteRow } from '../lib/site_room.ts';
 import { attachOwnerLogin, validEmail, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -565,7 +564,7 @@ export async function renderThumb(site: SiteRow, linkS = 600): Promise<{ html: s
     snapshot = withSampleWords(d.snapshot); mediaManifest = d.mediaManifest;
   }
   snapshot = withoutMotion(snapshot);   // builder item 941: a card is a still picture
-  const key = previewCacheKey(site.id, 'draft', await computeDraftHash(snapshot));
+  const key = previewCacheKey(site.id, 'draft', await computeDrawnHash(snapshot));
   const hit = previewCache.get(key);
   const fileMap = hit ? hit.fileMap : await renderForBuilder(snapshot);
   if (!hit) previewCache.set(key, { fileMap, mediaManifest, blockers, warnings });
@@ -965,7 +964,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
       // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does;
       // item 512: and the rest of its set-up, switched off, with the site keeping which template it came from
       const tpl = !!kit.payload.layout;
-      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, tpl ? { label: `your “${kit.name}” template`, kit: { id: kitId, name: kit.name } } : {})) }; }
+      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, { label: `your “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, ...(tpl ? { kit: { id: kitId, name: kit.name } } : {}) })) }; }
       catch { kitOut = { id: kitId, name: kit.name, failed: true }; }
     }
     // item 330: the design's own opening and fonts, last, so a starter kit's colours still land
@@ -985,7 +984,9 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // builder item 809: a saved template never brings business details, so its site still takes the facts Publish needs
     const start = await startSite({ siteId: acct.siteId, name, industry: industry || 'generic', ask: cleanStart(own ? { facts: (b as { facts?: unknown }).facts } : b), principal, clientId: forClient || null, ownSiteId: studioOwn?.id || null, record }).catch(() => null);
     const cover = own ? null : await (await import('../lib/cover_photo.ts')).ensureCoverPhoto(acct.siteId, industry || 'generic', principal).catch(() => null);
-    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, photo: start?.cover_theirs ? 'theirs' : cover ? cover.photo : null, for_customer: !!forClient, start } }, 201, cors);
+    // builder item 873: the card calls what the business offers what the site's own pages call it ("3 products")
+    const words = tradeWords(siteVocab(industryOut?.applied ? industry : '', own ? own.template_slug : lookOut?.applied ? look : ''));
+    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, words, opening, photo: start?.cover_theirs ? 'theirs' : cover ? cover.photo : null, for_customer: !!forClient, start } }, 201, cors);
   }
 
   // ── every domain: the clients' and the studio's own ──
@@ -1189,7 +1190,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         } else applied.skipped.push('the look (that didn’t save)');
       } else if (tpl) look = tpl.manifest.name;
     }
-    const pages = applied.layout && applied.layout.applied ? { pages: applied.layout.pages, sections: applied.layout.sections, menu: applied.layout.menu, photos: applied.layout.photos, photos_failed: applied.layout.photos_failed } : null;
+    const pages = applied.layout && applied.layout.applied ? { pages: applied.layout.pages, sections: applied.layout.sections, menu: applied.layout.menu, photos: applied.layout.photos, photos_failed: applied.layout.photos_failed, ...(applied.layout.photos_over ? { photos_over: applied.layout.photos_over } : {}) } : null;
     return json({ data: { site_id: dst.id, from_site_id: src.id, look, applied: applied.applied, pages, skipped: applied.skipped } }, 200, cors);
   }
 

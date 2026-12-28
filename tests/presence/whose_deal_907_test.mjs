@@ -5,6 +5,9 @@
 // together stopped the wrong plan. It counts now only when its person's email is the one that customer signs in with; the
 // rest wait for Start building. While nobody signs in to a customer (not
 // invited yet), the one person they have counts. And a site handed to a new owner takes the old one's person off that customer. All made up.
+// This is the client's rule: their portal, papers, plans, statement. The studio's own pages count every linked person's jobs since
+// sales item 453 (second_person_453_test.mjs), so Customers and Home have Rosa's deposit under Oak Bakery while she is linked to it, and End our
+// work together names her plan as hers: its first press never touches it.
 Deno.env.set('PRESENCE_LINK_SECRET', 'test-secret-907'); Deno.env.set('STRIPE_SECRET', 'rk_test_907'); Deno.env.set('SITE_URL', 'https://app.example');
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -57,8 +60,9 @@ const portal = () => D.handleClientBilling(rq('/client/billing'), mine, client, 
 const RET = await import(`${P}/routes/client_retainers.ts`), S = await import(`${P}/routes/sales.ts`), T = await import(`${P}/lib/site_transfer.ts`), RULE = await import(`${P}/lib/customer_invoices.ts`);
 const titles = (r) => (r.data?.invoices || []).map((i) => i.name).sort();
 const papers = () => D.handleClientDocuments(rq('/client/documents'), mine, client, {}).then(res).then((r) => (r.data?.documents || []).map((d) => d.title));
-/** Everything a client's sign-in and the studio's own screens say, when deal 3 is somebody else's. */
-async function apart(who) {
+/** Everything a client's sign-in and the studio's own screens say, when deal 3 is somebody else's. `studioCounts`: what Customers and
+ *  Home have under Oak Bakery, with that person's own job while they are one of its people (sales item 453). */
+async function apart(who, studioCounts) {
   let r = await portal();
   ok(`${who}: their portal has their own two invoices and not the yoga deposit`, same(titles(r), ['Invoice 1', 'Menu page']) && !(r.data?.retainers || []).length, [titles(r), r.data?.retainers]);
   ok('…nor its proposal', same(await papers(), ['Menu proposal']), await papers());
@@ -67,17 +71,19 @@ async function apart(who) {
   r = await RET.handleClientRetainerCancel(rq('/x', 'POST'), mine, client, id('e', 3), {}).then(res);
   ok('…cancelling it: not found, and nothing asked of Stripe', r.status === 404 && !stripe.length, [r, stripe]);
   r = await ending();
-  ok('End our work together doesn’t list the other plan or its monthly invoice', !/Yoga/.test(JSON.stringify(r.data?.steps || 'none')) && stepOf(r, 'retainer').words && !(stepOf(r, 'retainer').buttons || []).length, [stepOf(r, 'retainer'), stepOf(r, 'recurring')]);
+  const linked = studioCounts > 75000, money = ['retainer', 'recurring'].map((k) => stepOf(r, k)), presses = (k) => (stepOf(r, k).buttons || []).map((b) => b.how.split(':').length === 2 && b.how.split(':')[0]);
+  if (linked) ok('End our work together names the other plan and its monthly invoice as Rosa’s own, each with a press of its own (sales item 453)', money.every((s) => /Rosa’s own, Yoga/.test(s.words)) && same([presses('retainer'), presses('recurring')], [['end', 'keep'], ['stop', 'keep']]), money);
+  else ok('End our work together doesn’t list the other plan or its monthly invoice', !/Yoga/.test(JSON.stringify(r.data?.steps || 'none')) && stepOf(r, 'retainer').words && !(stepOf(r, 'retainer').buttons || []).length, money);
   await ending('POST', '/retainer', {}); await ending('POST', '/recurring', {});
   ok('…and pressing its steps leaves both running', !stripe.length && db.tables.presence_recurring_invoices[0].status === 'active' && db.tables.presence_deals[2].retainer.status === 'active', [stripe, db.tables.presence_recurring_invoices[0].status]);
   r = await statement(3); ok('the statement from the yoga deal: $1,200.00', r.data?.owed_now_cents === 120000, r.data || r);
   for (const n of [1, 2]) { r = await statement(n); ok(`…from Oak Bakery’s deal ${n}: $750.00`, r.data?.owed_now_cents === 75000, r.data || r); }
   r = await S.handleSalesReceivables(rq('/sales/receivables?today=2026-12-21'), site, owner, {}).then(res);
-  ok('Customers and Home count the same $750.00 as Oak Bakery’s', (r.data?.items || []).filter((i) => i.client_id === ME).reduce((a, i) => a + i.amount_cents, 0) === 75000 && (r.data?.items || []).length === 3, (r.data?.items || []).map((i) => [i.title, i.client_id]));
+  ok(`Customers and Home have $${(studioCounts / 100).toFixed(2)} under Oak Bakery`, (r.data?.items || []).filter((i) => i.client_id === ME).reduce((a, i) => a + i.amount_cents, 0) === studioCounts && (r.data?.items || []).length === 3, (r.data?.items || []).map((i) => [i.title, i.client_id]));
 }
 
 // ═══ two people on one customer: Theo signs in, Rosa has work of her own ═══
-seed(); await apart('Rosa’s own work');
+seed(); await apart('Rosa’s own work', 195000);
 let r = await RULE.customerOfDeal(STUDIO, { contact_id: id('d', 1) });
 ok('the rule names nobody for Rosa’s deal, and Oak Bakery for Theo’s, whatever the capitals', r === '' && await RULE.customerOfDeal(STUDIO, { contact_id: id('d', 2) }) === ME, r);
 seed({ clients: [{ id: ME, name: 'Oak Bakery', email: 'login@oak.example', contact_email: 'theo@oak.example' }] });
@@ -123,7 +129,7 @@ for (const keep of [false, true]) {
   ok(`handed over, ${how}: Olga’s person is off Oak Bakery, and nobody else’s`, r.ok === true && same(linked, [['Olga', null], ['Nina', ME], ['Ann', ME]]), [r, linked]);
   ok('…what Oak Bakery already had stays: its started deal, its invoice, its project', db.tables.presence_deals[0].converted_client_id === ME && db.tables.presence_invoices[0].customer_client_id === ME && db.tables.presence_projects[0].client_id === ME);
   ok(`…and Olga ${keep ? 'still has' : 'has no'} seat on the site`, db.tables.presence_site_members.some((m) => m.email === 'olga@example.com' && m.status === 'active') === keep, db.tables.presence_site_members);
-  await apart(how);
+  await apart(how, 75000);
   db.tables.presence_deals[2].retainer = null; db.tables.presence_deals[2].converted_at = null;
   r = await S.handleSalesConvert(rq('/x', 'POST', {}), site, owner, id('e', 3), {}).then(res);
   const made = db.tables.presence_deals[2].converted_client_id;
@@ -183,22 +189,23 @@ ok('404+421: the new owner’s address is among Olga’s others (they wrote for 
 const owedList = () => S.handleSalesReceivables(rq('/sales/receivables?today=2026-12-21'), site, owner, {}).then(res);
 seed(); r = await owedList();
 ok('403: everything read: nothing to say', r.data?.unsure === false, r.data?.unsure);
-for (const t of ['presence_deals', 'presence_contacts', 'clients', 'presence_service_links']) {
+for (const t of ['presence_deals', 'presence_contacts', 'presence_service_links']) {
   seed(); db.fail.add(t); r = await owedList(); db.fail.clear();
   ok(`403: ${t} can’t be read: the list still comes, and it says a customer’s total may be short`, r.status === 200 && (r.data?.items || []).length === 3 && r.data?.unsure === true, [r.status, r.data?.items?.length, r.data?.unsure]);
 }
 
 // ═══ sales item 404: they sign in with another address of the same person ═══
 const other = (n, email) => ({ id: id('b', n), site_id: STUDIO, contact_id: id('d', n), client_id: null, email, added_by: 'merge', created_at: '2026-12-01T00:00:00Z' });
+// the last figure is what the studio's own list has under Oak Bakery: all three, whoever signs in (sales item 453)
 const counts = async () => { const l = await owedList(), whole = await RULE.dealsOfCustomer(ME, { select: 'title' }); return [whole && whole.map((d) => d.title).sort().join(), await RULE.customerOfDeal(STUDIO, { contact_id: id('d', 2) }), titles(await portal()).includes('Menu page'), (l.data?.items || []).filter((x) => x.client_id === ME).length]; };
 const HOME = { presence_contacts: [contact(1, { name: 'Rosa', client_id: ME, email: 'rosa@example.com' }), contact(2, { name: 'Theo', client_id: ME, email: 'theo@home.example' })] };
 seed(HOME); r = await counts();
-ok('404: Theo’s person has another address, and nothing says it is him: not counted, as before', same(r, ['Website', '', false, 1]), r);
+ok('404: Theo’s person has another address, and nothing says it is him: not counted, as before', same(r, ['Website', '', false, 3]), r);
 seed({ ...HOME, presence_person_emails: [other(2, 'Theo@Oak.example')] }); r = await counts();
-ok('404: the address he signs in with is one of his others: his next job is Oak Bakery’s everywhere', same(r, ['Menu page,Website', ME, true, 2]), r);
-await apart('404: Rosa’s own work, beside it');
+ok('404: the address he signs in with is one of his others: his next job is Oak Bakery’s everywhere', same(r, ['Menu page,Website', ME, true, 3]), r);
+await apart('404: Rosa’s own work, beside it', 195000);
 seed({ ...HOME, presence_person_emails: [{ ...other(2, 'theo@oak.example'), site_id: WS }] }); r = await counts();
-ok('404: an address another business let in doesn’t count here', same(r, ['Website', '', false, 1]), r);
+ok('404: an address another business let in doesn’t count here', same(r, ['Website', '', false, 3]), r);
 seed({ presence_contacts: [contact(2, { name: 'Theo', client_id: null, email: 'theo@home.example' })], presence_person_emails: [other(2, 'theo@oak.example')] }); r = await counts();
 ok('404: nor does a person who isn’t linked to the customer', same(r, ['Website', '', false, 1]), r);
 seed(HOME); db.fail.add('presence_person_emails'); r = [await RULE.dealsOfCustomer(ME), await RULE.customerOfDeal(STUDIO, { contact_id: id('d', 2) })]; db.fail.clear();
@@ -206,7 +213,7 @@ ok('404: other addresses that can’t be read are said, never “none”', same(
 // the studio corrects their email
 const save = (n, b) => S.handleSalesContact(rq('/x', 'PATCH', b), site, owner, id('d', n), {}).then(res), others = () => db.tables.presence_person_emails.map((x) => [x.contact_id, x.email]);
 seed({ presence_person_emails: [] }); r = await save(2, { email: 'theo@home.example' });
-ok('404: Theo’s email is corrected: the one he signs in with stays on his record, and his next job stays Oak Bakery’s', r.status === 200 && same(others(), [[id('d', 2), 'theo@oak.example']]) && same(await counts(), ['Menu page,Website', ME, true, 2]), [r, others()]);
+ok('404: Theo’s email is corrected: the one he signs in with stays on his record, and his next job stays Oak Bakery’s', r.status === 200 && same(others(), [[id('d', 2), 'theo@oak.example']]) && same(await counts(), ['Menu page,Website', ME, true, 3]), [r, others()]);
 r = await save(2, { email: 'theo@oak.example' });
 ok('404: …and put back, it isn’t listed twice', r.status === 200 && !others().length, others());
 seed({ presence_person_emails: [] }); r = await save(1, { email: 'rosa@new.example' });
@@ -216,7 +223,7 @@ ok('404: a new name with the new address is somebody else: the old one isn’t k
 // the reader's 6: the name filled out in the same save; and a keep that fails is said
 for (const [was, name] of [['Theo', 'Theo Brand'], ['Theo Brand', 'Theo'], ['Théo', 'Theo']]) {
   seed({ presence_person_emails: [] }); db.tables.presence_contacts[1].name = was; r = await save(2, { name, email: 'theo@home.example', found_via: 'Google' });
-  ok(`404: “${was}” becomes “${name}” in the same save: he is the same person, and his next job stays in his portal`, r.status === 200 && !r.warning && same(others(), [[id('d', 2), 'theo@oak.example']]) && same(await counts(), ['Menu page,Website', ME, true, 2]), [r, others()]);
+  ok(`404: “${was}” becomes “${name}” in the same save: he is the same person, and his next job stays in his portal`, r.status === 200 && !r.warning && same(others(), [[id('d', 2), 'theo@oak.example']]) && same(await counts(), ['Menu page,Website', ME, true, 3]), [r, others()]);
 }
 for (const [what, t, m] of [['kept', 'presence_person_emails', 'POST'], ['checked', 'clients', 'GET']]) {
   seed({ presence_person_emails: [] }); db.failMethod.set(t, m); r = await save(2, { email: 'theo@home.example', found_via: 'Google' }); db.failMethod.clear();

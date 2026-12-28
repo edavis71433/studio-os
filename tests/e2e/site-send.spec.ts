@@ -26,7 +26,7 @@ const OWN_FORM = `<form id="presence-form-quote" class="card presence-form" meth
 <div class="ff" data-field="details"><p><label for="f-quote-details">Tell us more</label><textarea id="f-quote-details" name="details" required></textarea></p></div>
 <button class="btn" type="submit">Request a quote</button></form>`;
 const pageWith = (form: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact</title></head>
-<body data-reach-tel="(555) 123-4567" data-reach-mail="hello@shop.example"><main id="main"><h1>Contact &amp; hours</h1>${form}</main>${senderTag(EP)}</body></html>`;
+<body data-reach-tel="(555) 123-4567" data-reach-dial="5551234567" data-reach-mail="hello@shop.example"><main id="main"><h1>Contact &amp; hours</h1>${form}</main>${senderTag(EP)}</body></html>`;
 
 // item 140: the page asks for a time ticket before it sends (tests/e2e/form-check.spec.ts covers it)
 const TICKET = { data: { ticket: '1800000000.' + 'a'.repeat(32), wait_s: 3 } };
@@ -127,7 +127,7 @@ test.describe('a client’s form sends from the page', () => {
     await page.getByLabel('Tell us more').fill(' ');
     await page.getByLabel('Your name').focus();
     await page.getByRole('button', { name: 'Request a quote' }).click();
-    await expect(page.locator('.ps-note')).toHaveText('Tell us more is required.');
+    await expect(page.locator('.ps-why')).toHaveText('Tell us more is required.');   // builder item 1183: under its box, not at the foot of the form
     await expect(page.getByLabel('Tell us more')).toBeFocused();
     expect(asked).toBe(1);
   });
@@ -150,7 +150,7 @@ test.describe('a client’s form sends from the page', () => {
 const BK = 'https://db.example.supabase.co/functions/v1/presence/book/5e000000-0000-4000-8000-000000000001';
 const BOOKING = `<section class="block wrap block-booking"><h2>Book online</h2><div class="booking-widget" data-book="${BK}"><div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p></div></div></section>`;
 const bookingPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Book</title></head>
-<body data-reach-tel="(555) 123-4567" data-reach-mail="hello@shop.example"><main id="main"><h1>Book</h1>${BOOKING}${bookingScript()}</main></body></html>`;
+<body data-reach-tel="(555) 123-4567" data-reach-dial="5551234567" data-reach-mail="hello@shop.example"><main id="main"><h1>Book</h1>${BOOKING}${bookingScript()}</main></body></html>`;
 const TYPES = { data: { enabled: true, timezone: 'UTC', max_days_ahead: 60, types: [{ id: '7e000000-0000-4000-8000-000000000001', name: 'Haircut', duration_min: 30, price_text: '$40', description: '' }] } };
 
 test.describe('booking on a client’s site', () => {

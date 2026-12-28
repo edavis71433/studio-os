@@ -54,6 +54,14 @@ const mixed = G.putPage(G.putPage(EMPTY, G.cleanPage({ title: 'For everyone', wh
 ok('every client sees the pages for all; a chosen page only for those chosen', same(G.pagesFor(mixed, S1).map((p) => p.title), ['For everyone']) && same(G.pagesFor(mixed, S2.toUpperCase()).map((p) => p.title), ['For everyone', 'For Harbor only']));
 ok('the line under a title is the first line, cut at a word', G.subLine('How we’ll work together\nMore here') === 'How we’ll work together' && G.subLine('word '.repeat(40)).endsWith('…') && G.subLine('word '.repeat(40)).length <= 71 && G.subLine('') === '');
 
+// ── sales item 448: a yes to showing a client's file ──
+ok('a yes stands for the page as it is kept, and only while nobody new sees it', (() => {
+  const was = G.cleanPage({ title: 'T', items: [{ kind: 'file', media_id: M1 }], who: [S1, S2], files_ok: [M1.toUpperCase(), 'nope'] }, P1);
+  return same(was.files_ok, [M1]) && same(G.yesKept(was, { who: [S1, S2] }), [M1]) && same(G.yesKept(was, { who: [S2] }), [M1]) && same(G.yesKept(was, { who: 'all' }), []) && same(G.yesKept(was, { who: [S1, P2] }), [])
+    && same(G.yesKept({ ...was, who: 'all' }, { who: [S1] }), [M1]) && same(G.yesKept(undefined, { who: 'all' }), []);
+})());
+ok('a page nobody was asked about is kept as before, with no word of it', !('files_ok' in G.cleanPage({ title: 'T', items: [{ kind: 'file', media_id: M1 }] }, P1)));
+
 // ── the wiring ──
 const routes = read('supabase/functions/presence/agency/routes.ts');
 ok('GET /agency/portal/pages reads for anyone on the team, failing loudly', /route === '\/agency\/portal\/pages' && method === 'GET'\) \{\s*if \(!can\(member\.role, 'read'\)\) return forbid\(cors\);/.test(routes) && /readReservedJsonOrThrow\(own\.id, RESERVED_NAMES\.portalPages\)[\s\S]{0,80}catch \{ return json\(\{ error: 'read_failed'/.test(routes));
@@ -65,7 +73,7 @@ ok('only the pages this client may see are sent', /pagesFor\(all, site\.id\)/.te
 ok('a file opens only from a page this client may see that lists it, never a client-private one', /pagesFor\(await readPortalPages\(studio\), site\.id\)\.find\(\(p\) => p\.id === pageId\)/.test(cp) && /i\.kind === 'file' && i\.media_id === id/.test(cp) && /m\.client_private === true\) return missing\(\)/.test(cp) && /signDownload\(/.test(cp));
 const client = read('client.html');
 ok('Help reads the pages whatever Help answers are, and draws them above the kit', client.includes("const pgP=api('/client/portal-pages').catch(()=>null);") && client.includes('+whatsNewDoorHtml()+portalPagesHtml()+(answers?kitHtml(kr):\'\')'));
-ok('a page opens full screen with a back arrow; a file asks for a fresh link', /function openPortalPage\(id\)/.test(client) && client.includes("sheetBackHtml({label:'Ask'})") && client.includes("api('/client/portal-pages/files/'+encodeURIComponent(b.getAttribute('data-file'))+'?page='+encodeURIComponent(p.id))"));
+ok('a page opens full screen with a back arrow; a file asks for a fresh link', /function openPortalPage\(id\)/.test(client) && client.includes('sheetBackHtml({label:TABS[3][2]})') && client.includes("api('/client/portal-pages/files/'+encodeURIComponent(b.getAttribute('data-file'))+'?page='+encodeURIComponent(p.id))"));
 ok('a quick link to a place turned off for this client isn’t drawn', /function quickLinkShown\(l\)\{[^\n]*if\(t==='book'\)return partOn\('book'\);if\(t==='messages'\)return partOn\('messages'\);if\(t==='documents'\)return tabShown\('documents'\);/.test(client));
 // ── builder item 280 (Nov 22 review): quick links in the menu, one page pinned to Home ──
 ok('a page can be pinned to Home; anything but true is off', G.cleanPage({ title: 'T', home: true }, P1).home === true && G.cleanPage({ title: 'T' }, P1).home === false && G.cleanPage({ title: 'T', home: 'yes' }, P1).home === false);
@@ -85,7 +93,7 @@ const settings = read('settings.html');
 ok('the page editor has the Home switch and sends it', /id="pgHome"/.test(settings) && /home: \$\('pgHome'\)\.checked/.test(settings));
 ok('Settings has the pages card at studio level, with its two editors', /id="portalPages" aria-labelledby="portalPagesHead" hidden/.test(settings) && /id="pageDlg"/.test(settings) && /id="linkDlg"/.test(settings) && /function loadPortalPages\(\) \{\s*if \(!\(CTX && CTX\.is_agency\) \|\| SCOPE\) return Promise\.resolve\(\);/.test(settings));
 ok('a page saves by its id; delete asks twice on the same button', /api\('\/agency\/portal\/pages\/' \+ encodeURIComponent\(PG_EDIT\.id\), 'PUT'/.test(settings) && /if \(!ed\.sure\) \{ ed\.sure = true;/.test(settings));
-ok('a client-private file is never offered for a page', /a\.client_private !== true/.test(settings));
+ok('the files to pick from come from the server with whose each is, never a private one (sales item 448; run in page_files_448_test)', /api\('\/agency\/portal\/pages\?files=1&who=' \+ who, 'GET'\)/.test(settings) && !/\/assets\?limit=60/.test(settings));
 
 const passed = results.filter((x) => x.p).length;
 console.log(`\n════ PORTAL PAGES AND QUICK LINKS (item 234): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

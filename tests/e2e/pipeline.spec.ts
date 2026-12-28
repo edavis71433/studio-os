@@ -1084,7 +1084,8 @@ test.describe('agreement form — the studio’s standard contract (ask 4)', () 
     expect(text).not.toMatch(/Davis Digital Studio/i);                         // …and never anyone else's name
     expect(text).not.toContain('Eric Davis');                                  // nor anyone else's PERSON
     expect(text).toContain('Acme');                                            // {{client_company}} ← the contact
-    expect(text).toContain('Acme website');                                    // {{deal_title}}
+    expect(text).toMatch(/\nProject: +the project\n/);                         // {{deal_title}}: no proposal names the work for them yet (sales item 488)
+    expect(text).not.toContain('Acme website');                                // the deal's title is the studio's own name for it
     expect(text).toContain('$5,000');                                          // {{deal_value}}
     expect(text).toContain('$2,500');                                          // 50/50 deposit + balance
     // the title is prefilled too, and everything stays editable

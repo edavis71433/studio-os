@@ -14,7 +14,7 @@ import { siteCan, isSiteRole } from '../lib/site_roles.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { retainerPayments } from '../lib/invoice_billing.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { customersOfDeals } from '../lib/customer_invoices.ts';   // sales item 395
+import { customersOfDealsForStudio } from '../lib/customer_invoices.ts';   // sales items 395, 453
 import { exportNo, exportPeriod, invoiceExportRows, paymentExportRows, exportReadMe, costExportRows, INVOICE_HEAD, PAYMENT_HEAD, COST_HEAD, type RetainerCharge, type MoneyBack, type ExportPeriod, type CostOut } from '../lib/accounting_export.ts';
 import { RETURNED_SELECT, returnedPayments, disputeFees } from '../lib/money_returns.ts';
 import { indexPayments, attachPayouts, stripeSide, payoutExportRows, PAYOUT_HEAD } from '../lib/stripe_ledger.ts';
@@ -101,7 +101,7 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
     for (const d of rows(r)) deals.set(String(d.id), d);
   }
   // who each retainer is for: the customer the deal is (sales item 395: a job nobody has started too), else the person on it
-  const whose = await customersOfDeals(site.id, [...deals.values()]);
+  const whose = await customersOfDealsForStudio(site.id, [...deals.values()]);
   const clientIds = whose ? [...new Set([...deals.values()].map(whose).filter((x: string) => UUID_RE.test(x)))] : [];
   const contactIds = [...new Set([...deals.values()].map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
   // sales item 346: names that couldn't be read download nothing, as every other read here does;

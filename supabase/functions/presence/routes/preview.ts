@@ -16,9 +16,11 @@ import { serializeDraft, draftSectionHtml } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { previewUrlMap } from '../lib/media.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
-import { computeDraftHash } from '../lib/draft_hash.ts';
+import { placeMapAddress } from '../lib/place_map_core.ts';   // builder item 749 (the small pure part)
+import { computeDrawnHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
-import { injectPreviewBadge, signPreviewImages } from '../lib/preview_env.ts';
+import { injectPreviewBadge, signPreviewImages, goesLiveAt, type BadgeKind } from '../lib/preview_env.ts';
+import { siteZone } from '../lib/content_window.ts';
 import { pageInOne } from '../lib/page_in_one.ts';
 import { publishedOnce } from '../lib/site_live.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
@@ -27,9 +29,11 @@ import type { SiteRow } from '../lib/site.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 
 
+/** Builder item 880: which version this is, for the line at its foot: `at` when it has a time, `name` a launch's own. */
+interface Shown { what: BadgeKind; at?: string; name?: string }
 async function loadSnapshotFor(site: SiteRow, version: string, publishId: string | null, launchId: string | null, scheduledId: string | null = null):
-  Promise<{ snapshot: Snapshot; mediaManifest: any[] } | { error: string; message: string; status: number } | null> {
-  let snapId: string | null = null;
+  Promise<{ snapshot: Snapshot; mediaManifest: any[]; shown: Shown } | { error: string; message: string; status: number } | null> {
+  let snapId: string | null = null, shown: Shown = { what: 'draft' };
   if (scheduledId && UUID_RE.test(scheduledId)) {
     // review Dec 13 (01 #2): a publish set for later is drawn as it will go out: the copy kept when
     // it was set, on its own day's clock, with the blog posts live today (lib/held_publish.ts)
@@ -37,13 +41,19 @@ async function loadSnapshotFor(site: SiteRow, version: string, publishId: string
     const held = await heldPublish(site.id, scheduledId);
     if (!held.ok) return { error: held.error, message: held.message, status: held.status };
     if (!snapshotContentUsable(held.snapshot.content)) return { error: 'not_restorable', message: 'That version predates the current site format and can’t be shown.', status: 410 };
-    return { snapshot: held.snapshot as Snapshot, mediaManifest: held.mediaManifest };
+    return { snapshot: held.snapshot as Snapshot, mediaManifest: held.mediaManifest, shown: { what: 'waiting', at: held.scheduled_for } };
   }
   if (launchId && UUID_RE.test(launchId)) {
     // FD-T7: preview a staged Launch through the SAME renderer (no new path)
-    const l = await svc(`presence_launches?id=eq.${launchId}&site_id=eq.${site.id}&select=snapshot_id&limit=1`);
+    const l = await svc(`presence_launches?id=eq.${launchId}&site_id=eq.${site.id}&select=snapshot_id,name,status,scheduled_publish_id&limit=1`);
     snapId = l.json?.[0]?.snapshot_id ?? null;
     if (!snapId) return { error: 'not_restorable', message: 'That launch is no longer available to view.', status: 410 };
+    const { name, status, scheduled_publish_id: timeId } = l.json[0];
+    shown = { what: status === 'scheduled' ? 'waiting' : status === 'draft' || status === 'approved' ? 'launch' : 'saved', name: String(name || '') };
+    if (status === 'scheduled' && UUID_RE.test(String(timeId))) {
+      const w = await svc(`presence_scheduled_publishes?id=eq.${timeId}&site_id=eq.${site.id}&select=scheduled_for&limit=1`).catch(() => null);
+      shown.at = String(w?.json?.[0]?.scheduled_for || '');
+    }
   } else if (publishId && UUID_RE.test(publishId)) {
     const p = await svc(`presence_publishes?id=eq.${publishId}&site_id=eq.${site.id}&select=snapshot_id&limit=1`);
     snapId = p.json?.[0]?.snapshot_id ?? null;
@@ -67,7 +77,7 @@ async function loadSnapshotFor(site: SiteRow, version: string, publishId: string
   if (!snapshotContentUsable(row.content)) return { error: 'not_restorable', message: 'That version predates the current site format and can’t be shown.', status: 410 };
   return {
     snapshot: { content: row.content, content_contract_version: row.content_contract_version, template_slug: row.template_slug, template_version: row.template_version, created_at: row.created_at, dev_customization: row.dev_customization ?? null },
-    mediaManifest: row.media_manifest || [],
+    mediaManifest: row.media_manifest || [], shown,
   };
 }
 
@@ -85,6 +95,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   let snapshot: Snapshot, mediaManifest: any[];
   let blockers = 0, warnings = 0;
   let ownName: string | null = null;   // the draft's real name, for the badge, before any sample words
+  let mapWhy: Promise<string> | null = null;   // builder item 749: a draft with an address and no map of it says why
 
   const loaded = await loadSnapshotFor(site, version, publishId, launchId, scheduledId);
   if (loaded && 'error' in loaded) return json({ error: loaded.error, message: loaded.message }, loaded.status, cors);
@@ -96,9 +107,11 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     ({ snapshot, mediaManifest } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now, keepEmpty: true }));
     // builder item 749: the map of the business's address is drawn once, after this answer, while it
     // has none (only on the live server: a test or a local run never reaches out to the map's source)
-    if (!snapshot.content?.settings?.place_map && (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime) {
-      const { placeMapAddress, ensurePlaceMap } = await import('../lib/place_map.ts');
-      if (placeMapAddress(snapshot.content?.locations?.[0] as Parameters<typeof placeMapAddress>[0])) runAfterResponse(ensurePlaceMap(site.id));
+    const address = snapshot.content?.settings?.place_map ? '' : placeMapAddress(snapshot.content?.locations?.[0] as Parameters<typeof placeMapAddress>[0]);
+    if (address) {
+      const { ensurePlaceMap, mapWhyTag } = await import('../lib/place_map.ts');
+      mapWhy = mapWhyTag(site.id, address);   // read while the page is drawn
+      if ((globalThis as { EdgeRuntime?: unknown }).EdgeRuntime) runAfterResponse(ensurePlaceMap(site.id));
     }
     // preview is allowed while INVALID — clients need to see drafts — but blockers ride along in headers
     const v = validateSnapshot(snapshot, t.manifest);
@@ -133,7 +146,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   let fileMap: Record<string, string | Uint8Array>;
   let cacheHit = false;
   try {
-    const hash = await computeDraftHash(snapshot);
+    const hash = await computeDrawnHash(snapshot);
     const key = previewCacheKey(site.id, 'draft', hash);
     const cached = previewCache.get(key);
     if (cached) {
@@ -151,9 +164,16 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     console.error('preview render failed:', (e as Error)?.message);
     return json({ error: 'render_failed', message: 'We couldn’t draw this preview. Your content is safe — your concierge has been notified.' }, 500, cors);
   }
+  // builder items 864 and 880: the pages this version draws; with &read=, the pages themselves, for
+  // "Usable by everyone" to read (no photo is signed or sent). Loaded when first asked, not at every wake
+  if (url.searchParams.get('list') === '1') {
+    const { drawnPages, readBatch } = await import('../lib/drawn_pages.ts');
+    const pages = drawnPages(fileMap, snapshot.content, snapshot.template_slug), from = url.searchParams.get('read');
+    return json({ data: { pages, ...(from === null ? {} : readBatch(fileMap, pages, Number(from))) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  }
   const filePath = page === '/' ? 'index.html' : `${page.replace(/^\/|\/$/g, '')}/index.html`;
   let html = fileMap[filePath] as string | undefined;
-  if (!html) return json({ error: 'page_not_found', message: `No page at ${page}.` }, 404, cors);
+  if (!html) return json({ error: 'page_not_found', message: loaded ? 'This version of your site doesn’t have that page.' : `No page at ${page}.` }, 404, cors);
 
   // the contract-permitted wrapper: signed-image substitution + internal link rewrite
   html = signPreviewImages(html!, await previewUrlMap(mediaManifest));
@@ -170,15 +190,18 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   if (version === 'draft' || version === 'preview') {
     const bizName = ownName ?? ((snapshot.content as any)?.identity?.business_name || '');
     // builder item 705 (review Dec 13, 11 d5): a kept version opened from Versions (publish_id) says whether it is
-    // the one live now; only the draft, a launch or a waiting publish is "not the live site"
-    let what: 'draft' | 'live' | 'earlier' = 'draft';
+    // the one live now; builder item 880: a version kept or waiting says what it is, and when it goes out
+    const shown: Shown = loaded ? loaded.shown : { what: 'draft' };
+    let what = shown.what;
     if (loaded && publishId && UUID_RE.test(publishId) && !launchId && !scheduledId) {
       const live = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=id&order=created_at.desc&limit=1`).catch(() => null);
       const liveId = live && live.ok && Array.isArray(live.json) ? String(live.json[0]?.id || '') : '';
       if (liveId) what = liveId === publishId ? 'live' : 'earlier';
     }
-    html = injectPreviewBadge(html!, bizName, what);
+    const more = shown.at ? goesLiveAt(shown.at, siteZone(snapshot.content?.locations)) : shown.name;
+    html = injectPreviewBadge(html!, bizName, what, more, !!site.last_published_at);
   }
+  if (mapWhy) { const tag = await mapWhy; html = html!.replace('</head>', () => `${tag}</head>`); }
 
   return new Response(html, {
     status: 200,

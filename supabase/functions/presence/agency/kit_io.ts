@@ -9,17 +9,20 @@
 // lib/kit_setup.ts says what travels and what landing may touch). Callers fence
 // both sites to the agency first; every read here names its one site.
 import { svc, mustRows, ReadFailed } from '../lib/db.ts';
-import { buildKitPayload, applyPlan } from '../lib/kits.ts';
+import { buildKitPayload, applyPlan, kitFor, VOICE_LEFT } from '../lib/kits.ts';
 import type { KitPayload } from '../lib/kits.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { zoneForBookings } from '../lib/business_zone.ts';   // builder item 998
 import type { Principal } from '../../_shared/auth.ts';
 import { copyObject } from '../lib/media.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { getTemplate, latestTemplateVersion } from '../lib/render.ts';
-import { LAYOUT_COLUMNS, MAX_LAYOUT_MEDIA, menuForCopy, swapIds, swapName, formsForCopy, layoutMediaIds, layoutLinkedIds, layoutCounts } from '../lib/site_layout.ts';
+import { LAYOUT_COLUMNS, MAX_LAYOUT_MEDIA, menuForCopy, swapIds, swapName, formsForCopy, layoutMediaIds, layoutLinkedIds, layoutCounts, firstPhotos, photosLeft } from '../lib/site_layout.ts';
 import type { SiteLayout, LayoutMedia, LayoutLibraryItem, LayoutColumn } from '../lib/site_layout.ts';
-import { recordCopied } from '../lib/copied_record.ts';
+import { recordCopied, addCopiedWords } from '../lib/copied_record.ts';
+import { wayPrints, servicePrint, questionPrint } from '../lib/copied_words.ts';
 import { buildSetup, normalizeSetup, planSetup, mergeSaved, setupBase, formPrints, SETUP_COLUMNS, MAX_SETUP_TYPES, type KitSetup, type FromTemplate, type Waiting } from '../lib/kit_setup.ts';
+import { LIST_LIMITS } from '../lib/site_limits.ts';
 import { savedTodoLists, MAX_TODO_LISTS } from '../lib/todo_templates.ts';
 import { savedTemplates, MAX_SAVED_PROJECT_TEMPLATES } from '../lib/project_templates.ts';
 import { readReservedJsonOrThrow, updateReservedJson, writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -63,17 +66,19 @@ export async function layoutFromSite(siteId: string, opts: { label?: string; kee
   const linked = layoutLinkedIds(settings);
   const library = linked.length ? (await readByIds<LayoutLibraryItem>('presence_content_library', siteId, linked, 'id,name,payload')).map((it) => ({ id: it.id, name: it.name, payload: formsForCopy(it.payload) })) : [];
   const ids = layoutMediaIds(settings, library);
-  let media = (ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []).slice(0, MAX_LAYOUT_MEDIA);
+  const first = firstPhotos(ids, ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []);
+  let media = first.media;
   media = await (await import('../routes/photo_words.ts')).withWordsKind(siteId, media, [settings, library]);
   if (opts.keepPhotosIn) {
     const kept = await inBatches(media, 6, async (m) => { const p = await copyObject(opts.keepPhotosIn!, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     media = kept.filter((m): m is LayoutMedia => !!m);
   }
+  const left = photosLeft(first.over, first.media.length - media.length);   // item 1190: said on the page
   const fromName = String(identRows[0]?.business_name || '').trim();
   return {
     v: 1, from_name: fromName, from_label: String(opts.label || fromName || 'another site').slice(0, 120),
     template_slug: String(siteRows[0]?.template_slug || '') || null,
-    settings, custom_css: String(devRows[0]?.custom_css || ''), library, media,
+    settings, custom_css: String(devRows[0]?.custom_css || ''), library, media, ...(Object.keys(left).length ? { left } : {}),
   };
 }
 
@@ -170,7 +175,7 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
     } catch { recorded = false; }
   }
   // item 512: the forms as they landed, printed, so a later change to a template can tell
-  return { applied: true as const, pages: counts.pages, sections: counts.sections, menu: Array.isArray(patch.nav) ? (patch.nav as unknown[]).length : 0, photos: photos.length, photos_failed: (layout.media || []).length - photos.length, look, recorded, forms: formPrints(patch, toName) };
+  return { applied: true as const, pages: counts.pages, sections: counts.sections, menu: Array.isArray(patch.nav) ? (patch.nav as unknown[]).length : 0, photos: photos.length, photos_failed: (layout.media || []).length - photos.length + (Number(layout.left?.photos_failed) || 0), ...photosLeft(Number(layout.left?.photos_over) || 0, 0), look, recorded, forms: formPrints(patch, toName) };
 }
 
 // ── Builder list item 512: the rest of a template's set-up ──────────────────────
@@ -209,7 +214,7 @@ export async function setupFromSite(siteId: string): Promise<KitSetup> {
  *  didn't and why, what waits to be turned on, and the print of each part that landed. */
 export async function applySetupTo(raw: KitSetup, siteId: string, principal: Principal, names: { from: string; to: string }, label: string) {
   const setup = normalizeSetup(raw);
-  const empty = { applied: null, skipped: [] as string[], waiting: [] as Waiting[], base: {} as Record<string, string> };
+  const empty = { applied: null, skipped: [] as string[], waiting: [] as Waiting[], base: {} as Record<string, string>, words: {} as Record<string, string>, ways: [] as string[] };
   if (!setup) return empty;
   const by = String(principal.email || principal.userId || 'studio');
   const undef = Symbol('unread');
@@ -240,7 +245,7 @@ export async function applySetupTo(raw: KitSetup, siteId: string, principal: Pri
   }
   if (plan.window) {
     // booking stays off; a row made in between by someone else is theirs, so it is never written over
-    const w = await svc('presence_booking_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, enabled: false, ...plan.window }) }).catch(notRead);
+    const w = await svc('presence_booking_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, enabled: false, ...await zoneForBookings(siteId), ...plan.window }) }).catch(notRead);
     if (w.ok && rows(w).length) landed.window = true; else { skipped.push('how booking works (this site has its own now)'); plan.window = null; }
   }
   if (Object.keys(plan.settings).length) {
@@ -273,7 +278,10 @@ export async function applySetupTo(raw: KitSetup, siteId: string, principal: Pri
     landed.todo_lists ? `${landed.todo_lists} to-do list${landed.todo_lists === 1 ? '' : 's'}` : '', landed.project_templates ? `${landed.project_templates} project checklist${landed.project_templates === 1 ? '' : 's'}` : '',
     landed.proposals ? `${landed.proposals} proposal template${landed.proposals === 1 ? '' : 's'}` : ''].filter(Boolean);
   if (got.length) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in the set-up from ${label}: ${got.join(', ')}. Nothing was switched on.`, principal, provenance: 'human', fields: ['starter_kit'] }).catch(() => {});
-  return { applied: landed, skipped, waiting: plan.waiting, base: setupBase(plan, names.to) };
+  const base = setupBase(plan, names.to);
+  // item 1205: the parts with words in them, for the list before a publish (a number of days, or a slot's length, is none)
+  const words = Object.fromEntries(Object.entries(base).filter(([k]) => !k.endsWith('_days') && (k !== 'booking:window' || plan.window?.intro)));
+  return { applied: landed, skipped, waiting: plan.waiting, base, words, ways: wayPrints([plan.types, plan.window, plan.settings, plan.todo_lists, plan.project_templates, plan.proposals]) };
 }
 
 /** The template a site was made from, what waits there and the print of each part as it
@@ -282,25 +290,46 @@ async function recordFromTemplate(siteId: string, rec: FromTemplate): Promise<bo
   return writeReservedJson(siteId, RESERVED_NAMES.fromTemplate, rec, rec.by || 'studio').catch(() => false);
 }
 
+// Item 1190: how the business sounds is kept in its brand profile, where Business details saves it and the AI writer
+// reads it (writer/facts.ts). Kits read and wrote presence_voice, retired in July (0029), so no copy ever brought it.
+const VOICE_COLS = 'voice_characteristics,preferred_vocabulary,never_claims';
+
 /** A site's setup as a kit: services, FAQs, voice, colors, industry and the
  *  template it uses. buildKitPayload leaves every business fact out. */
 export async function kitFromSite(siteId: string): Promise<KitPayload> {
-  const [siteQ, off, faqs, voiceQ, setQ, devQ] = await Promise.all([
+  const [siteQ, off, faqs, voiceQ, setQ, devQ, identQ, placeQ] = await Promise.all([
     svc(`presence_sites?id=eq.${siteId}&select=template_slug&limit=1`),
-    svc(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name,category,description,price_text,sort_order&order=sort_order.asc&limit=100`),
-    svc(`presence_faqs?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=question,answer,sort_order&order=sort_order.asc&limit=50`),
-    svc(`presence_voice?site_id=eq.${siteId}&select=tone_notes,preferred_vocabulary,never_claim&limit=1`),
+    svc(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name,category,description,price_text,sort_order&order=sort_order.asc,created_at.asc,id.asc&limit=${LIST_LIMITS.offerings}`),
+    svc(`presence_faqs?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=question,answer,sort_order&order=sort_order.asc,created_at.asc&limit=${LIST_LIMITS.faqs}`),
+    svc(`presence_brand_profile?site_id=eq.${siteId}&select=${VOICE_COLS}&limit=1`),
     svc(`presence_settings?site_id=eq.${siteId}&select=industry_key,category_order&limit=1`),
     svc(`presence_dev_customizations?site_id=eq.${siteId}&select=theme_tokens&limit=1`),
+    svc(`presence_identity?site_id=eq.${siteId}&select=business_name,phone&limit=1`),
+    svc(`presence_locations?site_id=eq.${siteId}&select=address_line1,postal_code,phone&limit=1`),
   ]);
   // round eight (Dec 13 review): a read that failed made a kit with no services, FAQs or colours
-  const [site, offerings, faqRows, voice, set, devRows] = [mustRows(siteQ, 'the site'), mustRows(off, 'the services'), mustRows(faqs, 'the FAQs'), mustRows(voiceQ, 'the voice'), mustRows(setQ, 'the settings'), mustRows(devQ, 'the colours')];
+  const [site, offerings, faqRows, voice, set, devRows, ident, place] = [mustRows(siteQ, 'the site'), mustRows(off, 'the services'), mustRows(faqs, 'the FAQs'), mustRows(voiceQ, 'the voice'), mustRows(setQ, 'the settings'), mustRows(devQ, 'the colours'), mustRows(identQ, 'the business’s details'), mustRows(placeQ, 'the business’s address')];
   return buildKitPayload({
     industry_key: set[0]?.industry_key, template_slug: site[0]?.template_slug,
     category_order: set[0]?.category_order, offerings, faqs: faqRows,
-    voice: voice[0] ?? null, theme_tokens: devRows[0]?.theme_tokens ?? null,
+    voice: voice[0] ? { tone_notes: voice[0].voice_characteristics, preferred_vocabulary: voice[0].preferred_vocabulary, never_claim: voice[0].never_claims } : null, theme_tokens: devRows[0]?.theme_tokens ?? null,
+    from_name: ident[0]?.business_name, own: { phones: [ident[0]?.phone, place[0]?.phone], street: place[0]?.address_line1, zip: place[0]?.postal_code },
   });
 }
+
+/** A template's save that was refused, or whose answer was lost on the way back, can have been made all
+ *  the same, so the template itself is asked (`q` finds it only as this save leaves it). true: it was
+ *  saved. false: it wasn't, and the photos copied for it can go. null: there is no telling yet, so
+ *  those photos stay where they are: taking them out of a template that did save leaves it bare. */
+export async function savedAfterAll(w: { status?: number }, q: string): Promise<boolean | null> {
+  const r = await svc(`presence_starter_kits?${q}&select=id&limit=1`).catch(() => null);
+  if (!r?.ok || !Array.isArray(r.json)) return null;
+  if (r.json.length) return true;
+  return !w.status || w.status > 500 ? null : false;   // no answer, or a door in between: it may still land
+}
+
+/** What a kit itself had to leave behind, for the answer to a save (item 1190). */
+export const leftOf = (kit: KitPayload): { skipped?: string[] } => (kit.voice_left ? { skipped: [VOICE_LEFT] } : {});
 
 /** Apply a kit to a site, fill-only-empty (applyPlan), and record it on the
  *  site's history under `summary`. Says what was applied and what was skipped.
@@ -309,21 +338,23 @@ export async function kitFromSite(siteId: string): Promise<KitPayload> {
  *  set-up (applySetupTo), switched off; `opts.kit` names the template, so the site
  *  keeps which template it came from, what waits and how each part landed. */
 export async function applyKitTo(kit: KitPayload, siteId: string, principal: Principal, summary: string, opts: { label?: string; kit?: { id: string; name: string } } = {}) {
-  const [off, faqs, voiceQ, setQ, devQ] = await Promise.all([
+  const [off, faqs, voiceQ, setQ, devQ, nameQ] = await Promise.all([
     svc(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&select=id&limit=1`),
     svc(`presence_faqs?site_id=eq.${siteId}&deleted_at=is.null&select=id&limit=1`),
-    svc(`presence_voice?site_id=eq.${siteId}&select=tone_notes,preferred_vocabulary,never_claim&limit=1`),
+    svc(`presence_brand_profile?site_id=eq.${siteId}&select=${VOICE_COLS}&limit=1`),
     svc(`presence_settings?site_id=eq.${siteId}&select=industry_key,category_order&limit=1`),
     svc(`presence_dev_customizations?site_id=eq.${siteId}&select=theme_tokens&limit=1`),
+    svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
   ]);
   // Round eight (Dec 13 review): fill-only-empty decides from these reads, so each has to work.
   // A failed one was taken as an empty site: the kit's services added beside the site's own, its
   // colours and voice written over the site's.
-  const [offRows, faqRows, voiceRows, setRows, devRows] = [mustRows(off, 'the services'), mustRows(faqs, 'the FAQs'), mustRows(voiceQ, 'the voice'), mustRows(setQ, 'the settings'), mustRows(devQ, 'the colours')];
-  const v0 = voiceRows[0];
-  const plan = applyPlan(kit, {
+  const [offRows, faqRows, voiceRows, setRows, devRows, nameRows] = [mustRows(off, 'the services'), mustRows(faqs, 'the FAQs'), mustRows(voiceQ, 'the voice'), mustRows(setQ, 'the settings'), mustRows(devQ, 'the colours'), mustRows(nameQ, 'the business’s name')];
+  const v0 = voiceRows[0];   // its brand profile's three columns
+  // item 1190: the old business's name in the services, the questions and the voice becomes this one's, as it does in the pages
+  const plan = applyPlan(kitFor(kit, String(nameRows[0]?.business_name || '')), {
     offerings_count: offRows.length, faqs_count: faqRows.length,
-    has_voice: !!(v0 && (v0.tone_notes || v0.preferred_vocabulary || v0.never_claim)),
+    has_voice: !!(v0 && (v0.voice_characteristics || v0.preferred_vocabulary || v0.never_claims)),
     has_tokens: Object.keys(devRows[0]?.theme_tokens ?? {}).length > 0,
     industry_key: String(setRows[0]?.industry_key || 'generic'),
     category_order_count: (setRows[0]?.category_order ?? []).length,
@@ -337,7 +368,7 @@ export async function applyKitTo(kit: KitPayload, siteId: string, principal: Pri
   if (plan.insert_faqs.length && !(await wrote('presence_faqs', plan.insert_faqs.map((f) => ({ ...f, site_id: siteId }))))) {
     skipped.push('the FAQs (they didn’t save)'); plan.insert_faqs = [];
   }
-  if (plan.set_voice && !(await wrote('presence_voice?on_conflict=site_id', { site_id: siteId, ...plan.set_voice }, true))) {
+  if (plan.set_voice && !(await wrote('presence_brand_profile?on_conflict=site_id', { site_id: siteId, voice_characteristics: plan.set_voice.tone_notes, preferred_vocabulary: plan.set_voice.preferred_vocabulary, never_claims: plan.set_voice.never_claim }, true))) {
     skipped.push('the voice (it didn’t save)'); plan.set_voice = null;
   }
   const setPatch: Record<string, unknown> = {};
@@ -366,11 +397,11 @@ export async function applyKitTo(kit: KitPayload, siteId: string, principal: Pri
     const names = { from: String(kit.layout.from_name || ''), to: toName };
     // round eight: with the name unread, the set-up's words would keep the old business's name
     if (kit.setup && (!identQ.ok || !Array.isArray(identQ.json))) {
-      setup = { applied: null, skipped: ['the rest of the set-up (we couldn’t read this business’s name just now)'], waiting: [], base: {} };
+      setup = { applied: null, skipped: ['the rest of the set-up (we couldn’t read this business’s name just now)'], waiting: [], base: {}, words: {}, ways: [] };
       skipped.push(...setup.skipped);
     } else if (kit.setup) {
       try { setup = await applySetupTo(kit.setup, siteId, principal, names, String(opts.label || 'the template')); }
-      catch { setup = { applied: null, skipped: ['the rest of the set-up (that didn’t go through)'], waiting: [], base: {} }; }
+      catch { setup = { applied: null, skipped: ['the rest of the set-up (that didn’t go through)'], waiting: [], base: {}, words: {}, ways: [] }; }
       skipped.push(...setup.skipped);
     }
     // a template saved before item 512 has no set-up, and its sites still keep where they came from
@@ -380,6 +411,12 @@ export async function applyKitTo(kit: KitPayload, siteId: string, principal: Pri
       await recordFromTemplate(siteId, { v: 1, kit_id: opts.kit.id, name: String(opts.kit.name || '').slice(0, 80), at: new Date().toISOString(), by: String(principal.email || principal.userId || 'studio'), to_name: names.to, waiting, base });
     }
   }
+  // item 1205: what landed besides the pages is on the list before a publish too, until it is changed or kept
+  const listed = await addCopiedWords(siteId, String(opts.label || kit.layout?.from_label || 'another site').slice(0, 120), {
+    services: plan.insert_offerings.map((o) => servicePrint({ ...o })), questions: plan.insert_faqs.map((f) => questionPrint({ ...f })), setup: setup?.words,
+    ways: [...wayPrints([plan.insert_offerings.map((o) => [o.name, o.description, o.price_text]), plan.insert_faqs.map((f) => [f.question, f.answer])]), ...(setup?.ways || [])],
+  }, String(principal.email || principal.userId || 'studio')).catch(() => false);
+  if (!listed || (layout && layout.applied && !layout.recorded)) skipped.push('the list of what was copied (it didn’t save, so read the whole site before you publish)');
   // the forms' prints stay on the site's record; the page hears what landed
   const said = layout && layout.applied ? (({ forms: _prints, ...rest }) => rest)(layout) : layout;
   return {

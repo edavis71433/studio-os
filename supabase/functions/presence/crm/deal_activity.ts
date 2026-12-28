@@ -20,8 +20,8 @@ import { humanWhen } from './contract.ts';
 import { estimateEventLine } from '../lib/estimates.ts';            // item 47
 import { recurringEventLine } from '../lib/recurring_invoices.ts';
 
-import { DEAL_ACTIVITY_KINDS, isDealActivityKind, type DealActivityKind } from './deal_kinds.ts';   // builder item 761
-export { DEAL_ACTIVITY_KINDS, isDealActivityKind };
+import { DEAL_ACTIVITY_KINDS, isDealActivityKind, isTalkKind, TALK_KINDS, type DealActivityKind } from './deal_kinds.ts';   // builder item 761
+export { DEAL_ACTIVITY_KINDS, isDealActivityKind, isTalkKind, TALK_KINDS };
 export type { DealActivityKind };
 
 // A note may need text; a logged call/email/meeting is meaningful on its own.
@@ -179,10 +179,29 @@ export function acceptedWhat(d: { chose?: unknown; total_cents?: unknown }): str
   const bits = [String(d.chose || '').trim(), Number(d.total_cents) > 0 ? usd(Number(d.total_cents)) : ''].filter(Boolean);
   return bits.length ? ': ' + bits.join(', ') : '';
 }
+/** Sales item 482: a retainer's own lines in the deal's history, kept beside a recurring invoice's (the same kind of event,
+ *  marked of: 'retainer'). Setting one up and canceling it left none, nor did the client's yes, a card that didn't go
+ *  through, or its end. A charge has its own line already ("Retainer payment"). `year` is the line's own. Pure. */
+export function retainerEventLine(d: any, year?: string): string {
+  const price = Number(d?.amount_cents) > 0 ? usd(d.amount_cents) + (d.every === 'year' ? ' a year' : ' a month') : '', of = price ? ': ' + price : '';
+  switch (d?.action) {
+    case 'set_up': return 'Retainer set up' + of + (d.emailed ? '. Its link was emailed to them' : '. Its link wasn’t emailed');
+    case 'approved': return 'They approved the retainer' + of;
+    case 'changed': return 'Retainer changes' + (price ? ' to ' + price : '') + (dayWords(d.on, year) ? ' from ' + dayWords(d.on, year) : '');
+    case 'change_undone': return 'Retainer change taken back' + (price ? '. It stays ' + price : '');
+    case 'failed': return 'Retainer payment didn’t go through' + of;
+    case 'ended': return d.reason === 'payment_failed' ? 'Retainer ended: their card kept failing' : 'Retainer ended';
+    case 'canceled': return d.by === 'client' ? 'They canceled their retainer' : d.was === 'pending' ? 'Retainer canceled before they approved it' : 'Retainer canceled';
+    case 'second_stopped': return 'A second charge for the retainer was stopped';
+    case 'ending': return String(d.text || 'Retainer set to end');
+    default: return 'Retainer';
+  }
+}
 export function describeSystemEvent(row: any): string {
   const d = (row && typeof row.detail === 'object' && row.detail) || {};
   const k = row?.kind;
   if (k === 'stage_change' && row?.to_stage) return 'Moved to ' + (STAGE_LABEL[row.to_stage] || row.to_stage);
+  if (k === 'note' && d.text && !d.activity_kind) return String(d.text);   // sales item 482: a retainer's end, written before it had a line of its own, read only "note"
   if (k === 'note' && d.change) return dealChangeLine(d, String(row?.created_at || '').slice(0, 4));   // sales item 191
   // sales item 88: a decline says what would make it a yes; a signature names the studio's countersigner too
   // sales item 136: an accept that filled in the deal's value says so, since the price change is part
@@ -203,7 +222,7 @@ export function describeSystemEvent(row: any): string {
   if ((k === 'proposal_deleted' || k === 'contract_deleted') && d.title) return SYS_LABEL[k] + ' — ' + String(d.title);
   if (k === 'doc_opened') return openedLine(d.what);
   if (k === 'estimate_sent' || k === 'estimate_decided' || k === 'estimate_deleted') return estimateEventLine(k, d);   // item 47
-  if (k === 'recurring_invoice') return recurringEventLine(d);
+  if (k === 'recurring_invoice') return d.of === 'retainer' ? retainerEventLine(d, String(row?.created_at || '').slice(0, 4)) : recurringEventLine(d);
   // sales items 126, 127 (and item 118's Undo): money given back rides payment_undone; its detail says which
   if (k === 'payment_undone') return moneyBackLine(d);
   // sales items 162, 165, 166: a changed invoice names its changes; a reminder and money back name the amount
@@ -318,13 +337,13 @@ export function mergeDealTimeline(rows: any[]): DealTimelineItem[] {
   return items;
 }
 
-/** The effective time of the most recent MANUAL activity (any kind) on a deal —
- *  the "last contacted" signal an owner most wants at a glance. Null if the deal
- *  has never been logged against. Ignores system events. Pure. */
+/** The effective time of the most recent logged call, email or meeting on a deal —
+ *  the "last contacted" signal an owner most wants at a glance. Null when there is
+ *  none. Ignores system events, and notes (sales item 454: a note isn't talking). Pure. */
 export function lastContactedAt(rows: any[]): string | null {
   let best: string | null = null;
   for (const r of (Array.isArray(rows) ? rows : [])) {
-    if (!isActivityRow(r)) continue;
+    if (!isActivityRow(r) || !isTalkKind(r.detail.activity_kind)) continue;
     const d = r.detail;
     const at = (typeof d.occurred_at === 'string' && d.occurred_at) || String(r.created_at || '');
     if (at && (!best || at > best)) best = at;

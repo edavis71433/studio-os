@@ -8,6 +8,7 @@
 // siteDb() picks between them for site content. See below.
 import { seesSite, type SiteRole } from './site_roles.ts';
 import { authChanged } from '../../_shared/auth.ts';
+import { withoutHalves } from '../../_shared/half_emoji.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -128,7 +129,7 @@ export async function svc(path: string, init: RequestInit = {}) {
 async function svcRaw(path: string, init: RequestInit = {}) {
   noteWrite(path, init);
   const r = await fetch(`${REST}/${path}`, {
-    ...init,
+    ...withoutHalves(init),
     headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
     signal: init.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS),
   });
@@ -259,7 +260,7 @@ export async function* svcPaged(path: string, order: string, pageSize = 100, max
 export async function asUser(jwt: string, path: string, init: RequestInit = {}) {
   noteWrite(path, init);
   const r = await fetch(`${REST}/${path}`, {
-    ...init,
+    ...withoutHalves(init),
     headers: { apikey: SB_ANON, Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
     signal: init.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS),
   });

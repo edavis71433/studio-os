@@ -14,7 +14,7 @@ import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { copyObject, removeTemplatePhotos } from '../lib/media.ts';
 import { readByIds, inBatches } from './kit_io.ts';
-import { MAX_LAYOUT_MEDIA, formsForCopy } from '../lib/site_layout.ts';
+import { firstPhotos, photosLeft, formsForCopy } from '../lib/site_layout.ts';
 import type { LayoutMedia, LayoutLibraryItem } from '../lib/site_layout.ts';
 import { cleanSavedName, cleanPurpose, pageInSettings, linkedIdsIn, pageMediaIds, buildSavedPayload, savedPageRow, MAX_SAVED_PAGES } from '../lib/saved_pages.ts';
 import { PAGE_SLUG_RE } from '../lib/page_ops.ts';
@@ -65,21 +65,24 @@ export async function handleSavedPages(req: Request, route: string, method: stri
       svc(`presence_settings?site_id=eq.${siteId}&select=blocks,pages&limit=1`),
       svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
     ]);
-    if (!setQ.ok) return json({ error: 'read_failed', message: 'We couldn’t read that page just now. Nothing was saved.' }, 502, cors);
+    // the name too: the words are written for it, and it is swapped for the next business's when the page lands
+    if (!setQ.ok || !identQ.ok) return json({ error: 'read_failed', message: 'We couldn’t read that page just now. Nothing was saved.' }, 502, cors);
     const page = pageInSettings(rows<Record<string, unknown>>(setQ)[0] || {}, slug);
     if (!page) return json({ error: 'not_found', message: 'We couldn’t find that page.' }, 404, cors);
     if (!page.blocks.length) return json({ error: 'empty_page', message: 'That page has no sections yet. Add some first.' }, 422, cors);
     const linked = linkedIdsIn(page.blocks);
     const library = linked.length ? await readByIds<LayoutLibraryItem>('presence_content_library', siteId, linked, 'id,name,payload') : [];
     const ids = pageMediaIds(page.blocks, library);
-    const found = (ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []).slice(0, MAX_LAYOUT_MEDIA);
+    // the first ones as the page shows them, and how many past those stay behind (builder item 1193)
+    const { media: found, over } = firstPhotos(ids, ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []);
     // the photos: the studio's own copies, so the saved page outlives the site
     const folder = `templates/${member.agency_id}`;
     const copies = await inBatches(await (await import('../routes/photo_words.ts')).withWordsKind(siteId, found, [page, library]), 6, async (m) => { const p = await copyObject(folder, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     const media = copies.filter((m): m is LayoutMedia => !!m);
+    const left = photosLeft(over, found.length - media.length);
     const fromName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();
     // builder item 512: a form is kept without its own alert addresses and thank-you link (the old business's)
-    const payload = buildSavedPayload({ title: page.title, from_name: fromName, blocks: formsForCopy(page.blocks), library: library.map((it) => ({ ...it, payload: formsForCopy(it.payload) })), media });
+    const payload = buildSavedPayload({ title: page.title, from_name: fromName, blocks: formsForCopy(page.blocks), library: library.map((it) => ({ ...it, payload: formsForCopy(it.payload) })), media, left });
     const ins = await svc('presence_saved_pages', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ agency_id: member.agency_id, name, purpose, payload, created_from_site: siteId, created_by: member.email }),
@@ -90,7 +93,7 @@ export async function handleSavedPages(req: Request, route: string, method: stri
       if (tableMissing(ins)) return json(NOT_SWITCHED_ON, 503, cors);
       return json({ error: 'write_failed', message: 'That didn’t save. Nothing was kept.' }, 502, cors);
     }
-    return json({ data: { ...savedPageRow({ ...row, from_name: fromName, outline: payload.outline, summary: payload.summary }), photos_failed: found.length - media.length } }, 201, cors);
+    return json({ data: { ...savedPageRow({ ...row, from_name: fromName, outline: payload.outline, summary: payload.summary }), ...left } }, 201, cors);
   }
 
   const m = route.match(/^\/agency\/pages\/([0-9a-f-]{36})$/);

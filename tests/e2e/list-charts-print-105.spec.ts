@@ -262,7 +262,7 @@ test.describe('Contacts: charts and a printable list (item 105)', () => {
     await catchPrint(page);
     await page.locator('#printBtn').click();
     await expect.poll(() => printed(page)).not.toBeNull();
-    expect(offsets).toEqual([0, 100, 200]);
+    expect(offsets).toEqual([0, 0, 99, 198]);   // the whole view is read again, each page from one row back, so nobody is passed over when somebody goes (sales item 445)
     const p = (await printed(page))!;
     expect(p.title).toBe('Contacts · All contacts');
     expect(p.sub).toMatch(/^240 contacts · printed /);

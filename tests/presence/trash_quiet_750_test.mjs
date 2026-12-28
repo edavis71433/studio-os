@@ -439,6 +439,8 @@ for (const job of JOBS) {
   for (const k of [
     { name: 'one to come, one with its last reminder gone', other: {}, says: /still waiting to be paid, \$1,000\. Reminders go to them on their own for 1 of these\./, goes: 1 },
     { name: 'one whose last reminder has gone, one they say they paid', other: { client_says_paid: { method: 'zelle', on: day(-1), at: ago(1) } }, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\./, goes: 0 },
+    // sales item 460: the job leaves such a part alone, so the page can't promise a reminder about it
+    { name: 'one whose last reminder has gone, a part with a pay link that was never emailed', other: { send_on_due: true, first_sent_at: null, link_gen: 0, due_date: day(-3) }, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\./, goes: 0 },
   ]) {
     world(NOW);
     T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';

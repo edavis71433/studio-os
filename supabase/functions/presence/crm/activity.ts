@@ -18,6 +18,7 @@ import type { TimelineItem } from './contract.ts';
 import { describeSystemEvent, isActivityRow, usd, writtenByStudioOs, newestFirst } from './deal_activity.ts';
 import { moneyState } from '../lib/money_state.ts';
 import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
+import { dayWords } from '../lib/day_in.ts';
 
 // The six timeline types — each drives one icon + one connector color on the
 // record page. Everything must land in exactly one of these.
@@ -38,6 +39,7 @@ export interface ActivityItem {
   // sales item 298: when a hand-logged line was written. Its `at` is the day picked, at local noon, so two
   // calls logged the same day tie; the one written later goes first.
   logged_at?: string;
+  job?: string;            // sales item 462: which of the customer's jobs it was on, when they have more than one
 }
 
 export interface UpcomingItem {
@@ -47,11 +49,30 @@ export interface UpcomingItem {
   due: string | null;      // ISO date, when known
   overdue: boolean;
   href: string | null;
+  job?: string;            // sales item 462, as above
 }
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const str = (v: unknown) => (v == null ? '' : String(v));
 const orNull = (s: string) => (s ? s : null);
+const dealHref = (id: unknown) => (id ? `/pipeline.html?deal=${str(id)}` : null);
+
+// ── Sales item 462: the job beside each line ─────────────────────────────────
+/** A deal, or a project that never was one. */
+export interface Job { id?: unknown; title?: unknown; created_at?: unknown }
+const jobTitle = (j: Job) => str(j.title).trim() || 'Deal';
+/** Do two of these jobs share a title? One person's deals are often all "Rosa Lind — project". Pure. */
+export const jobsShareATitle = (jobs: Job[]) => new Set(jobs.map((j) => jobTitle(j).toLowerCase())).size < jobs.length;
+/** What each job is called beside its lines, by its id: its title, and for two that share one, the day each was started
+ *  too, on the studio's clock (`zone`, Pacific without one). Pure. */
+export function jobNames(jobs: Job[], zone = ''): Map<string, string> {
+  return new Map(jobs.map((j) => {
+    const alike = jobs.filter((x) => jobTitle(x).toLowerCase() === jobTitle(j).toLowerCase()).length > 1, on = alike ? dayWords(j.created_at, zone, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    return [str(j.id), jobTitle(j) + (on ? ` (${on})` : '')];
+  }));
+}
+/** A line with its job's name on it; as it was without one. Pure. */
+export const onJob = <T extends { job?: string }>(line: T | null, job: unknown): T | null => (line && job ? { ...line, job: str(job) } : line);
 
 // ── /crm/messages items → ActivityItems ──────────────────────────────────────
 // Input shape: the item objects handleCrmMessages already produces
@@ -86,11 +107,11 @@ export function mapConversationItem(m: any, viewer = ''): ActivityItem | null {
   if (!m || !m.created_at) return null;
   const at = str(m.created_at);
   const id = `conv:${str(m.kind)}:${str(m.id)}`;
-  const mine = m.from === 'studio';
+  const mine = m.from === 'studio', you = m.by_team ? 'Your studio' : 'You';   // builder item 1041: a teammate's words aren't the reader's
   const body = orNull(str(m.body));
   switch (m.kind) {
     case 'message':
-      return { id, kind: 'message', type: 'message', title: mine ? 'You sent a message' : 'The client sent a message', body, at, meta: null, href: null };
+      return { id, kind: 'message', type: 'message', title: `${mine ? you : 'The client'} sent a message`, body, at, meta: null, href: null };
     case 'support':
       return {
         id, kind: 'support', type: 'message',
@@ -101,7 +122,7 @@ export function mapConversationItem(m: any, viewer = ''): ActivityItem | null {
     case 'client_file':   // builder 837: a file the client sent, one line that opens it
       return { id, kind: 'client_file', type: 'message', title: `The client sent a file${str(m.subject) ? `: ${str(m.subject)}` : ''}`, body: null, at, meta: 'File', href: clientFileHref(m.media_id, m.project_id) };
     case 'support_reply':
-      return { id, kind: 'support_reply', type: 'message', title: mine ? 'You replied' : 'The client replied', body, at, meta: 'Support', href: m.support_id ? `/projects.html?support=${str(m.support_id)}` : null };
+      return { id, kind: 'support_reply', type: 'message', title: `${mine ? you : 'The client'} replied`, body, at, meta: 'Support', href: m.support_id ? `/projects.html?support=${str(m.support_id)}` : null };
     case 'enquiry':
       return { id, kind: 'enquiry', type: 'message', title: 'The client reached out from your website', body, at, meta: 'Website enquiry', href: null };
     case 'booking':
@@ -164,25 +185,25 @@ export function mapSiteEvent(t: TimelineItem): ActivityItem | null {
 // ── deal system events (presence_deal_events rows) → ActivityItems ───────────
 // Manual activities (kind='note' + detail.activity_kind) are already carried by
 // the conversation channel — return null for them so nothing appears twice.
-export function mapDealEvent(row: any, dealId: string): ActivityItem | null {
+export function mapDealEvent(row: any, dealId: unknown): ActivityItem | null {
   if (!row || !row.created_at) return null;
   if (isActivityRow(row) || row.kind === 'note') return null;   // manual activities ride the conversation channel
   return {
     id: `deal:${str(row.id)}`, kind: 'deal_event', type: 'system',
     title: describeSystemEvent(row), body: null, at: str(row.created_at),
-    meta: 'Deal', href: dealId ? `/pipeline.html?deal=${dealId}` : null,
+    meta: 'Deal', href: dealHref(dealId),
   };
 }
 
 // ── completed deal to-dos → ActivityItems (the Tasks filter's history) ───────
-export function mapDoneTask(row: any, dealId: string): ActivityItem | null {
+export function mapDoneTask(row: any, dealId: unknown): ActivityItem | null {
   if (!row || row.status !== 'done') return null;
   const at = str(row.completed_at || row.created_at);
   if (!at) return null;
   return {
     id: `task:${str(row.id)}`, kind: 'task', type: 'task',
     title: `To-do completed — ${str(row.title) || 'To-do'}`, body: null, at,
-    meta: 'To-do', href: dealId ? `/pipeline.html?deal=${dealId}` : null,
+    meta: 'To-do', href: dealHref(dealId),
   };
 }
 
@@ -195,30 +216,29 @@ export function mergeActivity(groups: (ActivityItem | null)[][], limit = 400): A
 }
 
 // ── Upcoming & Overdue ────────────────────────────────────────────────────────
-// Open deal to-dos with (optional) due dates + the deal's next step + unpaid
+// Open to-dos with (optional) due dates + each deal's next step + unpaid
 // invoices. `now` is passed in (pure); date-only strings compare on the day.
+// Sales item 462: each row opens the deal it is on, and one on no deal opens none; `names` (jobNames) puts the job on it.
 const dayOf = (iso: string) => str(iso).slice(0, 10);
 export function buildUpcoming(
-  inp: { tasks?: any[]; deal?: { id?: string; stage?: string; next_step?: string; next_step_at?: string | null } | null; invoices?: any[] },
+  inp: { tasks?: any[]; deals?: Array<{ id?: string; stage?: string; next_step?: string | null; next_step_at?: string | null }>; invoices?: any[]; names?: Map<string, string> },
   nowIso: string,
 ): UpcomingItem[] {
   const today = dayOf(nowIso);
   const out: UpcomingItem[] = [];
-  const dealHref = inp.deal?.id ? `/pipeline.html?deal=${str(inp.deal.id)}` : null;
+  const add = (row: Omit<UpcomingItem, 'href'>, dealId: unknown) => out.push(onJob<UpcomingItem>({ ...row, href: dealHref(dealId) }, inp.names?.get(str(dealId)))!);
   for (const t of (Array.isArray(inp.tasks) ? inp.tasks : [])) {
     if (!t || t.status !== 'open') continue;
     const due = t.due_date ? str(t.due_date) : null;
-    out.push({ kind: 'task', id: str(t.id) || null, title: str(t.title) || 'To-do', due, overdue: !!(due && dayOf(due) < today), href: dealHref });
+    add({ kind: 'task', id: str(t.id) || null, title: str(t.title) || 'To-do', due, overdue: !!(due && dayOf(due) < today) }, t.deal_id);
   }
-  const ns = str(inp.deal?.next_step).trim();
-  const due0 = inp.deal?.next_step_at ? str(inp.deal.next_step_at) : null;
   // Second walk (Nov 8, item 50): Larkspur was won and paid, and its "Sign
   // Contract · Aug 6" still sat here in red. On a closed deal (won or not a fit)
   // a next step with no date or a past date is history, not something due.
-  const closed = inp.deal?.stage === 'won' || inp.deal?.stage === 'lost';
-  if (ns && !(closed && (!due0 || dayOf(due0) < today))) {
-    const due = due0;
-    out.push({ kind: 'next_step', id: null, title: `Next step — ${ns}`, due, overdue: !!(due && dayOf(due) < today), href: dealHref });
+  for (const d of (Array.isArray(inp.deals) ? inp.deals : [])) {
+    const ns = str(d?.next_step).trim(), due = d?.next_step_at ? str(d.next_step_at) : null;
+    if (!ns || ((d.stage === 'won' || d.stage === 'lost') && (!due || dayOf(due) < today))) continue;
+    add({ kind: 'next_step', id: null, title: `Next step — ${ns}`, due, overdue: !!(due && dayOf(due) < today) }, d.id);
   }
   for (const iv of (Array.isArray(inp.invoices) ? inp.invoices : [])) {
     // Oct 2026 (item 2): the one money formula decides — only an invoice still
@@ -228,12 +248,11 @@ export function buildUpcoming(
     if (st !== 'upcoming' && st !== 'overdue') continue;
     const due = iv.due_date ? str(iv.due_date) : null;
     const amt = usd(iv.amount_cents);   // item 107 (J7): "$1,250.50", never rounded to "$1,251"
-    out.push({
+    add({
       kind: 'invoice', id: null,
       title: `Unpaid invoice${iv.title ? ` — ${str(iv.title)}` : ''}${amt ? ` (${amt})` : ''}`,
       due, overdue: st === 'overdue',
-      href: iv.deal_id ? `/pipeline.html?deal=${str(iv.deal_id)}` : dealHref,
-    });
+    }, iv.deal_id);
   }
   // soonest first; undated items last, overdue naturally floats up
   out.sort((a, b) => {

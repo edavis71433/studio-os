@@ -4,7 +4,9 @@
 // because a customer converted from a deal is stored under the contact's name.
 // No new column: the business name already lives on the customer's own site
 // (presence_identity.business_name) or on their contact (company), and the
-// person on that contact (name). This decides what to show. Pure.
+// person on that contact (name). customerNames decides what to show. Pure.
+import { ownPeople, whoseAddress, rowsOrThrow } from './own_person.ts';
+import type { ReadRows } from './own_person.ts';
 
 export interface CustomerNameParts {
   clientName?: unknown;        // clients.name — sometimes the business, sometimes the person
@@ -37,8 +39,8 @@ export function customerNames(p: CustomerNameParts): { name: string; business_na
  *  the person on their record, else the record's own name when no business name
  *  has taken its place (a deal converts under the contact's name). '' when only a
  *  business is known, or when the name is an initial or an address. Pure. */
-export function greetingName(n: { name?: unknown; business_name?: unknown; person_name?: unknown } | null | undefined): string {
-  const person = t(n?.person_name) || (!t(n?.business_name) && t(n?.name) !== 'Customer' ? t(n?.name) : '');
+export function greetingName(n: { name?: unknown; business_name?: unknown; person_name?: unknown; sold?: boolean } | null | undefined): string {
+  const person = t(n?.person_name) || (!t(n?.business_name) && !n?.sold && t(n?.name) !== 'Customer' ? t(n?.name) : '');
   const first = person.split(' ')[0].replace(/[.,;:!?]+$/, '');
   if (first.length < 2 || /[\d@]/.test(first)) return '';
   return first === first.toLowerCase() ? first.charAt(0).toUpperCase() + first.slice(1) : first;
@@ -49,37 +51,49 @@ export function greetingName(n: { name?: unknown; business_name?: unknown; perso
 // customer is tied to them through the WON DEAL (presence_deals.contact_id with
 // converted_client_id = the customer), not through presence_contacts.client_id.
 // This reads both, plus each customer's own site name, for a set of customers.
-// `read` returns the rows of one PostgREST path (svc in production, a fake in
-// tests). Every read is best-effort: a failed one leaves the plain names.
-export interface NameSeed { clientId: string; clientName?: unknown; customerSiteId?: string | null; contactId?: string | null }
-export interface NamedCustomer { name: string; business_name: string; person_name: string; contact_id: string; phone: string }
+// Which of several people is theirs is lib/own_person.ts's to say (sales item 453): the
+// person's name, phone and company here are always that one's, never the newest one's.
+// `read` is for a test's own answers. Leave it out: the app's reader throws when it can't read, and then the plain
+// names stand and nobody is named. One that answers "no rows" instead would put the wrong person here.
+export interface NameSeed {
+  clientId: string; clientName?: unknown; customerSiteId?: string | null;
+  contactId?: string | null;   // the person this page is about, whoever the customer's own is
+  to?: string | null;          // the address an email goes to: the person whose it is, when they are one of theirs
+}
+/** `sold`: the name they were saved with isn't who they are now. */
+export interface NamedCustomer { name: string; business_name: string; person_name: string; contact_id: string; phone: string; sold?: boolean }
 const idsOk = (xs: string[]) => xs.filter((x) => /^[0-9a-f-]{36}$/i.test(x));
-export async function loadCustomerNames(agencySiteId: string, seeds: NameSeed[], read: (path: string) => Promise<any[]>): Promise<Record<string, NamedCustomer>> {
-  const safe = (path: string) => read(path).then((r) => (Array.isArray(r) ? r : [])).catch(() => [] as any[]);
-  const clientIds = idsOk([...new Set(seeds.map((s) => String(s.clientId || '')))]);
+
+/** Which of these customers' websites changed hands. A customer is saved under a name once, and that is often a person's: after
+ *  a sale it is the old owner's, and stands beside the new one's address. Throws when it couldn't be read. */
+export async function handedOver(clientIds: string[], read: ReadRows = rowsOrThrow): Promise<Set<string>> {
+  const ids = idsOk([...new Set(clientIds)]), parts: Promise<any[]>[] = [];
+  for (let i = 0; i < ids.length; i += 100) parts.push(read(`presence_site_transfers?client_id=in.(${ids.slice(i, i + 100).join(',')})&status=eq.done&select=client_id&limit=1000`));
+  return new Set((await Promise.all(parts)).flat().map((x) => String(x.client_id)));
+}
+export async function loadCustomerNames(agencySiteId: string, seeds: NameSeed[], read: ReadRows = rowsOrThrow): Promise<Record<string, NamedCustomer>> {
   const siteIds = idsOk([...new Set(seeds.map((s) => String(s.customerSiteId || '')))]);
-  const [idents, deals, byClient] = await Promise.all([
-    siteIds.length ? safe(`presence_identity?site_id=in.(${siteIds.join(',')})&select=site_id,business_name`) : Promise.resolve([]),
-    clientIds.length ? safe(`presence_deals?site_id=eq.${agencySiteId}&converted_client_id=in.(${clientIds.join(',')})&deleted_at=is.null&select=converted_client_id,contact_id,updated_at&order=updated_at.desc&limit=500`) : Promise.resolve([]),
-    clientIds.length ? safe(`presence_contacts?site_id=eq.${agencySiteId}&client_id=in.(${clientIds.join(',')})&deleted_at=is.null&select=id,client_id,name,company,phone,updated_at&order=updated_at.desc&limit=500`) : Promise.resolve([]),
+  const [idents, who, moved] = await Promise.all([
+    siteIds.length ? read(`presence_identity?site_id=in.(${siteIds.join(',')})&select=site_id,business_name`).then((r) => (Array.isArray(r) ? r : [])).catch(() => [] as any[]) : Promise.resolve([] as any[]),
+    ownPeople(agencySiteId, seeds.map((s) => s.clientId), read, seeds.map((s) => s.contactId || '')).catch(() => null),
+    handedOver(seeds.filter((s) => t(s.clientName)).map((s) => String(s.clientId || '')), read).catch(() => null),
   ]);
   const bizBySite: Record<string, string> = {}; for (const i of idents) bizBySite[String(i.site_id)] = String(i.business_name || '');
-  const dealContact: Record<string, string> = {};
-  for (const d of deals) { const k = String(d.converted_client_id || ''); if (k && d.contact_id && !dealContact[k]) dealContact[k] = String(d.contact_id); }
-  const contactById: Record<string, any> = {}; const contactByClient: Record<string, any> = {};
-  for (const c of byClient) { contactById[String(c.id)] = c; const k = String(c.client_id || ''); if (k && !contactByClient[k]) contactByClient[k] = c; }
-  const wanted = idsOk([...new Set(seeds.map((s) => String(s.contactId || dealContact[String(s.clientId)] || '')))].filter((id) => id && !contactById[id]));
-  if (wanted.length) for (const c of await safe(`presence_contacts?site_id=eq.${agencySiteId}&id=in.(${wanted.join(',')})&deleted_at=is.null&select=id,client_id,name,company,phone`)) contactById[String(c.id)] = c;
   const out: Record<string, NamedCustomer> = {};
   for (const s of seeds) {
     const cid = String(s.clientId || '');
     if (!cid) continue;
-    // the record's own contact first, then the won deal's, then one stamped with this customer;
-    // a candidate that names the business wins over one that doesn't
-    const cands = [s.contactId ? contactById[String(s.contactId)] : null, contactById[dealContact[cid] || ''], contactByClient[cid]].filter(Boolean);
-    const ct = cands.find((c) => t(c.company)) || cands[0] || null;
-    const nm = customerNames({ clientName: s.clientName, siteBusinessName: s.customerSiteId ? bizBySite[String(s.customerSiteId)] : '', contactName: ct?.name, contactCompany: ct?.company });
-    out[cid] = { ...nm, contact_id: ct ? String(ct.id || '') : '', phone: ct ? t(ct.phone) : '' };
+    const theirs = who?.of.get(cid), own = theirs?.own || null;
+    const nm = customerNames({ clientName: s.clientName, siteBusinessName: s.customerSiteId ? bizBySite[String(s.customerSiteId)] : '', contactName: own?.name, contactCompany: own?.company });
+    // nobody of theirs is known: the name they were saved with is a person's only while it can be told that it is still theirs
+    const sold = !own && (!theirs || !moved || moved.has(cid));
+    if (sold) nm.person_name = '';
+    // the person a page is about, or an email goes to: their name and phone beside the customer's own name
+    // (whose address it is couldn't be read: nobody is named, or the "Hi" would be the main contact's to somebody else)
+    const page = s.contactId ? who?.byId.get(String(s.contactId)) : undefined, whose = !page && s.to && theirs ? await whoseAddress(agencySiteId, theirs.people, s.to, read).catch(() => undefined) : null;
+    const about = page || (whose === undefined ? null : whose || own);
+    if (about !== own) nm.person_name = !about || [nm.name, nm.business_name].some((x) => x.toLowerCase() === t(about.name).toLowerCase()) ? '' : t(about.name);
+    out[cid] = { ...nm, contact_id: about ? String(about.id) : '', phone: t(about?.phone), ...(sold ? { sold } : {}) };
   }
   return out;
 }
@@ -87,7 +101,7 @@ export async function loadCustomerNames(agencySiteId: string, seeds: NameSeed[],
 /** The first name for "Hi …," in an email to a customer (builder item 972): the person on their record, as the record's own
  *  emails greet (routes/record_email.ts), never the first word of the business ("Hi Oak," to Oak Street Bakery). '' when
  *  only the business is known, no studio is, or the names can't be read: the email says Hello then. */
-export async function personToGreet(studioSiteId: string | null | undefined, seed: NameSeed, read: (path: string) => Promise<any[]>): Promise<string> {
+export async function personToGreet(studioSiteId: string | null | undefined, seed: NameSeed, read: ReadRows = rowsOrThrow): Promise<string> {
   if (!studioSiteId || !seed.clientId) return '';
   const known = (await loadCustomerNames(studioSiteId, [seed], read).catch(() => ({} as Record<string, NamedCustomer>)))[seed.clientId];
   return known?.person_name ? greetingName({ person_name: known.person_name }) : '';
@@ -96,12 +110,12 @@ export async function personToGreet(studioSiteId: string | null | undefined, see
 // ── One name per customer site, for any page that names one (sales item 285) ──
 // Home, Customers, Notifications and the Client portal page named a customer by the rule
 // above (the business first); Changes and Monthly reports read the site's own business name,
-// or the stored client name, so the same customer had two names ("msp" and "f"; "Claud
-// Beltran" and "Bacchus Kitchen + Wine Bar"). This gives each customer site the same name the
+// or the stored client name, so the same customer had two names ("msp" and "f"; "Dana
+// Reyes" and "Juniper Kitchen + Wine Bar"). This gives each customer site the same name the
 // rest show: which studio the site belongs to (its service link), the client's stored name, then
 // loadCustomerNames on that studio. Best-effort: a site it can't name is left out, and the caller
 // keeps its own name for it (a studio's own site has no link, so it keeps its business name).
-export async function customerNamesBySite(siteIds: string[], read: (path: string) => Promise<any[]>): Promise<Record<string, string>> {
+export async function customerNamesBySite(siteIds: string[], read: ReadRows = rowsOrThrow): Promise<Record<string, string>> {
   const safe = (path: string) => read(path).then((r) => (Array.isArray(r) ? r : [])).catch(() => [] as any[]);
   const ids = idsOk([...new Set(siteIds.map((x) => String(x || '')))]);
   if (!ids.length) return {};

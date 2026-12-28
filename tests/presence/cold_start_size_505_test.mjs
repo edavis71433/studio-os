@@ -74,6 +74,11 @@ LOADED_WHEN_NEEDED.push('agency/do_next.ts', 'lib/do_next.ts');
 // in 357 files, 5.28 in 381 before. The figure stays 5.33 MB, for the branches waiting to merge.
 const ENGINES = ['evidence', 'judgment', 'recommendation', 'moments', 'coach', 'reviewer', 'guardian'].map((e) => `${e}/engine.ts`);
 LOADED_WHEN_NEEDED.push(...ENGINES);
+// Dec 27, five sets joined: together they came 13 kB over the everyday routes' figure, none by itself. Three big files loaded
+// there for one small name each: the uptime watch, 33 kB, for how many misses make a site down, which lib/site_live.ts has;
+// the writing of the legal pages for the word of a message that didn't send (lib/not_sent.ts now); and an update's photos and
+// buttons for how a photo's line reads (lib/update_words.ts). 5.275 MB in 380 files, 5.343 in 384 before. The figure stays 5.33 MB.
+LOADED_WHEN_NEEDED.push('monitor/heartbeat.ts', 'lib/legal_pages.ts', 'lib/update_media.ts');
 
 const FN = new URL('../../supabase/functions/', import.meta.url);
 const ENTRY = new URL('presence/index.ts', FN);
@@ -180,6 +185,12 @@ ok('the emails about a domain load once one is looked at, not with every round',
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 3_100_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
+// Dec 26, builder item 978: hours that run past midnight added 5 kB to the booking engine, and the job had 2.5 left. It loaded
+// the whole engine, 36 kB, for a price, a time in words and the reminders' rules; those are in lib/booking_words.ts now: 2.111 MB.
+ok('…and never the booking engine, for a price, a time in words and the reminders\' rules (lib/booking_words.ts)', exists(presence('lib/booking.ts').href) && due(['tick']).has(presence('lib/booking_words.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/booking.ts').href));
+// Dec 27: the repeat invoices need routes/sales.ts, and it loaded the whole import of contacts with it, 62 kB with the rules for
+// broken letters (sales item 420), for the one route that takes a row of a file. It asks for them there now: 3.86 MB, 3.92 before.
+for (const m of ['routes/contacts_more.ts', 'lib/contact_merge.ts', 'lib/broken_letters.ts']) ok(`…nor, for its repeat invoices, the import of contacts (${m})`, exists(presence(m).href) && staticClosure(presence('routes/contacts_more.ts')).has(presence(m).href) && !due(['tick', 'hour', 'day']).has(presence(m).href));
 // Dec 22, builder item 984: once the seven engines and that scan loaded late, 36 of their files, 471 kB, were in no figure
 // above and could grow unseen. What they load over the everyday routes has a figure of its own: 0.51 MB in 42 files today,
 // 0.52 with the branches waiting to merge.

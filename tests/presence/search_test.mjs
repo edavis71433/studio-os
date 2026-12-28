@@ -107,11 +107,11 @@ ok('tags: junk → empty array', JSON.stringify(normalizeTags('   ,  , ')) === J
 // ═══ tag helpers ═══
 const posts = [{ tags: ['b', 'a'] }, { tags: 'a, c' }, { tags: [] }];
 ok('uniquePostTags: sorted distinct across posts', JSON.stringify(uniquePostTags(posts)) === JSON.stringify(['a', 'b', 'c']));
-ok('postTagsAttr: empty when no tags, escaped when present', postTagsAttr([], attr) === '' && postTagsAttr(['a b'], attr) === ' data-tags="a b"');
+ok('postTagsAttr: empty when no tags, escaped when present', postTagsAttr([], attr) === '' && postTagsAttr(['a b'], attr) === ' data-tags="a b"' && postTagsAttr(['a b', 'c'], attr) === ' data-tags="a b|c"');
 ok('postTagsHtml: empty when none; list when present', postTagsHtml([], esc) === '' && postTagsHtml(['x'], esc).includes('<li>x</li>'));
 {
   const bar = tagFilterBar(posts, esc, attr);
-  ok('tagFilterBar: has an "All" chip + one per tag, hidden by default', bar.includes('data-tag=""') && bar.includes('>a<') && bar.includes('hidden'));
+  ok('tagFilterBar: has an "All tags" chip + one per tag, hidden by default', bar.includes('data-tag=""') && bar.includes('>a<') && bar.includes('hidden'));
   ok('tagFilterBar: empty when no tags', tagFilterBar([{ tags: [] }], esc, attr) === '');
   ok('tagFilterScript: emitted only when tags exist', tagFilterScript(posts).startsWith('<script>') && tagFilterScript([{ tags: [] }]) === '');
 }

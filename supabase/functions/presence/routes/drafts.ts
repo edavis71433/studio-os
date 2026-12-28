@@ -30,6 +30,7 @@ import { svc, mustRows, readAll, ReadFailed } from '../lib/db.ts';
 import { byId, byIds, chunks, ids, newest, orNoTable, type Row } from '../lib/read_many.ts';
 import { deletedCustomers, touchesIn, whoWrote } from '../lib/who_wrote.ts';
 import { agreementsOf } from '../lib/deposit_agreement.ts';
+import { dueMoves } from '../lib/due_moved.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { normEmail } from '../lib/contact_email.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';
@@ -159,7 +160,8 @@ async function invoiceCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   const { day, auto } = c, late = open.rows.filter((v) => !invoiceState(v as never, day, auto.invoice_remind_after_days));
   if (!late.length) return [];
   const mine = ids(late.map((v) => v.id));
-  const [who, marks, parts, returns, agreement] = await Promise.all([
+  const [moved, who, marks, parts, returns, agreement] = await Promise.all([
+    dueMoves(late, nowMs),   // sales item 468
     peopleOf(c, ids(late.map((v) => v.deal_id))),
     Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.deal_followup&or=(${part.map((id) => `period.like.${quoted(`invremind:${id}*`)}`).join(',')})&select=id,period,body,created_at`, { order: 'created_at.asc', what: 'the reminders that went' }))).then((x) => x.flatMap((r) => r.rows)),
     byIds(`${S}&status=eq.paid&deleted_at=is.null&select=id,payment_for,amount_cents,paid_at`, 'payment_for', mine),
@@ -173,7 +175,7 @@ async function invoiceCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     const legs = marks.map((m) => ({ m, leg: new RegExp(`^invremind:${id}(?::(.*))?$`).exec(String(m.period || '')) })).filter((x) => x.leg).map((x) => ({ leg: x.leg![1] || '', at: String(x.m.created_at || ''), unsure: unsure(x.m), body: String(x.m.body || '') }));
     const reminders = legs.filter((l) => /^(before|due|after|again|latefee|now:[\d-]+|)$/.test(l.leg));
     // the day the app adds its late fee, when that is about to happen: that email changes the pay link
-    const feeOn = Array.from({ length: FEE_SOON_DAYS + 1 }, (_, n) => dayOf(new Date(day.nowMs + n * DAY_MS).toISOString(), day.tz)).find((d) => lateFeeDue(v, c.fee, d) > 0) || null;
+    const feeOn = Array.from({ length: FEE_SOON_DAYS + 1 }, (_, n) => dayOf(new Date(day.nowMs + n * DAY_MS).toISOString(), day.tz)).find((d) => lateFeeDue({ ...v, first_sent_at: moved(v, day.tz) || v.first_sent_at }, c.fee, d, day.tz) > 0) || null;
     const f = invoiceCase(v as never, {
       reminders: reminders.filter((l) => !NOT_REACHED.test(l.body)), claimed: reminders.map((l) => l.leg),
       parts_cents: mineParts.reduce((n, x) => n + Math.max(0, Math.round(Number(x.amount_cents) || 0)), 0), part_paid_at: newest(mineParts.map((x) => x.paid_at)),

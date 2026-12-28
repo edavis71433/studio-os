@@ -74,23 +74,38 @@ export interface SiteReach { tel: string; mail: string; dial: string }
 export function siteReach(c: ReachContent | null | undefined): SiteReach {
   const tel = String(c?.locations?.[0]?.phone || c?.identity?.phone || '').trim().slice(0, 40);
   const mail = String(c?.identity?.email || '').trim().slice(0, 254);
-  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber)
+  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber); '' leaves `tel` as words
   return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '', dial: dialNumber(tel) };
 }
 
-const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err{border-left:3px solid #b42318;padding-left:10px}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0));outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
+const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err,.ps-why{border-left:3px solid #b42318;padding-left:10px}.ps-why{display:block;margin-top:6px;font-weight:400}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0));outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
 
+/** Builder item 1183: what is wrong, in words, under the box it is about. The browser's own note was the only thing
+ *  that said it, and a page that glides (every template's does) closed the note on its way to the box: the cursor stood
+ *  there with no words at all. why(box, words, own) writes them under the box (under the question itself when it has
+ *  several boxes), ties them to it for a screen reader, and puts the first one of a press in view; unsay(box) takes them
+ *  away. `own`: words of ours, which go as soon as somebody types there; the browser's stay until the box is right.
+ *  It moves to the box once every reason of the press is written, and at once: Safari stops a glide when words land above
+ *  it, and on some pages it stops every glide after they have landed.
+ *  150: the bar a phone's page can keep at its foot (64, and 34 more on an iPhone) and two lines of words above it.
+ *  `cls` is the look of the words: the sender's, or the booking form's in the site's own styles. */
+const whyJs = (cls: string): string => `var NO=0,ON=0;
+function unsay(e){if(!e.why)return;e.why.remove();e.why=0;e.removeAttribute('aria-invalid');if(e.was)e.setAttribute('aria-describedby',e.was);else e.removeAttribute('aria-describedby');}
+function why(e,t,own){unsay(e);e.own=own;var g=e.closest('fieldset'),b=g&&g.querySelector('legend')||e.closest(e.type==='checkbox'?'label':'.nl-row')||e,s=el('span','${cls}',t);s.id='${cls}-'+(++NO);if(document.activeElement===e)s.setAttribute('role','alert');b.parentNode.insertBefore(s,b.nextSibling);
+e.why=s;e.was=e.getAttribute('aria-describedby');e.setAttribute('aria-describedby',(e.was?e.was+' ':'')+s.id);e.setAttribute('aria-invalid','true');
+if(ON)return;ON=1;e.focus({preventScroll:true});setTimeout(function(){ON=0;var r=b.getBoundingClientRect();if(r.top<90||r.bottom>innerHeight-150)b.scrollIntoView({block:'center',behavior:'instant'});},0);}`;
 /** The page's sender: one per page, for every form that posts to the site's address. */
-export function senderTag(endpoint: string): string {
-  return `${STYLE}<script>${senderJs(endpoint).replace(/<\//g, '<\\/')}</script>`;
+export function senderTag(endpoint: string, photos = true): string {
+  return `${STYLE}<script>${senderJs(endpoint, photos).replace(/<\//g, '<\\/')}</script>`;
 }
 /** The sender's style, for a page that loads the sender from a file (builder item 514's button). */
 export const SENDER_CSS = STYLE.replace(/^<style>|<\/style>$/g, '');
 /** Builder item 474: a form marked data-one-of ("email phone") needs one of those boxes filled, and
  *  says so before anything is sent (the server refuses it too: need_contact, the not-sent page's own words). */
 /** The sender's code by itself: the page's own copy (senderTag) or, on a page with no form of its
- *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). */
-export function senderJs(endpoint: string): string {
+ *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). `photos`: a form on the page
+ *  asks for photos or files; a page with none doesn't carry the lines that send them (builder item 1183). */
+export function senderJs(endpoint: string, photos = true): string {
   const js = `(function(){
 if(!window.fetch||!window.FormData||!document.addEventListener)return;
 var EP=${JSON.stringify(endpoint).replace(/</g, '\\u003c')},WAIT=${SEND_WAIT_MS},B=document.body;
@@ -102,47 +117,52 @@ var SAY={gone:'Your message didn’t send. What you wrote is still here, so you 
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 function txt(p,s){p.appendChild(document.createTextNode(s));}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
-txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
+txt(p,' You can also ');if(tel){txt(p,'call ');var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
 function busy(f,on){var b=btnOf(f);if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b.tagName==='INPUT'?b.value:b.textContent);b.disabled=true;if(b.tagName==='INPUT')b.value='Sending…';else b.textContent='Sending…';}}
 else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null){if(b.tagName==='INPUT')b.value=l;else b.textContent=l;}b.disabled=false;}}}
-function tooBig(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++){var fs=ins[i].files||[];for(var j=0;j<fs.length;j++)if(fs[j].size>${FILE_MAX_MB}*1048576)return {input:ins[i],name:fs[j].name};}return null;}
-function firstBad(f){var es=f.elements;for(var i=0;i<es.length;i++){var e=es[i];if(!e.willValidate||e.disabled)continue;
+${photos ? `function tooBig(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++){var fs=ins[i].files||[];for(var j=0;j<fs.length;j++)if(fs[j].size>${FILE_MAX_MB}*1048576)return {input:ins[i],name:fs[j].name};}return null;}
+` : ''}${whyJs('ps-why')}
+function bad(f){var es=f.elements,n=0,two=(f.getAttribute('data-one-of')||'').split(' '),none=two[0]&&!two.some(function(x){return es[x]&&es[x].value.trim();});for(var i=0;i<es.length;i++){var e=es[i];
+if(none&&e.name===two[0]){why(e,'Leave an email or a phone number, so we can reply.',n=1);continue;}if(!e.willValidate)continue;
 var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;var s=e.closest?e.closest('.ff-step'):null;if(s&&s.hidden)continue;
-if(e.checkValidity&&!e.checkValidity())return e;}return null;}
-function fail(f,kind,msg,field){busy(f,false);var p=note(f);p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);
-if(field){var e=f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.focus){try{e.focus();}catch(_){}}}}
-function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
-function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
+if(!e.checkValidity())n=1;}return n;}
+function fail(f,kind,msg,field){busy(f,false);var p=note(f),e=field&&f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.offsetParent){p.textContent='';why(e,msg,1);return;}
+p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);}
+${photos ? `function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
+` : ''}function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
 f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
-var bad=firstBad(f);if(bad){if(bad.reportValidity)bad.reportValidity();else if(bad.focus)bad.focus();return;}
-var need=(f.getAttribute('data-one-of')||'').split(' ').filter(Boolean);if(need.length&&!need.some(function(n){var e=f.elements[n];return e&&String(e.value||'').trim();})){fail(f,'check','Leave an email or a phone number, so we can reply.',need[0]);return;}
-var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.');try{big.input.focus();}catch(_){}return;}
-var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
+if(bad(f))return;
+${photos ? `var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.',big.input.name);return;}
+` : ''}var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);
-var ac=window.AbortController?new AbortController():null,over=false,x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,cap=0;
-var slow=setTimeout(function(){if(!over)p.textContent=files?'Sending your photos…':'Still sending…';},6000);
+var ac=window.AbortController?new AbortController():null,over=false,${photos ? 'x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,' : ''}cap=0;
+var slow=setTimeout(function(){if(!over)p.textContent=${photos ? "files?'Sending your photos…':" : ''}'Still sending…';},6000);
 function end(){over=true;clearTimeout(slow);clearTimeout(cap);}
-function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();if(x)x.abort();fail(f,'gone');},WAIT);}
+function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();${photos ? 'if(x)x.abort();' : ''}fail(f,'gone');},WAIT);}
 arm();
-function up(fd,again){return new Promise(function(res,rej){var moved=false;x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
+${photos ? `function up(fd,again){return new Promise(function(res,rej){var moved=false;x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
 x.upload.onprogress=function(e){if(over)return;moved=true;arm();if(e.lengthComputable&&e.total)p.textContent='Sending your photos… '+Math.min(99,Math.floor(e.loaded*100/e.total))+'%';};
 x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onabort=function(){rej(new Error('send'));};
 x.onerror=function(){if(over||moved||again)return rej(new Error('send'));setTimeout(function(){if(over)return rej(new Error('send'));up(fd,true).then(res,rej);},${SEND_RETRY_MS});};x.send(fd);});}
-ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
-if(files)return up(fd);
-return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
+` : ''}ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
+${photos ? 'if(files)return up(fd);\n' : ''}return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
 .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});});})
 .then(function(o){if(over||!o)return;end();var d=o.j&&o.j.data;
 if(o.s>=200&&o.s<300&&d&&d.ok){if(d.redirect){location.href=d.redirect;return;}busy(f,false);sent(f,d.message);return;}
 if(o.s===400&&o.j&&o.j.message){fail(f,'check',o.j.message,o.j.field);return;}
 fail(f,o.s===429?'busy':(o.s===404?'closed':'gone'));})
 .catch(function(){if(over)return;end();fail(f,'gone');});}
+document.querySelectorAll('form[action="'+EP+'"]').forEach(function(f){f.noValidate=true;});
 document.addEventListener('submit',function(ev){var f=ev.target;if(f&&f.getAttribute&&f.getAttribute('action')===EP)send(f,ev);},false);
-document.addEventListener('focusin',function(ev){var f=ev.target&&ev.target.form;if(f&&f.getAttribute('action')===EP)ticket().catch(function(){});},false);
+function mine(ev){var f=ev.target&&ev.target.form;return f&&f.getAttribute('action')===EP?f:0;}
+document.addEventListener('focusin',function(ev){if(mine(ev))ticket().catch(function(){});},false);
+document.addEventListener('invalid',function(ev){var e=ev.target,f=mine(ev);if(!f)return;ev.preventDefault();if(f.querySelector('[name="'+e.name+'"]')===e)why(e,e.validationMessage);},true);
+document.addEventListener('input',function(ev){var f=mine(ev),n=ev.target.name;if(!f)return;var two=' '+f.getAttribute('data-one-of')+' ';function of(x){return two.indexOf(' '+x+' ')>=0;}
+f.querySelectorAll('[aria-invalid]').forEach(function(e){if(e.own?e.name===n||of(e.name)&&of(n):e.validity.valid)unsay(e);});},false);
 })();`;
   return js;
 }
@@ -189,7 +209,7 @@ var S=B.S,el=B.el,pad=B.pad;
 if(!document.getElementById('bk-month-css')){var st=document.createElement('style');st.id='bk-month-css';st.textContent=${JSON.stringify(BOOKING_MONTH_CSS)};document.head.appendChild(st);}
 function when(t){return WD[wday(t.slice(0,10))]+', '+B.fdate(t.slice(0,10))+' at '+B.ftime(t.split('T')[1]);}
 function month(ym,first){var v=B.view(),y=+ym.slice(0,4),m=+ym.slice(5,7),n=new Date(Date.UTC(y,m,0)).getUTCDate();
-B.getj(B.EP+'/days?type='+encodeURIComponent(S.type.id)+'&from='+ym+'-01&to='+ym+'-'+pad(n)).then(function(res){if(v!==B.view())return;var d=(res&&res.data)||{};if(!d.today||!d.open)throw 0;var nx=String(d.next||'').slice(0,7),ly=String(d.last||d.today).slice(0,7),late=ym===d.today.slice(0,7)&&+d.today.slice(8,10)>n-7,on=B.plus(ym+'-'+pad(n),1).slice(0,7);if(first&&nx>ym&&!d.open.length){month(nx);return;}if(first&&late&&on<=ly&&(!nx||nx>=ym)){month(on);return;}S.month=ym;cal(ym,y,m,n,d);}).catch(function(){if(v===B.view())B.dateBox();});}
+B.getj(B.EP+'/days?type='+encodeURIComponent(S.type.id)+'&from='+ym+'-01&to='+ym+'-'+pad(n)).then(function(res){if(v!==B.view())return;var d=(res&&res.data)||{};if(d.closed)return B.shut(d.closed);if(!d.today||!d.open)throw 0;var nx=String(d.next||'').slice(0,7),ly=String(d.last||d.today).slice(0,7),late=ym===d.today.slice(0,7)&&+d.today.slice(8,10)>n-7,on=B.plus(ym+'-'+pad(n),1).slice(0,7);if(first&&nx>ym&&!d.open.length){month(nx);return;}if(first&&late&&on<=ly&&(!nx||nx>=ym)){month(on);return;}S.month=ym;cal(ym,y,m,n,d);}).catch(function(){if(v===B.view())B.dateBox();});}
 function cal(ym,y,m,n,d){B.head();var stage=B.stage,open={};d.open.forEach(function(x){open[x]=1;});
 var nx=el('p','bk-next');if(d.next){nx.appendChild(document.createTextNode('Next opening: '));var nb=el('button','bk-next-btn',when(d.next));nb.type='button';nb.addEventListener('click',function(){S.date=d.next.slice(0,10);S.month=d.next.slice(0,7);B.slots();});nx.appendChild(nb);}else{nx.textContent='No open times right now.';B.reach(nx,'To book,');}stage.appendChild(nx);
 var hd=el('div','bk-cal-head');var pv=el('button','bk-mon','‹');pv.type='button';pv.setAttribute('aria-label','Previous month');pv.disabled=ym<=d.today.slice(0,7);var nm=el('button','bk-mon','›');nm.type='button';nm.setAttribute('aria-label','Next month');nm.disabled=ym>=String(d.last||d.today).slice(0,7);
@@ -225,6 +245,11 @@ export function withBookingData(html: string, data: unknown): string {
   return html.replace(/(<div class="booking-widget" data-book="[^"]*">)/, (open) => `${open}<script type="application/json" class="bk-data">${json}</script>`);
 }
 
+// Builder item 977: a visitor in New York was offered 9:00 AM and never told that it is Burbank's. Where the visitor's own
+// clock reads differently from the business's at the days or the time in front of them (`far`), the form says whose clock it
+// is in the server's words (routes/booking.ts, `zone`): above the days, above the times, and after the time beside Confirm
+// booking. It goes by what the two clocks show then, not by the zones' names: Arizona and California agree from March to
+// November and not in winter. A browser that can't tell says it too, as it is true either way.
 // Builder items 872 and 992: a date typed by hand in its date box counts once, when the typing stops, Enter is
 // pressed or the box is left. Two digits mean this century, and a date that isn't whole is said (booking.html
 // dayTyped has the same rule, written out).
@@ -237,6 +262,13 @@ export function withBookingData(html: string, data: unknown): string {
 // no check (the server reads the same JSON), and a send that got no answer at all is tried once more
 // by itself, SEND_RETRY_MS later. A retry can't book twice: the same person on the same time in the
 // last ten minutes hears it went through (routes/booking.ts sameBookingAgain).
+// Builder item 867: with online booking off, Book a visit still said "Pick a time that suits you." and "Choose a time"
+// above the words that booking is off. The ready-made words (lib/page_layouts.ts, and the section's usual heading) follow
+// the switch, and the line that introduces the picker goes with it; a heading or a line the owner wrote stays.
+export const BOOKING_READY_WORDS = { heads: ['Choose a time', 'Book an appointment'], under: 'Pick a time that suits you.' };
+// Builder item 1092: while the live site says the business is temporarily closed, every answer carries the notice's words
+// (`closed`), and the form says them in place of its steps, whichever step the visitor is on (`shut`), under a heading that
+// asks nobody to choose a time, as with booking off.
 export const BOOKING_JS = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
 var EP=W.getAttribute('data-book');var stage=W.querySelector('.bk-stage');
@@ -246,6 +278,7 @@ var NOT_BOOKED='Your booking didn’t go through, so nothing is booked yet. Plea
 var TK='',TKAT=0;
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 var V=0;   // which step the stage shows: an answer that lands after the visitor moved on draws nothing
+${whyJs('bk-why')}
 function clr(){V++;while(stage.firstChild)stage.removeChild(stage.firstChild);}
 function msg(t){clr();var p=el('p','bk-msg',t);stage.appendChild(p);return p;}
 function call(u,o){var ac=window.AbortController?new AbortController():null;if(ac)o.signal=ac.signal;var t=setTimeout(function(){if(ac)ac.abort();},WAIT);
@@ -254,17 +287,23 @@ function getj(u){return call(u,{headers:{accept:'application/json'}}).then(funct
 function ticket(){if(TK&&Date.now()-TKAT<${TICKET_FRESH_MS})return Promise.resolve(TK);return getj(EP+'/ticket').then(function(j){TK=((j&&j.data)||{}).ticket||'';TKAT=Date.now();return TK;});}
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+${TICKET_SETTLE_MS}-Date.now()));});}
 function reach(p,lead){var B=document.body,tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return p;
-p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
+p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)p.appendChild(document.createTextNode(' or '));if(mail){p.appendChild(document.createTextNode('email '));var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}
 p.appendChild(document.createTextNode('.'));return p;}
 function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';var h12=(h%12===0)?12:(h%12);return h12+':'+m+' '+ap;}
 function fdate(d){var p=d.split('-');return MO[(+p[1])-1]+' '+(+p[2]);}
 function fday(d){var p=d.split('-');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]+', '+fdate(d);}
+function far(t){var u=+new Date(t+':00Z'),x=u,w=function(z){return new Date(x).toLocaleString('sv',z);},o={timeZone:S.cfg.timezone},i=2;while(i--)x+=u-new Date(w(o).replace(' ','T')+'Z');return x!==x||w(o)!==w();}
+function zone(a,b){var z=S.cfg.zone;try{return z&&(far(a)||b&&far(b))?z:'';}catch(e){return z;}}
+function clock(a,b){var z=zone(a+'T00:00',b+'T00:00'),p;if(z){p=el('p','bk-msg','Times are '+z+'.');p.style.marginBottom='12px';stage.appendChild(p);}}
 function back(fn){var b=el('button','bk-back','← Back');b.type='button';b.addEventListener('click',fn);return b;}
-function off(){var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
-function use(d){if(!d.enabled||!d.types||!d.types.length){off();return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
+function quiet(){var sec=W.closest('.block-booking'),h=sec&&sec.querySelector('h2'),ip=W.querySelector('.bk-intro');if(ip)ip.remove();if(h&&${JSON.stringify(BOOKING_READY_WORDS.heads)}.indexOf(h.textContent)>-1)h.textContent='How to book';
+[].forEach.call(document.querySelectorAll('.title-sub'),function(u){if(u.textContent===${JSON.stringify(BOOKING_READY_WORDS.under)})u.remove();});}
+function off(){quiet();var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
+function shut(t){quiet();msg(t);}
+function use(d){if(d.closed){shut(d.closed);return false;}if(!d.enabled||!d.types||!d.types.length){off();return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
 var IN=W.querySelector('script.bk-data'),D0=null;try{D0=IN&&JSON.parse(IN.textContent);}catch(e){D0=null;}
-if(D0&&D0.enabled){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}
+if(D0&&(D0.enabled||D0.closed)){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}
 var own=0,early=setTimeout(function(){if(own)return;own=1;if(use(D0))services();},${ASK_FIRST_MS});
 function late(d){if(!use(d))return;if(!S.type){services();return;}if(!d.types.some(function(t){return t.id===S.type.id;})){S.type=null;services();stage.insertBefore(el('p','bk-msg','That service has just changed. Please pick again.'),stage.firstChild);}}
 getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(d.enabled&&!d.today)d.today=D0.today;if(own){late(d);return;}own=1;clearTimeout(early);if(use(d))services();},function(){if(own)return;own=1;clearTimeout(early);if(use(D0))services();});
@@ -276,8 +315,8 @@ function services(){clr();stage.appendChild(el('p','bk-step','1. Choose a servic
 function pad(n){return (n<10?'0':'')+n;}
 function ymd(y,m,d){var t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate());}
 function plus(t,n){var p=t.split('-');return ymd(+p[0],+p[1],+p[2]+n);}
-function head(){clr();stage.appendChild(back(services));stage.appendChild(el('p','bk-step','2. Pick a day for '+S.type.name));}
-var B={S:S,EP:EP,el:el,head:head,slots:slots,getj:getj,ftime:ftime,fdate:fdate,reach:reach,pad:pad,plus:plus,stage:stage,view:function(){return V;},dateBox:dateBox},MP=null;
+function head(){clr();stage.appendChild(back(services));stage.appendChild(el('p','bk-step','2. Pick a day for '+S.type.name));var t=S.cfg.today,f=S.month+'-01';if(t){f=f>t?f:t;clock(f,plus(f.slice(0,8)+'01',31));}}
+var B={S:S,EP:EP,el:el,shut:shut,head:head,slots:slots,getj:getj,ftime:ftime,fdate:fdate,reach:reach,pad:pad,plus:plus,stage:stage,view:function(){return V;},dateBox:dateBox},MP=null;
 function pickDate(){head();stage.appendChild(el('p','bk-msg','Finding open days…'));var v=V;
 MP=MP||new Promise(function(ok,no){var s=document.createElement('script');s.src='${BOOKING_MONTH_PATH}';s.onload=ok;s.onerror=no;document.head.appendChild(s);});
 MP.then(function(){if(v!==V)return;if(!window.ddsBookMonth)throw 0;window.ddsBookMonth(B);}).catch(function(){MP=null;if(v===V)dateBox();});}
@@ -285,12 +324,13 @@ function dateBox(){head();var inp=el('input','bk-date'),say=el('p','bk-msg'),sto
 function read(left){clearTimeout(stop);stop=0;var v=inp.value,f='20'+v.slice(2);if(/^00[1-9]/.test(v)&&(left===true||f>=t.slice(0,4)))inp.value=v=f;if(v>'1'){if(v!==had){S.date=had=v;slots();}}else if(v||inp.validity.badInput)say.textContent='Type the whole date, with the year.';}
 inp.addEventListener('keydown',function(e){if(e.key==='Enter')read(true);else if(/^(\\d|Backspace|Delete|ArrowUp|ArrowDown)$/.test(e.key)){clearTimeout(stop);stop=setTimeout(read,700);}});
 inp.addEventListener('change',function(){if(!stop)read();});inp.addEventListener('blur',function(){read(true);});stage.appendChild(inp);stage.appendChild(say);}
-function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p','bk-step','3. Choose a time on '+fday(S.date)));var load=el('p','bk-msg','Finding open times…');stage.appendChild(load);getj(EP+'/slots?type='+encodeURIComponent(S.type.id)+'&date='+encodeURIComponent(S.date)).then(function(res){var sl=((res&&res.data)||{}).slots||[];if(load.parentNode)stage.removeChild(load);if(!sl.length){stage.appendChild(el('p','bk-msg','No open times that day — try another.'));return;}var grid=el('div','bk-slots');sl.forEach(function(s){var b=el('button','bk-slot',ftime(s.split('T')[1]));b.type='button';b.addEventListener('click',function(){S.slot=s;details();});grid.appendChild(b);});stage.appendChild(grid);}).catch(function(){if(load.parentNode)stage.removeChild(load);stage.appendChild(reach(el('p','bk-msg','We couldn’t load the times for that day. Go back and pick the day again, or try another.'),'You can also'));});}
+function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p','bk-step','3. Choose a time on '+fday(S.date)));var v=V,load=el('p','bk-msg','Finding open times…');stage.appendChild(load);getj(EP+'/slots?type='+encodeURIComponent(S.type.id)+'&date='+encodeURIComponent(S.date)).then(function(res){if(v!==V)return;var d=(res&&res.data)||{},sl=d.slots||[];if(d.closed){shut(d.closed);return;}stage.removeChild(load);if(!sl.length){stage.appendChild(el('p','bk-msg','No open times that day — try another.'));return;}clock(S.date,plus(S.date,1));var grid=el('div','bk-slots');sl.forEach(function(s){var b=el('button','bk-slot',ftime(s.split('T')[1]));b.type='button';b.addEventListener('click',function(){S.slot=s;details();});grid.appendChild(b);});stage.appendChild(grid);}).catch(function(){if(v!==V)return;if(load.parentNode)stage.removeChild(load);stage.appendChild(reach(el('p','bk-msg','We couldn’t load the times for that day. Go back and pick the day again, or try another.'),'You can also'));});}
 function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span',null,lb+(req?' *':'')));var i=el(ty==='textarea'?'textarea':'input');if(ty!=='textarea')i.type=ty;i.name=nm;if(req)i.required=true;i.setAttribute('aria-label',lb);w.appendChild(i);return {w:w,i:i};}
-function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])));var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and we’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
+function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form'),z=zone(S.slot);f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])+(z?' '+z:'')));var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and we’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');hp.setAttribute('aria-hidden','true');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
 function again(t,o){btn.disabled=false;btn.textContent='Confirm booking';err.textContent=t;if(!o||o.s>=500)reach(err,'You can also');}
 function send(second,more){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,address:ad?ad.i.value:'',email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true,more);}return o;},function(e){if(more||(e&&e.name==='AbortError'))throw e;return new Promise(function(r){setTimeout(r,${SEND_RETRY_MS});}).then(function(){return send(second,true);});});}
-f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(ad&&!ad.i.value.trim()){err.textContent='Please add the address for the visit.';ad.i.focus();return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
+function has(q){return !!q.i.value.trim();}f.noValidate=true;f.addEventListener('input',function(ev){var t=ev.target===ph.i?em.i:ev.target;if(t.own||t.validity.valid)unsay(t);});
+f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!has(nm))why(nm.i,'Please add your name.');if(ad&&!has(ad))why(ad.i,'Please add the address for the visit.');if(!has(em)&&!has(ph))why(em.i,'Leave an email or a phone number, so we can confirm.',1);else if(!em.i.validity.valid)why(em.i,em.i.validationMessage);if(f.querySelector('[aria-invalid]'))return;btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else if(o.j&&o.j.error==='closed')shut(o.j.message);else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
 function link(t,u){var a=el('a',null,t);a.href=u;a.target='_blank';a.rel='noopener';return a;}
 function done(r){clr();var d=el('div','bk-done');if(!r||r.status!=='held')d.appendChild(el('p','bk-done-ic','✓'));d.appendChild(el('p','bk-done-msg',(r&&r.message)||'Thanks — your booking request was received.'));
 var P=(r&&r.pay)||{};if(String(P.url||'').indexOf('https://')===0){var y=el('p','bk-msg'),z=link(P.label||'Pay online',P.url);z.className='btn bk-pay';y.appendChild(z);d.appendChild(y);}
@@ -371,7 +411,7 @@ function fnv(str: string): string {
 const jsData = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c');
 const script = (js: string) => `<script>${js.replace(/<\//g, '<\\/')}</script>`;
 
-export const POPUP_STYLE = `<style>.ps-pop{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);margin:auto;padding:0;border:0;border-radius:16px;background:var(--card,var(--paper,#fff));color:var(--ink,#1c1b18);box-shadow:0 18px 48px rgba(0,0,0,.28)}.ps-pop::backdrop{background:rgba(0,0,0,.4)}.ps-pop-in{position:relative;padding:28px 24px 22px}.ps-pop h2{margin:0 32px 8px 0;font-size:1.35rem;line-height:1.25}.ps-pop-text{margin:0 0 14px}.ps-pop-x{position:absolute;top:8px;right:8px;margin:0}.ps-pop-close{width:40px;height:40px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:24px;line-height:1;cursor:pointer}.ps-pop-close:focus-visible{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0))}.ps-pop-btns{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 0}.ps-pop .nl-form{margin:6px 0 0;box-shadow:none;border:0;padding:0;background:transparent}.ps-pop-form{width:min(560px,calc(100% - 32px))}.ps-pop-form .presence-form{border:0;box-shadow:none;padding:0;background:transparent}@media (max-width:640px){.ps-pop{width:calc(100% - 20px)}}</style>`;
+export const POPUP_STYLE = `<style>.ps-pop{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);margin:auto;padding:0;border:0;border-radius:16px;background:var(--card,var(--paper,#fff));color:var(--ink,#1c1b18);box-shadow:0 18px 48px rgba(0,0,0,.28)}.ps-pop::backdrop{background:rgba(0,0,0,.4)}.ps-pop-in{position:relative;padding:28px 24px 22px}.ps-pop h2{margin:0 32px 8px 0;font-size:1.35rem;line-height:1.25}.ps-pop-text{margin:0 0 14px}.ps-pop-x{position:absolute;top:8px;right:8px;margin:0}.ps-pop-close{width:40px;height:40px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:24px;line-height:1;cursor:pointer}.ps-pop-close:focus-visible{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0))}.ps-pop-btns{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 0;overflow-wrap:anywhere}.ps-pop .nl-form{margin:6px 0 0;box-shadow:none;border:0;padding:0;background:transparent}.ps-pop-form{width:min(560px,calc(100% - 32px))}.ps-pop-form .presence-form{border:0;box-shadow:none;padding:0;background:transparent}@media (max-width:640px){.ps-pop{width:calc(100% - 20px)}}</style>`;
 export const POPUP_CLOSE = `<form method="dialog" class="ps-pop-x"><button type="submit" class="ps-pop-close" aria-label="Close">×</button></form>`;
 
 /** The pop-up's dialog and its timing script. */
@@ -420,7 +460,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
   if (!formMark && !bookMark) return fileMap;
   const reach = siteReach(content);
   const onBody = (reach.tel ? ` data-reach-tel="${attr(reach.tel)}"` : '') + (reach.dial ? ` data-reach-dial="${attr(reach.dial)}"` : '') + (reach.mail ? ` data-reach-mail="${attr(reach.mail)}"` : '');
-  const tag = site.formEndpoint ? senderTag(site.formEndpoint) : '';
+  const tag = (html: string) => senderTag(String(site.formEndpoint), html.includes('type="file"'));   // builder item 1183: the lines that send photos, only where a form asks for some
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
     const hasForm = typeof contents === 'string' && path.endsWith('.html') && !!formMark && contents.includes(formMark);
@@ -429,7 +469,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
     let html = contents as string;
     // functions, not strings: a "$&" or "$'" in a phone or email would be read as a pattern (review Dec 13, L09 #6)
     if (onBody) html = html.replace(/<body(?=[\s>])/, () => `<body${onBody}`);
-    if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag}</body>`);
+    if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag(html)}</body>`);
     if (hasForm) html = formStylesOnce(html);   // item 763: one style block a page
     out[path] = html;
   }

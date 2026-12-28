@@ -304,7 +304,7 @@
 </head>
 <body>
 <div class="wrap"><div id="main"><div class="spin" role="status" aria-label="Loading"></div></div></div>
-<script src="/shell-kit.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script>
 <script src="/customer-add.js"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -516,7 +516,7 @@ function manageSite(c){ if(c.customer_site_id) location.href='/presence.html?cli
 
 function sortedRows(){
   const q=Q.trim().toLowerCase();
-  const list=CUSTOMERS.filter(viewMatch).filter(c=>!q||String(c.name||'').toLowerCase().includes(q)||String(c.person_name||'').toLowerCase().includes(q)||String(c.email||'').toLowerCase().includes(q));
+  const list=CUSTOMERS.filter(viewMatch).filter(c=>!q||ddsFinds(c.name,q)||ddsFinds(c.person_name,q)||ddsFinds(c.email,q));
   const col=COLS.find(x=>x[0]===SORT.key)||COLS[0];
   list.sort((a,b)=>{const av=col[2](a),bv=col[2](b);return av<bv?-SORT.dir:av>bv?SORT.dir:0;});
   return list;
@@ -738,7 +738,7 @@ function peopleHtml(){
   const q=Q.trim().toLowerCase();
   const s=pSrchNow();   // item 66: past the loaded pages, the server's matches answer the search
   if(!s&&!pWhole()&&PLOADED!==PFILTER)return'<div class="spin" role="status" aria-label="Loading people"></div>';   // item 110: that chip's people are on their way
-  const list=(s?s.rows:PEOPLE).filter(c=>(PFILTER==='all'||(PFILTER==='customers')===!!custOf(c))&&(!q||((c.name||'')+' '+(c.email||'')+' '+(c.company||'')).toLowerCase().includes(q)));
+  const list=(s?s.rows:PEOPLE).filter(c=>(PFILTER==='all'||(PFILTER==='customers')===!!custOf(c))&&(!q||ddsFinds((c.name||'')+' '+(c.email||'')+' '+(c.company||''),q)));
   if(!list.length)return`<p class="muted" style="padding:20px 0">${q?(!pHaveAll()&&!s?(PSRCH_ERR===Q.trim()?'We couldn’t search everyone just now. These are the people loaded so far.':'Looking through everyone…'):'No one matches “'+esc(Q)+'”.'):PEOPLE.length?'No one here — try “All”.':'No people yet — a website enquiry, a deal or an added customer puts someone here.'}</p>${!q&&!PEOPLE.length?'<p><a class="btn" href="/contacts.html?add=1">+ Add a person</a></p>':''}`+pMoreHtml();
   const trs=list.map(c=>{
     // sales item 324: a customer on the list opens as one; someone whose customer was deleted opens as themself
@@ -919,13 +919,14 @@ async function pvLoad(s){
   if(r&&r.status===403&&site&&s.cust&&s.cust.client_id){site='';r=await pvGet('/crm/record?client_id='+encodeURIComponent(s.cust.client_id),'').catch(()=>null);}
   if(!r||!r.ok)return {failed:true};   // not cached: the next open asks again
   const rec=(r.body&&r.body.data)||{}, id=rec.identity||{}, q=[];
-  if(id.project_id)q.push('project='+encodeURIComponent(id.project_id));
+  // a customer's is asked for as their page asks (sales items 461, 462): every job of theirs, not the one the record names
   if(id.client_id)q.push('client_id='+encodeURIComponent(id.client_id));
-  if(id.deal_id)q.push('deal='+encodeURIComponent(id.deal_id));
+  else{if(id.project_id)q.push('project='+encodeURIComponent(id.project_id));
+    if(id.deal_id)q.push('deal='+encodeURIComponent(id.deal_id));}
   let act=null;
   if(q.length){const a=await pvGet('/crm/activity?'+q.join('&'),site).catch(()=>null);if(a&&a.ok&&a.body&&a.body.data)act=a.body.data;
-    // a failed read of the latest is said, and not kept: it was remembered as "Nothing yet" for good
-    else return {rec,act:null,actFailed:true};}
+    // a failed read of the latest is said, and not kept: it was remembered as "Nothing yet" for good. What could be read of it shows
+    if(!act||act.partial)return {rec,act,actFailed:true};}
   return (PV_CACHE[s.key]={rec,act});
 }
 function pvStages(){
@@ -934,6 +935,7 @@ function pvStages(){
 }
 const pvAgo=(iso)=>{const t=Date.parse(iso||'');if(!t)return '';const m=Math.round((Date.now()-t)/60000);if(m<1)return 'just now';if(m<60)return m+' min';const h=Math.round(m/60);if(h<24)return h+'h';const d=Math.round(h/24);if(d<7)return d+'d';return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});};
 const pvDay=(ymd)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd||''));if(!m)return '';const d=new Date(+m[1],+m[2]-1,+m[3]),t=new Date();t.setHours(0,0,0,0);const n=Math.round((d-t)/86400000);if(n===0)return 'today';if(n===1)return 'tomorrow';if(n===-1)return 'yesterday';return d.toLocaleDateString(undefined,{month:'short',day:'numeric'});};
+const pvOn=(x)=>x.title+(x.job?' · '+x.job:'');   // sales item 462: which job it is about
 function pvFacts(s,d){
   const c=s.cust,rec=d&&d.rec,hl=(rec&&rec.highlights)||{},id=(rec&&rec.identity)||{},act=d&&d.act,out=[];
   // what they owe: the roster's own receivables for a customer, the record's for anyone else
@@ -943,7 +945,7 @@ function pvFacts(s,d){
   if(id.deal_id)out.push(['Deal',`<a href="/pipeline.html?deal=${encodeURIComponent(id.deal_id)}" data-noscope="1">${esc(PV_STAGE[hl.stage]||hl.stage||'Open')}${Number(hl.value_cents)>0?' · '+esc(fmtOwed(hl.value_cents)):''}</a>`,'',true]);
   if(c&&c.project_name)out.push(['Project',c.project_name+' · '+(PV_STATUS[c.status]||String(c.status||'active').replace('_',' '))+(c.project_count>1?' · '+c.project_count+' projects':''),'']);
   const up=act&&Array.isArray(act.upcoming)?act.upcoming[0]:null;
-  if(up&&up.title)out.push(['Next step',up.title+(up.overdue?' · overdue':up.due?' · '+pvDay(up.due):''),up.overdue?'bad':'']);
+  if(up&&up.title)out.push(['Next step',pvOn(up)+(up.overdue?' · overdue':up.due?' · '+pvDay(up.due):''),up.overdue?'bad':'']);
   if(c&&Number(c.open_support||0))out.push(['Requests',c.open_support+' waiting on you','warn']);
   if(c&&c.customer_site_id)out.push(['Website',(c.site_words?esc(c.site_words)+' · ':'')+`<a href="/presence.html?client=${encodeURIComponent(c.customer_site_id)}" data-noscope="1">Edit their website →</a>`,'',true]);
   else if(c&&c.site_words)out.push(['Website',c.site_words,'']);   // sales item 299: its word, as Home says it
@@ -963,7 +965,7 @@ function pvPaint(){
       <div class="cp-acts" role="group" aria-label="Quick actions"><button type="button" data-pv="call" data-k="call">${PV_IC.call}<span>Log call</span></button><a href="${esc(s.href+sep+'act=message')}" data-noscope="1" data-k="msg">${PV_IC.msg}<span>Message</span></a><button type="button" data-pv="invoice" data-k="invoice">${PV_IC.inv}<span>Invoice</span></button></div>
       ${facts.length?`<dl class="cp-facts">${facts.map(([k,v,tone,html])=>`<div><dt>${esc(k)}</dt><dd${tone?` class="${tone}"`:''}>${html?v:esc(v)}</dd></div>`).join('')}</dl>`:(loading?`<div class="cp-facts cp-wait" aria-hidden="true">${skel}</div>`:'')}
       <h3 class="cp-l">Latest</h3>
-      ${loading?`<div class="cp-wait" role="status" aria-label="Loading">${skel}</div>`:failed?`<p class="cp-none">We couldn’t load the latest just now. <button type="button" class="cp-retry" data-pv-retry data-k="retry">Try again</button></p>`:latest.length?`<ul class="cp-latest">${latest.map(i=>`<li><span>${esc(i.title)}</span><time datetime="${esc(i.at||'')}">${esc(pvAgo(i.at))}</time></li>`).join('')}</ul>`:'<p class="cp-none">Nothing yet — a call, a message or an invoice shows up here.</p>'}
+      ${loading?`<div class="cp-wait" role="status" aria-label="Loading">${skel}</div>`:(latest.length?`<ul class="cp-latest">${latest.map(i=>`<li><span>${esc(pvOn(i))}</span><time datetime="${esc(i.at||'')}">${esc(pvAgo(i.at))}</time></li>`).join('')}</ul>`:failed?'':'<p class="cp-none">Nothing yet — a call, a message or an invoice shows up here.</p>')+(failed?`<p class="cp-none">We couldn’t load ${latest.length?'all of ':''}the latest just now. <button type="button" class="cp-retry" data-pv-retry data-k="retry">Try again</button></p>`:'')}
     </div>
     <div class="cp-foot"><a class="cp-open" href="${esc(s.href)}" data-noscope="1" data-k="open">Open customer details <span aria-hidden="true">→</span></a>${s.cust?'<button type="button" class="cp-del" data-pv-del data-needs="delete" data-k="del">Delete customer…</button>':''}</div>`;
   if(fk){const n=box.querySelector(`[data-k="${fk}"]`)||$('cprev-h');if(n)n.focus({preventScroll:true});}

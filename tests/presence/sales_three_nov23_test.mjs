@@ -122,7 +122,7 @@ const list = async (q) => { const r = await Sales.handleSalesContacts(new Reques
 eq('192: the box finds a phone number by its digits, however it was written', [await list('5550104410'), await list('010-4410'), await list('(626) 555 0199')], [['Ana Ruiz'], ['Ana Ruiz'], ['Ben Okafor']]);
 eq('192: digits that only come in that order, with others between, find nobody', await list('1234'), []);
 eq('192: a whole tag, a town and a job title find people too; a name still does', [await list('garage'), await list('glendale'), await list('owner'), await list('cara')], [['Ben Okafor'], ['Ben Okafor'], ['Ana Ruiz'], ['Cara Lin']]);
-ok('192: the box\'s filter reads the digits as a run with only marks between', Sales.contactSearchFilter('555 0104').includes(`phone.match.${encodeURIComponent('5[^0-9]*5[^0-9]*5[^0-9]*0[^0-9]*1[^0-9]*0[^0-9]*4')}`) && !Sales.contactSearchFilter('ana').includes('match.'));
+ok('192: the box\'s filter reads the digits as a run with only marks between', Sales.contactSearchFilter('555 0104').includes(`phone.match.${encodeURIComponent('5[^0-9]*5[^0-9]*5[^0-9]*0[^0-9]*1[^0-9]*0[^0-9]*4')}`) && !Sales.contactSearchFilter('ana').includes('phone'));
 
 // ═══ 201 · a new enquiry ═══
 eq('201: the button and the push open that enquiry in the Inbox', [Com.enquiryHref('f1f1f1f1-0000-4000-8000-000000000009'), Com.enquiryHref(''), Com.enquiryHref('not-an-id')],
@@ -148,7 +148,7 @@ eq('201: the notice opens the enquiry, as the day-later nudge does', [W.noticeHr
   ok('201: the same send again (a retry) raises nothing more', again.status === 200 && (db.tables.presence_plan_notices || []).filter((x) => x.kind === 'website_enquiry').length === 1);
 }
 
-// ═══ 201's follow-up · acting on an enquiry clears its day-later nudge, whatever week it was raised ═══
+// ═══ 201's follow-up · acting on an enquiry clears its day-later nudge, whatever key it was raised under ═══
 {
   const N = await import('../../supabase/functions/presence/lib/notice.ts');
   const L2 = id('f2f2f2f2', 1), L3 = id('f2f2f2f2', 2);
@@ -159,21 +159,22 @@ eq('201: the notice opens the enquiry, as the day-later nudge does', [W.noticeHr
   // an older nudge kept the once-only key it had before the weekly bucket
   w.presence_plan_notices = [{ id: id('9a9a9a9a', 1), site_id: S, client_id: CLIENT, kind: 'lead_followup', period: N.leadFollowupLegacyPeriod(L2), status: 'active', headline: 'Gus is waiting', body: '', created_at: ago(30) }];
   db.reset(w); mail.length = 0;
-  // raised the way the day-later sweep raises them (commerce/lifecycle.ts runLeadFollowups): this week's bucket
-  for (const lead of [L2, L3]) await N.raiseNotice({ siteId: S, clientId: CLIENT, kind: 'lead_followup', period: N.leadFollowupPeriod(lead, Date.now()), headline: 'Still waiting', body: 'They reached out a day ago.', push: false });
+  // raised the way the day-later sweep raises them (commerce/lifecycle.ts runLeadFollowups): the first of its two (sales item 443)
+  const first = (lead) => N.leadFollowupPeriod(lead, ago(2), 1);
+  for (const lead of [L2, L3]) await N.raiseNotice({ siteId: S, clientId: CLIENT, kind: 'lead_followup', period: first(lead), headline: 'Still waiting', body: 'They reached out a day ago.', push: false });
   const nudge = (period) => (db.tables.presence_plan_notices || []).find((n) => n.kind === 'lead_followup' && n.period === period);
-  const week = (lead) => nudge(N.leadFollowupPeriod(lead, Date.now()));
-  ok('201 follow-up: each quiet enquiry\'s nudge is in the bell, in this week\'s bucket', week(L2)?.status === 'active' && week(L3)?.status === 'active' && /^lead:f2f2f2f2-0000-4000-8000-000000000001:w\d+$/.test(week(L2)?.period || ''));
+  const asked = (lead) => nudge(first(lead));
+  ok('201 follow-up: each quiet enquiry\'s nudge is in the bell, under its own day', asked(L2)?.status === 'active' && asked(L3)?.status === 'active' && /^lead:f2f2f2f2-0000-4000-8000-000000000001:\d{4}-\d{2}-\d{2}$/.test(asked(L2)?.period || ''));
   const reply = await Com.handleFormReply(new Request(`https://fn.test/functions/v1/presence/forms/inbox/${L2}/reply`, { method: 'POST', body: JSON.stringify({ body: 'Happy to help, Gus. Are you free Tuesday?' }) }), 'jwt-owner', site, owner, L2, cors);
-  ok('201 follow-up: a reply clears that enquiry\'s nudge: this week\'s, and the older once-only one',
-    reply.status === 200 && week(L2)?.status === 'dismissed' && nudge(N.leadFollowupLegacyPeriod(L2))?.status === 'dismissed', JSON.stringify([reply.status, db.tables.presence_plan_notices]));
-  ok('201 follow-up: …and nobody else\'s', week(L3)?.status === 'active');
+  ok('201 follow-up: a reply clears that enquiry\'s nudge: today\'s, and the older once-only one',
+    reply.status === 200 && asked(L2)?.status === 'dismissed' && nudge(N.leadFollowupLegacyPeriod(L2))?.status === 'dismissed', JSON.stringify([reply.status, db.tables.presence_plan_notices]));
+  ok('201 follow-up: …and nobody else\'s', asked(L3)?.status === 'active');
   const st = await Com.handleFormStatus(new Request(`https://fn.test/functions/v1/presence/forms/inbox/${L3}`, { method: 'PATCH', body: JSON.stringify({ status: 'read' }) }), site, L3, cors);
-  ok('201 follow-up: settling an enquiry (Mark read) clears its nudge too', st.status === 200 && week(L3)?.status === 'dismissed');
+  ok('201 follow-up: settling an enquiry (Mark read) clears its nudge too', st.status === 200 && asked(L3)?.status === 'dismissed');
   const L4 = id('f2f2f2f2', 4);
-  await N.raiseNotice({ siteId: S, clientId: CLIENT, kind: 'lead_followup', period: N.leadFollowupPeriod(L4, Date.now()), headline: 'Still waiting', body: '', push: false });
+  await N.raiseNotice({ siteId: S, clientId: CLIENT, kind: 'lead_followup', period: first(L4), headline: 'Still waiting', body: '', push: false });
   await N.clearLeadFollowup(S, '*');
-  ok('201 follow-up: an id carrying filter grammar is refused, never widened to other enquiries', week(L4)?.status === 'active');
+  ok('201 follow-up: an id carrying filter grammar is refused, never widened to other enquiries', asked(L4)?.status === 'active');
 }
 
 // ═══ 201's follow-up · the day-later sweep, end to end, on a database that returns only what is asked for ═══
@@ -192,7 +193,7 @@ eq('201: the notice opens the enquiry, as the day-later nudge does', [W.noticeHr
   try { ran = await LC.runLeadFollowups(); } finally { db.honourSelect = undefined; }
   const raised = (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'lead_followup' && n.status === 'active');
   ok('201 follow-up: the day-later sweep nudges the enquiry left a day without an answer, and only that one (not one answered, spam, or a few hours old)',
-    ran?.nudged === 1 && raised.length === 1 && raised[0].period === N.leadFollowupPeriod(QUIET, Date.now()), JSON.stringify([ran, raised.map((n) => n.period)]));
+    ran?.nudged === 1 && raised.length === 1 && raised[0].period === N.leadFollowupPeriod(QUIET, ago(2), 1), JSON.stringify([ran, raised.map((n) => n.period)]));
   const replyNow = () => mail.some((m) => [].concat(m.to || []).includes('owner@studio.test') && /Open the enquiry/.test(String(m.html || '')));   // sales item 245: it said "Reply now" and opened the whole list
   await settle(replyNow);   // the sweep sends it without waiting (emailOperator(…).catch)
   ok('201 follow-up: …its email reaches the owner, at the sign-in address when Business details has none', mail.some((m) => [].concat(m.to || []).includes('owner@studio.test') && /Open the enquiry/.test(String(m.html || ''))), JSON.stringify(mail.map((m) => [m.to, m.subject])));
@@ -204,7 +205,7 @@ eq('201: the notice opens the enquiry, as the day-later nudge does', [W.noticeHr
     ok('245: …and says what to press after a call', /press I’ve dealt with it/.test(m.html || ''));
   }
   const again = await LC.runLeadFollowups();
-  ok('201 follow-up: the next sweep in the same week nudges it no more', again.nudged === 0 && (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'lead_followup').length === 1);
+  ok('201 follow-up: the next sweep nudges it no more', again.nudged === 0 && (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'lead_followup').length === 1);
 }
 
 // ═══ 211 · what AI help knows ═══

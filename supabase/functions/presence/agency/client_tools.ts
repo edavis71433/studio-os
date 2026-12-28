@@ -258,7 +258,7 @@ export async function handleClientTools(req: Request, route: string, method: str
     const brand = own ? await loadEmailBrand(own.id).catch(() => null) : null;
     const studio = brand?.name || 'Your studio';
     const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
-    const first = await personToGreet(own?.id, { clientId: String(site.client_id || ''), clientName: owner.name, customerSiteId: siteId }, (path) => svc(path).then(rowsOf));
+    const first = await personToGreet(own?.id, { clientId: String(site.client_id || ''), clientName: owner.name, customerSiteId: siteId, to: owner.email });
     const html = ctaEmail(brand?.accent || '#5b3fa0', [
       `${first ? `Hi ${esc(first)}, your` : 'Your'} website kit from ${esc(studio)} is ready.`,
       'It’s under Ask in your portal: who to call, how to do the everyday things, and the details of your website in one place.',   // builder 803: the portal's Help is Ask now

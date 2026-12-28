@@ -59,11 +59,11 @@ export function historyText(sections: Array<{ heading: string; items: Array<{ at
 }
 
 /** One project event in words: what happened, and what it was about when the event names it. Pure. */
-export function projectEventText(kind: string, detail: Record<string, unknown> | null, label: (k: string) => string): string {
+export function projectEventText(kind: string, detail: Record<string, unknown> | null, label: (k: string, d?: Record<string, unknown>) => string): string {
   const d = detail || {};
   const about = String(d.title || d.name || d.label || d.file_name || d.subject || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const decision = typeof d.decision === 'string' ? d.decision : typeof d.status === 'string' && kind === 'approval_decided' ? d.status : '';
-  return label(kind) + (about ? `: ${about}` : '') + (decision ? ` (${decision})` : '');
+  return label(kind, d) + (about ? `: ${about}` : '') + (decision ? ` (${decision})` : '');
 }
 
 export async function handleDisputeProof(_req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
@@ -77,7 +77,7 @@ export async function handleDisputeProof(_req: Request, site: SiteRow, principal
   const dsp = rows(r)[0];
   if (!dsp) return json({ error: 'not_found', message: 'That dispute isn’t here.' }, 404, cors);
 
-  const [{ docRow }, { docContextFor }, { documentPdf, pdfFileName }, { loadEmailBrand }, { mergeDealTimeline }, { notifLabel }] = await Promise.all([
+  const [{ docRow, docLinkFor }, { docContextFor }, { documentPdf, pdfFileName }, { loadEmailBrand }, { mergeDealTimeline }, { notifLabel }] = await Promise.all([
     import('./sales.ts'), import('../lib/doc_context.ts'), import('../lib/doc_pdf.ts'), import('../lib/email_brand.ts'), import('../crm/deal_activity.ts'), import('../lib/notifications.ts'),
   ]);
   const brand = await loadEmailBrand(site.id).catch(() => undefined);
@@ -91,7 +91,8 @@ export async function handleDisputeProof(_req: Request, site: SiteRow, principal
   const pdfOf = async (kind: 'invoice' | 'contract' | 'proposal', docId: string): Promise<boolean> => {
     const row = await docRow(kind, docId, site.id);
     if (!row) return false;
-    const ctx = await docContextFor(site.id, kind, row).catch(() => null);
+    // its page online, for a name the PDF can't write; opening it from here is not the client opening it (item 69)
+    const ctx = await docContextFor(site.id, kind, row, { pageUrl: await docLinkFor(kind, docId, site.id, false).catch(() => null) }).catch(() => null);
     const { deal_id: _d, ...data } = row;
     add(pdfFileName(kind, row), documentPdf(kind, data, brand, ctx));
     return true;

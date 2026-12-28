@@ -29,8 +29,9 @@ const rows = <T,>(r: unknown): T[] => (r && (r as { ok?: boolean }).ok && Array.
  *  its own domain only once the domain check says that domain shows its latest publish (domain_serving,
  *  as Sites and Health read it): a domain still showing a parking page, an old host or an old copy
  *  would lend that page's score, so until then its hosting name is tested. A watched site is tested
- *  at the address its watch verified, as the uptime watch and Health read it, and not while it sits
- *  in a studio's Trash. */
+ *  once its address was shown to be theirs, which is what its own card says starts this test (elsewhere-card.js), and
+ *  not while it sits in a studio's Trash. That address is the one rule's as well (lib/portal_address.ts elsewhereHost):
+ *  another one typed on its Sites card takes the proof away (moveRecordedAddress), so the two can't differ here. */
 export async function speedSites(): Promise<SpeedSite[]> {
   const q = await svc('presence_sites?status=in.(ready,live)&offline_at=is.null&or=(edition.eq.monitor,last_published_at.not.is.null)&select=id,edition,status,custom_domain,domain_serving,netlify_site_id,last_published_at&order=id.asc&limit=1000').catch(() => null);
   const all = rows<{ id: string; edition: string; status: string; custom_domain: string | null; domain_serving: string | null; netlify_site_id: string | null; last_published_at: string | null }>(q);

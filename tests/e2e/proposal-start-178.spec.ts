@@ -158,6 +158,32 @@ test.describe('Starting a proposal on a deal (sales item 178)', () => {
     await expect(page.locator('#chooseFirst')).toHaveCount(0);
   });
 
+  // sales item 506: on a customer's record it opened at the very top left, over the menu
+  const inTheMiddle = async (page: Page) => {
+    await expect(dialog(page)).toBeVisible();
+    const at = await dialog(page).evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: innerWidth - r.right, top: r.top, bottom: innerHeight - r.bottom }; });
+    expect(Math.abs(at.left - at.right), JSON.stringify(at)).toBeLessThanOrEqual(2);
+    expect(Math.abs(at.top - at.bottom), JSON.stringify(at)).toBeLessThanOrEqual(2);
+    expect(at.left).toBeGreaterThan(8);
+    await expect(dialog(page).locator('.pp-design', { hasText: 'Studio color' })).toContainText('Your color across the top');
+    await expect(dialog(page)).not.toContainText(/colour/i);
+  };
+  test('Start a proposal stands in the middle of the window, on the Pipeline and on a customer’s record', async ({ page }) => {
+    const write = { step: 'proposal', done: ['enquiry'], state: 'todo', key: 'proposal:write', title: 'Write the proposal.', words: 'Start it from what they asked for.', button: { label: 'Write the proposal', act: 'write_proposal' }, after: [], note_stage: null, value_cents: 0 };
+    const contact = { id: 'c1', name: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '' };
+    await installApp(page, { api: { ...api({ next_job: write }),
+      '/crm/record': { data: { identity: { contact_id: 'c1', deal_id: DEAL, client_id: null, customer_site_id: null, project_id: null }, header: { ...contact, person: 'Sam Lee', status: 'lead' }, highlights: {}, sections: { overview: false, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'deal', value: DEAL } } },
+      '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
+      '/sales/contacts/c1': { data: { contact, custom_fields: [], deals: [] } },
+    } });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await page.locator('#addProp').click();
+    await inTheMiddle(page);
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await page.locator('#nxGo').click();
+    await inTheMiddle(page);
+  });
+
   test('Start a proposal passes the accessibility checks', async ({ page }) => {
     await installApp(page, { api: api() });
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);

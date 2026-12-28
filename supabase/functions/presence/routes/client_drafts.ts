@@ -123,8 +123,8 @@ async function draftFor(site: SiteRow, id: string, cors: Record<string, string>)
   if (!me) return notHere();
   const found = await linkForCustomerVia(me, 'presence_approvals', id);
   if (!found) return notHere();
-  const a = rows(await svc(`presence_approvals?id=eq.${id}&site_id=eq.${found.link.agency_site_id}&deleted_at=is.null&client_visible=is.true&select=id,project_id,subject_type,subject_id,title,status,content_hash&limit=1`))[0];
-  if (!a || a.subject_type !== 'website' || !UUID_RE.test(String(a.subject_id || ''))) return notHere();
+  const a = rows(await svc(`presence_approvals?id=eq.${id}&site_id=eq.${found.link.agency_site_id}&deleted_at=is.null&client_visible=is.true&select=id,project_id,subject_type,subject_id,title,status,content_hash,decided_at&limit=1`))[0];
+  if (!a || (a.status === 'superseded' && a.decided_at) || a.subject_type !== 'website' || !UUID_RE.test(String(a.subject_id || ''))) return notHere();
   const snap = rows(await svc(`presence_snapshots?id=eq.${a.subject_id}&site_id=eq.${site.id}&select=id&limit=1`))[0];
   if (!snap) return notHere();
   const loaded = await loadStagedSnapshot(String(a.subject_id));

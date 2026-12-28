@@ -23,6 +23,7 @@ import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/res
 import { normalizeReportSetting, type ReportSetting } from './monthly_report.ts';
 import { aiDueNow, aiResults, asPrompts, defaultQuestions, normalizeQuestions } from '../lib/ai_watch.ts';
 import { liveAddress, reviewBusinessType } from '../lib/search_visibility.ts';
+import { addressAway } from '../lib/portal_address.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { theTrash } from '../lib/trash_quiet.ts';
 import { leftOver } from '../lib/month_claim.ts';   // builder item 701
@@ -55,22 +56,25 @@ export function takeAiMonth(s: ReportSetting, month: string, nowIso: string): Re
 }
 
 /** What one client's check needs: the name, the town, the kind of business, the
- *  address it is read at, and its questions (the AI check's seven until changed). */
+ *  address it is read at, and its questions (the AI check's seven until changed).
+ *  Builder item 1120: throws when the name, the town or the address couldn't be read, so
+ *  nothing is paid for without them, and a month isn't given up as "no name or town". */
 export async function aiInputsFor(site: SiteRow): Promise<{ businessName: string; city: string; businessType: string; url: string | null; questions: string[] } | null> {
-  const [identQ, locQ, setQ, extQ, qs] = await Promise.all([
+  const [identQ, locQ, setQ, away, qs] = await Promise.all([
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => null),
     svc(`presence_locations?site_id=eq.${site.id}&select=city,region&limit=1`).catch(() => null),
     svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
-    svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain&limit=1`).catch(() => null),
+    addressAway(site),
     readReservedJson(site.id, RESERVED_NAMES.aiQuestions),
   ]);
+  if (!identQ?.ok || !locQ?.ok || away.unread) throw new Error('details_unreadable');
   const businessName = String(rows(identQ)[0]?.business_name || '').trim();
   const loc = rows(locQ)[0] || {};
   const city = [loc.city, loc.region].filter(Boolean).join(', ').slice(0, 80);
   if (!businessName || !city) return null;
   const businessType = reviewBusinessType(rows(setQ)[0]?.industry_key);
   const stored = normalizeQuestions(qs).questions.map((q) => q.text);
-  const address = liveAddress(site, rows(extQ)[0]?.domain || null);
+  const address = liveAddress(site, away.host || null);
   return { businessName, city, businessType, url: address ? address.url : null, questions: stored.length ? stored : defaultQuestions({ businessName, city, businessType }) };
 }
 
@@ -108,7 +112,8 @@ export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()):
     if (!ready || !ready.ok) return { checked, failed, skipped, not_ready: true };
     const site = rows(await svc(`presence_sites?id=eq.${r.site_id}&select=*&limit=1`).catch(() => null))[0] as SiteRow | undefined;
     if (!site) { skipped++; continue; }
-    const inputs = await aiInputsFor(site);
+    const inputs = await aiInputsFor(site).catch(() => 'unread' as const);
+    if (inputs === 'unread') { skipped++; continue; }   // a later run asks again
     const { runAiVisibility } = await import('../../_shared/tools/ai_visibility/scan.ts');   // builder item 761: before the month is claimed, so a scan that can't load leaves it to a later run
     let before: string | null = null;
     const claimed = await SAVE(site.id, (s) => {

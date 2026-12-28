@@ -12,8 +12,11 @@
 //   POST /crm/notes                — add { audience, body }
 //   POST /crm/notes/:id/pin        — { pinned }
 //   DELETE /crm/notes/:id          — soft-delete
-import { dealsOfCustomer } from '../lib/customer_invoices.ts';
+import { dealsOfCustomerForStudio } from '../lib/customer_invoices.ts';
 import { loadCustomerNames } from '../lib/customer_names.ts';
+import { keptRecords, ownPeople, ownPersonOf, rowsOrThrow, whoseAddress } from '../lib/own_person.ts';
+import type { ReadRows } from '../lib/own_person.ts';
+import { normEmail } from '../lib/contact_email.ts';
 import { loadStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL } from '../lib/stage_names.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { json } from '../../_shared/http.ts';
@@ -22,25 +25,45 @@ import type { Principal } from '../../_shared/auth.ts';
 import { studioMember } from '../agency/auth.ts';
 import { loadProfile, loadTimeline, listNotes, addNote, setNotePinned, deleteNote } from '../crm/store.ts';
 import { filterTimeline, relationshipSummary, isAudience, cleanNoteBody } from '../crm/contract.ts';
-import { mapConversationItem, mapSiteEvent, mapDealEvent, mapDoneTask, mergeActivity, buildUpcoming, type ActivityItem } from '../crm/activity.ts';
+import { mapConversationItem, mapSiteEvent, mapDealEvent, mapDoneTask, mergeActivity, buildUpcoming, jobNames, jobsShareATitle, onJob, type ActivityItem, type Job } from '../crm/activity.ts';
 import { svc, mustRows, ReadFailed } from '../lib/db.ts';
 import { SENT_INVOICE_FILTER, invoiceNotSent } from '../lib/money_state.ts';
 import { linksForCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
 import { resolveSite } from '../lib/site.ts';
-import { resolveMemberSite } from '../lib/workspace.ts';
+import { callerOwnSiteId } from '../lib/studio_book.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { shownProjects } from '../lib/service_bridge.ts';   // builder 954: which projects are still there
+import { leadProject, readLeadProject } from '../lib/lead_project.ts';   // sales item 452: which of a customer's projects stands for them
 import { CONTACT_MORE_COLS, addressLine } from '../lib/contact_fields.ts';
 import { withSentEmails } from '../lib/record_files.ts';   // sales item 203
+import { bareLetters, letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { cleanSearch, phoneDigits, phonePattern, phoneHas, snippet, arrangeResults, shortDate, invoiceNumberQuery, personFoundBy, LOGGED_WORD, type SearchResult } from '../lib/record_search.ts';
 import { cleanTag } from '../lib/contact_fields.ts';
 import { invoiceNo } from '../lib/invoice_no.ts';   // builder item 505: not the whole documents code, at every wake
 import { studioZone } from '../lib/studio_clock.ts';
 import { todayIn } from '../lib/special_dates.ts';
+import { messageSide, replySide, sidesFrom, type Side } from '../lib/message_side.ts';
 import { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: not the whole sales code, at every wake
 
-/** Sales item 395: a customer's deals by the one rule, the one that made them a customer first (the newest of those), else their newest. */
-const theirDealFirst = (deals: any[] | null): any => (deals || []).find((d) => d.converted_client_id) || (deals || [])[0];
+/** Sales item 395: of a customer's deals by the studio's rule, the one their record opens on: the newest made into them, else
+ *  (sales item 453) their main contact's newest, else the newest of all. */
+async function mainDeal(studioSiteId: string, clientId: string, deals: any[] | null, read?: ReadRows): Promise<any | null> {
+  const all = deals || [], started = all.find((d) => d.converted_client_id);
+  if (started || new Set(all.map((d) => d.contact_id)).size < 2) return started || all[0] || null;
+  const own = await ownPersonOf(studioSiteId, clientId, read).catch(() => null);
+  return (own && all.find((d) => String(d.contact_id) === String(own.id))) || all[0];
+}
+
+/** Sales item 462: a customer's jobs, as their record names them: their deals, and every project that never was one, by its own name. `madeAs`: which deal each
+ *  project was made from. The page's list and the lines under it are named from the same jobs, so one job has one name. */
+const jobsAnd = (deals: any[], projects: any[]): { all: Job[]; madeAs: Map<string, string> } => {
+  const ids = new Set(deals.map((d) => String(d.id))), madeAs = new Map<string, string>(deals.filter((d) => d.created_project_id).map((d) => [String(d.created_project_id), String(d.id)]));
+  for (const p of projects) if (ids.has(String(p.deal_id))) madeAs.set(String(p.id), String(p.deal_id));
+  return { madeAs, all: [...deals, ...projects.filter((p) => !p.deleted_at && !madeAs.has(String(p.id))).map((p) => ({ id: p.id, title: p.name || 'Project', created_at: p.created_at }))] };
+};
+/** …and what each is called beside its lines (crm/activity.ts jobNames); none for one job. */
+const namesOf = async (studioSiteId: string, jobs: Job[]): Promise<Map<string, string>> =>
+  jobs.length < 2 ? new Map() : jobNames(jobs, jobsShareATitle(jobs) ? await studioZone(studioSiteId).catch(() => '') : '');
 
 /** W3: resolve this customer's Pipeline deal + linked project so the studio can
  *  open them in context from the CRM (studio-side only; additive, best-effort).
@@ -52,13 +75,13 @@ async function crmContext(site: SiteRow, studioSiteId: string): Promise<{ deal_i
   try {
     // this studio's deal and project for the customer — never another studio's (S3)
     const [dealR, links] = await Promise.all([
-      dealsOfCustomer(String(site.client_id), { siteId: studioSiteId, select: 'updated_at' }),   // sales item 395: a job nobody has started is theirs too
+      dealsOfCustomerForStudio(studioSiteId, String(site.client_id), { select: 'updated_at' }),   // sales items 395, 453: a job nobody has started is theirs too
       linksForCustomer(site.client_id).catch(() => []),   // builder 888: a failed read leaves out the project's door, never the deal's
     ]);
-    const dealId = theirDealFirst(dealR)?.id || null;
+    const dealId = (await mainDeal(studioSiteId, String(site.client_id), dealR))?.id || null;
     if (dealId) ctx.deal_id = dealId;
-    const mine = links.find((l) => String(l.agency_site_id) === studioSiteId);
-    if (mine?.project_id && (await shownProjects([mine.project_id], studioSiteId, true)).length) ctx.project_id = mine.project_id;
+    const lead = await readLeadProject(studioSiteId, links.filter((l) => String(l.agency_site_id) === studioSiteId));   // sales item 452
+    if (lead) ctx.project_id = lead.id;
   } catch { /* doorways are additive — never block the profile */ }
   return ctx;
 }
@@ -71,19 +94,23 @@ async function isStudioSide(jwt: string, principal: Principal): Promise<boolean>
 
 const one = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json[0] : null) as any;
 const arr = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
-const isClientKind = (k: unknown) => k === 'client' || k === 'customer';
+/** The rows of one part of a record's history. A part that couldn't be read is left out and `tell` is called, so the page can say
+ *  some of it is missing. A table or column this database doesn't have yet (400, 404) has nothing in it, and isn't told. */
+type Part = (read: Promise<{ ok?: boolean; status?: number; json?: unknown }>) => Promise<any[]>;
+const partOf = (tell: () => void): Part => (read) =>
+  read.then((r) => { if (!r?.ok && r?.status !== 400 && r?.status !== 404) tell(); return r?.ok ? arr(r) : []; }, () => { tell(); return []; });
 
 /** Resolve a customer's identity keys (auth id via their contact + emails) so a
  *  project-less support request they filed still ties to them. `clients` has NO
  *  auth_user_id column — it lives on the linked contact. Mirrors project_comms.
  *  Also returns the raw email addresses (original + lowercased) so email-keyed
  *  channels (bookings, broadcast sends) can join onto the same identity. */
-async function customerRequesterKeys(_agencySiteId: string, clientId: string): Promise<{ keys: string[]; emails: string[] }> {
+async function customerRequesterKeys(_agencySiteId: string, clientId: string, part: Part = partOf(() => {})): Promise<{ keys: string[]; emails: string[] }> {
   if (!clientId) return { keys: [], emails: [] };
-  const c = one(await svc(`clients?id=eq.${clientId}&select=email,contact_email,contact_id&limit=1`));
+  const c = (await part(svc(`clients?id=eq.${clientId}&select=email,contact_email,contact_id&limit=1`)))[0];
   if (!c) return { keys: [], emails: [] };
   let authId = '';
-  if (c.contact_id) { const ct = one(await svc(`contacts?id=eq.${c.contact_id}&select=auth_user_id&limit=1`)); authId = ct?.auth_user_id ? String(ct.auth_user_id) : ''; }
+  if (c.contact_id) { const ct = (await part(svc(`contacts?id=eq.${c.contact_id}&select=auth_user_id&limit=1`)))[0]; authId = ct?.auth_user_id ? String(ct.auth_user_id) : ''; }
   const raw = [authId, c.email, c.contact_email].filter((k) => k != null && String(k).trim() !== '').map((k) => String(k));
   const emails = [...new Set(raw.filter((k) => k.includes('@')).flatMap((e) => [e, e.toLowerCase()]))];
   return { keys: raw.map((k) => encodeURIComponent(`"${k.replace(/"/g, '')}"`)), emails };
@@ -161,6 +188,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // whose rows can't say an invoice never went out and keep the words they had (`unsure`, invState below)
   const INV_OLD = 'id,title,amount_cents,status,deal_id,number,payment_for';
   const hit = (s: unknown) => String(s || '').toLowerCase().includes(ql);
+  // sales item 413: "jose" finds José, and "josé" a Jose. `like` and `hit` go letter for letter, and what they find comes first;
+  // `near` is without the accents. The database has one more question for that, ten people at most however many there are
+  const bareQ = bareLetters(q), near = (...all: unknown[]) => all.some((s) => bareLetters(s).includes(bareQ)), later: SearchResult[] = [];
+  const nameQ = encodeURIComponent(letterPattern(q));
   // sales item 120 (code pass finding 55): an invoice by its number. "#0013", "0013" and
   // "invoice 13" mean invoice 13 and never an amount; plain "13" may be either
   const invNo = invoiceNumberQuery(ql);
@@ -176,6 +207,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     try { const r = await svc(path); if (!r.ok) { failed++; return []; } return arr(r); } catch { failed++; return []; }
   };
   const none = Promise.resolve([] as any[]);
+  const nearP = can.people && nameQ ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.imatch.${nameQ},company.imatch.${nameQ})&select=id,name,email,company&order=updated_at.desc&limit=10`) : none;
   const invQ = invNo?.only
     ? `presence_invoices?site_id=eq.${S}&deleted_at=is.null&number=eq.${invNo.number}&select=${INV_SEL}&limit=6`
     : moneyWord
@@ -202,7 +234,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const zoneP = studioZone(String(S)).catch(() => null);
   // sales item 192: a whole tag ("restaurant"), as the list's tag filter reads one
   const tag = cleanTag(q), tagQ = tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : '';
-  const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, stageLabels] = await Promise.all([
+  const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, nearContacts, stageLabels] = await Promise.all([
     // sales item 248: from three letters on, a person's "Good to know about them" is looked in too (APPLY-0287's column)
     !can.people ? none : read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.${like},email.${like},company.${like}${deep ? `,notes.${like},good_to_know.${like}` : ''})&select=id,name,email,phone,company,notes,good_to_know&order=updated_at.desc&limit=10`),
     phone && can.people ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&phone=ilike.${pat}&select=id,name,email,phone,company&order=updated_at.desc&limit=25`) : none,
@@ -227,6 +259,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     // sales item 192: a call, email, meeting or note logged on a person or a customer with no deal (0173)
     deep && can.people ? read(`presence_person_events?site_id=eq.${S}&deleted_at=is.null&or=(body.${like},subject.${like})&select=id,kind,body,subject,via,occurred_at,created_at,contact_id,client_id&order=occurred_at.desc&limit=4`) : none,
     sitesP,
+    nearP,
     can.deals ? loadStageLabels(S).catch(() => DEFAULT_STAGE_LABEL) : Promise.resolve(DEFAULT_STAGE_LABEL),
   ]);
   if (asked && failed === asked) return json({ error: 'read_failed', message: 'Search couldn’t load just now.' }, 502, cors);
@@ -245,9 +278,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const opens = (id: string) => !openSites || (openSites as Set<string>).has(id);
   for (const l of links) if (l.customer_site_id && opens(String(l.customer_site_id))) siteByClient[String(l.customer_client_id)] = String(l.customer_site_id);
   const customers = await customersP;   // builder item 503: already read beside the wave
-  const matchedCustomers = customers.filter((c: any) => hit(c.name) || hit(c.email)).slice(0, 6);
+  const typed = (c: any) => hit(c.name) || hit(c.email), named = customers.filter((c: any) => near(c.name, c.email));
+  const matchedCustomers = [...named.filter(typed), ...named.filter((c: any) => !typed(c))].slice(0, 6);
   const recordHref = (c: any) => siteByClient[String(c.id)] ? `/crm.html?client=${siteByClient[String(c.id)]}` : `/crm.html?client_id=${c.id}`;
-  for (const c of matchedCustomers) add({ kind: 'customer', group: 'people', label: String(c.name || c.email || 'Customer'), sub: 'Customer', href: recordHref(c) });
+  for (const c of matchedCustomers) (typed(c) ? results : later).push({ kind: 'customer', group: 'people', label: String(c.name || c.email || 'Customer'), sub: 'Customer', href: recordHref(c) });
   // contacts: by name, email or company in People; a match only in their notes is a note
   for (const c of contacts) {
     const who = String(c.name || c.email || 'Contact');
@@ -259,6 +293,8 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
       else if (deep && hit(c.good_to_know)) add({ kind: 'note', group: 'notes', label: quoteOf(snippet(c.good_to_know, q, 80)), sub: `Good to know about ${who}`, href: `/crm.html?contact=${c.id}&tab=details` });
     }
   }
+  const alsoPeople = nearContacts.filter((c: any) => near(c.name, c.company) && ![c.name, c.email, c.company].some(hit));
+  for (const c of alsoPeople) later.push({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: 'Contact' + (c.company ? ' · ' + String(c.company) : ''), href: `/crm.html?contact=${c.id}&tab=details` });
   // a phone number by its digits, whatever way it was written down
   for (const c of phoneContacts) if (phoneHas(c.phone, phone)) add({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: [String(c.phone), c.company ? String(c.company) : ''].filter(Boolean).join(' · '), href: `/crm.html?contact=${c.id}&tab=details` });
   // sales item 192: found by their job title, their town, a tag or their second phone, which the line says
@@ -267,9 +303,9 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     if (why) add({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: ['Contact', why].join(' · '), href: `/crm.html?contact=${c.id}&tab=details` });
   }
   for (const w of can.websites ? sites : []) {
-    if (!(hit(w.name) || hit(w.domain))) continue;
+    if (!near(w.name, w.domain)) continue;
     // the row opens the site in Studio OS; "Open website" beside it opens the site itself
-    add({ kind: 'website', group: 'websites', label: w.own ? (w.name ? `${w.name} (your website)` : 'Your website') : (w.name || w.domain || 'Website'), sub: [w.domain, siteWord(w)].filter(Boolean).join(' · '), href: w.own ? '/presence.html' : `/presence.html?client=${w.id}`, ...(w.domain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(w.domain) ? { alt: { label: 'Open website', href: `https://${w.domain}` } } : {}) });
+    (hit(w.name) || hit(w.domain) ? results : later).push({ kind: 'website', group: 'websites', label: w.own ? (w.name ? `${w.name} (your website)` : 'Your website') : (w.name || w.domain || 'Website'), sub: [w.domain, siteWord(w)].filter(Boolean).join(' · '), href: w.own ? '/presence.html' : `/presence.html?client=${w.id}`, ...(w.domain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(w.domain) ? { alt: { label: 'Open website', href: `https://${w.domain}` } } : {}) });
   }
   for (const e of [...enquiries, ...phoneEnquiries.filter((e: any) => phoneHas(e.phone, phone))]) {
     const byPhone = phoneHas(e.phone, phone), inMsg = !hit(e.name) && !hit(e.email) && !byPhone && hit(e.message);
@@ -294,7 +330,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // the invoice names, or by the deal it was made on; three at most, the open ones first, each saying whose it is
   if (can.money && deep && !moneyWord && !invNo?.only && !phone) {
     const whose: Record<string, string> = {};
-    const people = contacts.filter((c: any) => hit(c.name) || hit(c.email) || hit(c.company));
+    const people = [...contacts.filter((c: any) => hit(c.name) || hit(c.email) || hit(c.company)), ...alsoPeople];
     for (const c of matchedCustomers) whose[String(c.id)] = String(c.name || c.email || '');
     for (const c of people) whose[String(c.id)] = String((hit(c.company) ? c.company : '') || c.name || c.email || '');
     for (const d of deals) if (hit(d.title)) whose[String(d.id)] = String(d.title || '');
@@ -354,7 +390,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     if (can.money) add({ kind: 'action', group: 'actions', label: `Send invoice to ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=billing&act=invoice` });
     add({ kind: 'action', group: 'actions', label: `Message ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=details&act=message` });
   }
-  return json({ data: { results: arrangeResults(results), partial: failed > 0 } }, 200, cors);
+  return json({ data: { results: arrangeResults([...results, ...later]), partial: failed > 0 } }, 200, cors);
 }
 
 /** ── /crm/messages — ONE activity thread per client (the Salesforce model) ──
@@ -371,7 +407,7 @@ export async function handleCrmMessages(req: Request, jwt: string, site: SiteRow
   if (!(await isStudioSide(jwt, principal))) return json({ error: 'forbidden', message: 'Only your studio can open a client conversation.' }, 403, cors);
   try {
     const rs = await relationshipScope(jwt, site, principal);
-    const conv = await collectClientConversation(new URL(req.url), rs);
+    const conv = await collectClientConversation(new URL(req.url), rs, String(principal.userId || principal.email || ''));
     return json({ data: { items: conv.items, project_id: conv.projectId || null, reply_to: conv.projectId ? `/projects/${conv.projectId}/messages` : null, reply_support_to: conv.replySupportTo } }, 200, cors);
   } catch (_e) {
     return json({ error: 'read_failed', message: 'We couldn’t load this conversation just now.' }, 502, cors);
@@ -391,21 +427,12 @@ export async function handleCrmMessages(req: Request, jwt: string, site: SiteRow
 //   not scoped: `site` IS the caller's studio site; a ?client_id or ?project
 //     only counts when it belongs to that site (deals and contacts are read with
 //     site_id = that site already).
-interface RelScope { scoped: boolean; studioSiteId: string; customerClientId: string; customerSiteId: string; links: Array<{ project_id: string; agency_site_id: string }> }
-async function callerOwnSiteId(jwt: string, principal: Principal): Promise<string> {
-  // builder 783c: a studio member's book is the studio's home, on record; the guess only while it has none
-  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
-  try { const s = await resolveSite(jwt); if (s?.id) return String(s.id); } catch { /* try the seat */ }
-  try { const m = await resolveMemberSite(principal as any); if (m?.site?.id) return String(m.site.id); } catch { /* none */ }
-  return '';
-}
+interface RelScope { scoped: boolean; studioSiteId: string; customerClientId: string; customerSiteId: string }
 async function relationshipScope(jwt: string, site: SiteRow, principal: Principal): Promise<RelScope> {
   const scoped = !!principal.scope && principal.scope.site_id === site.id;
-  if (!scoped) return { scoped: false, studioSiteId: site.id, customerClientId: '', customerSiteId: '', links: [] };
+  if (!scoped) return { scoped: false, studioSiteId: site.id, customerClientId: '', customerSiteId: '' };
   const customerClientId = site.client_id ? String(site.client_id) : '';
-  const own = await callerOwnSiteId(jwt, principal);
-  const links = customerClientId && own ? (await linksForCustomer(customerClientId)).filter((l) => String(l.agency_site_id) === own) : [];
-  return { scoped: true, studioSiteId: own, customerClientId, customerSiteId: String(site.id), links };
+  return { scoped: true, studioSiteId: await callerOwnSiteId(jwt, principal), customerClientId, customerSiteId: String(site.id) };
 }
 /** Unscoped: a customer id only counts when it is this studio's — an active
  *  link from this site, or a deal on this site that became them. Builder 888: a failed read
@@ -418,6 +445,13 @@ export async function customerOfThisStudio(studioSiteId: string, clientId: strin
   return d ? { ok: true, customerSiteId: String(d.converted_site_id || '') } : { ok: false, customerSiteId: '' };
 }
 
+/** Builder item 1039: whose a project was, once it is deleted or its customer's work has ended: its link was ended with it, and
+ *  still names them. An older email's link opens their record, where what was said on it stays. */
+async function whoseItWas(studioSiteId: string, projectId: string): Promise<{ clientId: string; customerSiteId: string } | null> {
+  const lk = studioSiteId ? one(await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${studioSiteId}&select=customer_client_id&limit=1`)) : null;
+  const clientId = String(lk?.customer_client_id || ''), own = clientId ? await customerOfThisStudio(studioSiteId, clientId) : null;
+  return own?.ok ? { clientId, customerSiteId: own.customerSiteId } : null;
+}
 /** Sales item 324: is this website on the studio's list, so it can be opened by its address (?client=, lib/scope.ts)?
  *  Not while it is in the Trash. null when it can't be told, and then nothing changes for it. */
 async function siteOnList(jwt: string, principal: Principal, siteId: string): Promise<boolean | null> {
@@ -432,110 +466,114 @@ async function siteOnList(jwt: string, principal: Principal, siteId: string): Pr
  *  the raw chronological (asc) items + the resolved ids + the reply targets.
  *  Every capped read fetches created_at.DESC (so past the cap the NEWEST rows
  *  survive, matching the newest-first product contract) and reverses in memory
- *  — under the cap the output is byte-identical to the old asc reads. The deal
- *  row + deal-event window it fetched ride along in the return so /crm/activity
- *  reuses the SAME window instead of re-querying a different one. */
-async function collectClientConversation(u: URL, rs: RelScope): Promise<{
+ *  — under the cap the output is byte-identical to the old asc reads. The deals
+ *  and the deal-event window it fetched ride along in the return so /crm/activity
+ *  reuses the SAME window instead of re-querying a different one.
+ *  Sales item 462: a customer's every job is in it, whichever one the page is on
+ *  (`dealId`), and with more than one each line says whose job it was (`job`). */
+async function collectClientConversation(u: URL, rs: RelScope, reader: string): Promise<{
   items: any[]; projectId: string; clientId: string; dealId: string; agencySiteId: string; replySupportTo: string | null;
-  deal: any | null; dealEvents: any[]; dealIds: string[];
+  jobs: any[]; names: Map<string, string>; dealEvents: any[]; dealIds: string[]; people: string[]; partial: boolean;
 }> {
   const qp = (k: string) => { const v = u.searchParams.get(k) || ''; return UUID_RE.test(v) ? v : ''; };
   let projectId = qp('project');
   let clientId = '';
   let dealId = qp('deal_id') || qp('deal');
-  let dealIds: string[] = [];   // sales item 395: every job of theirs, when no one deal was asked for
   const AS = rs.studioSiteId;   // the caller's own studio site — never another studio's (S3)
-  if (!AS) return { items: [], projectId: '', clientId: '', dealId: '', agencySiteId: '', replySupportTo: null, deal: null, dealEvents: [], dealIds: [] };
+  if (!AS) return { items: [], projectId: '', clientId: '', dealId: '', agencySiteId: '', replySupportTo: null, jobs: [], names: new Map(), dealEvents: [], dealIds: [], people: [], partial: false };
+  let partial = false, unsure = false; const part = partOf(() => { partial = true; });
   // Final pass (Nov 8, batch B): the reads go in four rounds, side by side
   // within each — who this is → the relationship's ids → every channel → the
   // support replies and broadcast subjects — instead of fifteen-plus one after
   // another (and one read per support request). Items are still pushed channel
   // by channel in the same order and sorted by time at the end, so the
   // conversation reads exactly as before.
-  if (rs.scoped) {
-    clientId = rs.customerClientId;
-    if (!projectId && rs.links[0]) projectId = String(rs.links[0].project_id || '');
-  }
+  if (rs.scoped) clientId = rs.customerClientId;
   const asked = rs.scoped ? '' : qp('client_id');
   // round 1 — the customer asked for, and the project's customer (only this studio's projects, and, scoped, this customer's)
   const [askedOk, lk] = await Promise.all([
     asked ? customerOfThisStudio(AS, asked).then((x) => x.ok) : Promise.resolve(false),
-    projectId ? svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${AS}&status=eq.active${rs.scoped && clientId ? `&customer_client_id=eq.${clientId}` : ''}&select=customer_client_id&limit=1`).then(one) : Promise.resolve(null),
+    projectId ? svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${AS}&status=eq.active${rs.scoped && clientId ? `&customer_client_id=eq.${clientId}` : ''}&select=customer_client_id&limit=1`).then((r) => mustRows<any>(r, 'the project’s customer')[0] || null) : Promise.resolve(null),
   ]);
   if (askedOk) clientId = asked;
   if (projectId) { if (lk) { if (!clientId) clientId = String(lk.customer_client_id || ''); } else projectId = ''; }
 
   {
-    // round 2 — every project on this relationship, the deal, the customer's
+    // round 2 — every project on this relationship, their deals, the customer's
     // identity keys, and the heal that stamps their old unstamped requests (it
     // must land before round 3's stamped read; sales review B2)
-    // the deal anchors the enquiry + logged-activity channels; the row also
-    // feeds /crm/activity's highlights/upcoming (stage/next_step — tolerant
-    // select: those columns land with migration 0089)
-    const readDeal = async (): Promise<any> => {
-      if (!dealId && clientId) {
-        // sales item 395: the one rule for whose deal it is; a failed read is "couldn't load", like the projects below
-        const theirs = await dealsOfCustomer(clientId, { siteId: AS, select: 'stage,next_step,next_step_at,source_submission_id,updated_at' });
-        if (!theirs) throw new ReadFailed('their deals');
-        dealIds = theirs.map((d) => String(d.id));
-        return theirDealFirst(theirs) || null;
-      }
-      if (dealId) {
-        let r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${AS}&deleted_at=is.null&select=id,stage,next_step,next_step_at,source_submission_id&limit=1`);
-        if (!one(r)) r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${AS}&deleted_at=is.null&select=id,stage,source_submission_id&limit=1`);
-        return one(r) || null;
-      }
-      return null;
+    // the deals anchor the enquiry + logged-activity channels; the rows also
+    // feed /crm/activity's upcoming (stage/next_step)
+    const COLS = 'title,stage,next_step,next_step_at,source_submission_id,created_project_id,created_at';
+    const readDeals = async (): Promise<{ at: any | null; jobs: any[] }> => {
+      // sales items 395, 453, 462: all of a customer's, by the studio's rule, also when the page names one of them; a
+      // failed read is "couldn't load", like the projects below, never one job alone
+      const jobs = clientId ? await dealsOfCustomerForStudio(AS, clientId, { select: COLS + ',updated_at' }) : [];
+      if (!jobs) throw new ReadFailed('their deals');
+      if (!dealId) return { at: await mainDeal(AS, clientId, jobs), jobs };
+      const theirs = jobs.find((d) => String(d.id) === dealId);
+      const at = theirs || mustRows<any>(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${AS}&deleted_at=is.null&select=id,contact_id,${COLS}&limit=1`), 'the deal')[0] || null;
+      return { at, jobs: at && !theirs ? [...jobs, at] : jobs };
     };
-    // builder 954: every project of theirs, a deleted one too, so what was said on it stays on their record
-    const theirsP = clientId ? svc(`presence_projects?client_id=eq.${clientId}&site_id=eq.${AS}&select=id,deleted_at,client_visible&limit=200`).then((r) => (r.ok ? arr(r) : null)).catch(() => null) : Promise.resolve(null);
-    const [links, dealRow, ident] = await Promise.all([
-      clientId ? linksForCustomer(clientId) : Promise.resolve([] as any[]),   // builder 888: a failed read is "couldn't load", not an empty conversation
-      readDeal(),
-      clientId ? customerRequesterKeys(AS, clientId) : Promise.resolve({ keys: [] as string[], emails: [] as string[] }),
+    const linksP = clientId ? linksForCustomer(clientId).then((all) => all.filter((l) => String(l.agency_site_id) === AS)) : Promise.resolve([]);   // builder 888: a failed read is "couldn't load", not an empty conversation
+    // builder 954: every project of theirs, a deleted one too, so what was said on it stays on their record. The linked
+    // ones by their own id as well: one linked by hand may not name them
+    const theirsP = linksP.then((mine) => { const ids = mine.map((l) => String(l.project_id || '')).filter((x) => UUID_RE.test(x)); return clientId ? partOf(() => { partial = unsure = true; })(svc(`presence_projects?or=(client_id.eq.${clientId}${ids.length ? `,id.in.(${ids.join(',')})` : ''})&site_id=eq.${AS}&select=id,status,deleted_at,client_visible,name,deal_id,created_at&order=created_at.desc&limit=200`)) : []; }).catch(() => [] as any[]);
+    const [links, { at: dealRow, jobs }, ident, people] = await Promise.all([
+      linksP,
+      readDeals(),
+      clientId ? customerRequesterKeys(AS, clientId, part) : Promise.resolve({ keys: [] as string[], emails: [] as string[] }),
+      // the people linked to them: what was kept for one of them alone is on the customer's record too (personActivity)
+      clientId ? svc(`presence_contacts?client_id=eq.${clientId}&site_id=eq.${AS}&deleted_at=is.null&select=id&limit=200`).then((r) => mustRows(r, 'their people').map((p) => String(p.id))) : Promise.resolve([] as string[]),
       clientId ? healUnstampedSupport(AS) : Promise.resolve(),
     ]);
     // every project on this relationship — a multi-project client loses nothing
     const projectIds: string[] = projectId ? [projectId] : [];
-    for (const l of links) { if (String(l.agency_site_id) !== AS) continue; const p = String(l.project_id || ''); if (p && !projectIds.includes(p)) projectIds.push(p); }
-    // A client_id-only call (the Inbox reading pane) still deserves a reply
-    // target: adopt the first active bridge link's project as the top-level
-    // projectId so reply_to resolves. A caller that DID pass ?project= is untouched.
-    if (!projectId && projectIds.length) projectId = projectIds[0];
-    const theirs = (await theirsP) || [];
-    for (const p of theirs) if (!projectIds.includes(String(p.id))) projectIds.push(String(p.id));
-    // builder 954: …and an answer goes to a project they can open: this one, else their newest that is, else none
-    const away = (id: string) => theirs.some((p: any) => String(p.id) === id && (p.deleted_at || !p.client_visible));
-    if (away(projectId)) projectId = projectIds.find((id) => !away(id)) || '';
-    let srcSub = '';
-    if (dealRow) { if (!dealId) dealId = String(dealRow.id); srcSub = String(dealRow.source_submission_id || ''); }
+    for (const l of links) { const p = String(l.project_id || ''); if (p && !projectIds.includes(p)) projectIds.push(p); }
+    const linked = [...projectIds], known = new Map<string, any>();
+    for (const p of await theirsP) { const id = String(p.id); known.set(id, p); if (!projectIds.includes(id)) projectIds.push(id); }
+    // An answer needs somewhere to go: the project the caller named, or (a client_id-only call, the Inbox reading pane,
+    // and a record opened for the customer) the one that stands for them (sales item 452).
+    // Builder 954: …and always one they can open: this one, else that one of those they can, else none
+    const away = (id: string) => { const p = known.get(id); return !!p && (!!p.deleted_at || !p.client_visible); };
+    const lead = (ids: string[]) => leadProject(ids.filter((id) => !away(id)).map((id) => ({ id, status: known.get(id)?.status })))?.id || '';
+    if (projectId ? away(projectId) : linked.length) projectId = lead(linked) || lead(projectIds);
+    if (unsure) projectId = '';   // …which of them those are couldn't be read: to none, until it can
+    if (dealRow && !dealId) dealId = String(dealRow.id);
+    // sales item 462: which job each project, and each enquiry, belongs to. Work that never was a deal is a job too, by its project's name
+    const dealIds = clientId ? jobs.map((d) => String(d.id)) : dealId ? [dealId] : [];
+    const { all: work, madeAs } = jobsAnd(jobs, [...known.values()]);
+    const askedBy = new Map([...jobs].reverse().filter((d) => UUID_RE.test(String(d.source_submission_id || ''))).map((d) => [String(d.source_submission_id), String(d.id)]));
 
     // round 3 — every channel at once. The capped reads fetch created_at.DESC (so
     // past the cap the NEWEST rows survive) and are reversed below. Best-effort
     // channels answer null on failure and are left out, as before.
     const em = ident.emails.map((e) => encodeURIComponent(`"${e.replace(/"/g, '')}"`)).join(',');
-    const [msgs, supByProject, supByClient, supByKeys, enquiry, bookings, dealEventRows, sends, files] = await Promise.all([
-      projectIds.length ? svc(`presence_project_messages?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&deleted_at=is.null&select=id,project_id,audience,body,author_kind,created_at&order=created_at.desc&limit=300`).then(arr) : Promise.resolve([] as any[]),
-      projectIds.length ? svc(`presence_support_requests?site_id=eq.${AS}&project_id=in.(${projectIds.join(',')})&deleted_at=is.null&select=id,subject,body,status,requester_kind,created_at&order=created_at.desc&limit=100`).then(arr) : Promise.resolve([] as any[]),
+    const [names, msgs, supByProject, supByClient, supByKeys, enquiries, bookings, dealEventRows, sends, files, wrote] = await Promise.all([
+      namesOf(AS, work),
+      projectIds.length ? part(svc(`presence_project_messages?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&deleted_at=is.null&select=id,project_id,audience,body,author,author_kind,created_at&order=created_at.desc&limit=300`)) : Promise.resolve([] as any[]),
+      projectIds.length ? part(svc(`presence_support_requests?site_id=eq.${AS}&project_id=in.(${projectIds.join(',')})&deleted_at=is.null&select=id,project_id,subject,body,status,requester,requester_kind,created_at&order=created_at.desc&limit=100`)) : Promise.resolve([] as any[]),
       // F3: PREFER the write-time client_id stamp (0115) — a stamped project-less
       // ticket ties to this record even when its requester key matches none of
       // the derived identity keys. Additive: pre-0115 the filter 400s → [].
-      clientId ? svc(`presence_support_requests?site_id=eq.${AS}&project_id=is.null&client_id=eq.${clientId}&deleted_at=is.null&select=id,subject,body,status,requester_kind,created_at&order=created_at.desc&limit=100`).then(arr).catch(() => [] as any[]) : Promise.resolve([] as any[]),
-      ident.keys.length ? svc(`presence_support_requests?site_id=eq.${AS}&project_id=is.null&deleted_at=is.null&requester=in.(${ident.keys.join(',')})&select=id,subject,body,status,requester_kind,created_at&order=created_at.desc&limit=100`).then(arr) : Promise.resolve([] as any[]),
-      // the original website enquiry that started the relationship
-      srcSub ? svc(`presence_form_submissions?id=eq.${srcSub}&site_id=eq.${AS}&select=id,form_kind,message,created_at&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
+      clientId ? part(svc(`presence_support_requests?site_id=eq.${AS}&project_id=is.null&client_id=eq.${clientId}&deleted_at=is.null&select=id,subject,body,status,requester,requester_kind,created_at&order=created_at.desc&limit=100`)) : Promise.resolve([] as any[]),
+      ident.keys.length ? part(svc(`presence_support_requests?site_id=eq.${AS}&project_id=is.null&deleted_at=is.null&requester=in.(${ident.keys.join(',')})&select=id,subject,body,status,requester,requester_kind,created_at&order=created_at.desc&limit=100`)) : Promise.resolve([] as any[]),
+      // the website enquiry each job started with
+      askedBy.size ? part(svc(`presence_form_submissions?id=in.(${[...askedBy.keys()].join(',')})&site_id=eq.${AS}&select=id,form_kind,message,created_at&limit=200`)) : Promise.resolve([] as any[]),
       // bookings with the studio (matched on the client's email identity)
-      ident.emails.length ? svc(`presence_appointments?site_id=eq.${AS}&customer_email=in.(${em})&select=id,type_name,slot_start_local,slot_start,note,status,created_at,deposit_cents,deposit_state&order=created_at.desc&limit=50`).then(arr).catch(() => null) : Promise.resolve([] as any[]),
+      ident.emails.length ? part(svc(`presence_appointments?site_id=eq.${AS}&customer_email=in.(${em})&select=id,type_name,slot_start_local,slot_start,note,status,created_at,deposit_cents,deposit_state&order=created_at.desc&limit=50`)) : Promise.resolve([] as any[]),
       // logged calls/emails/meetings + sent-document stamps (the deal quick-log).
-      // ONE 200-row window feeds BOTH this conversation channel and
-      // /crm/activity's system events — two windows would dedupe apart.
-      dealId ? svc(`presence_deal_events?deal_id=eq.${dealId}&site_id=eq.${AS}&select=id,kind,from_stage,to_stage,detail,actor,created_at&order=created_at.desc&limit=200`).then(arr).catch(() => null) : Promise.resolve([] as any[]),
+      // ONE window (200 rows, 400 for several jobs) feeds BOTH this conversation channel
+      // and /crm/activity's system events — two windows would dedupe apart.
+      dealIds.length ? part(svc(`presence_deal_events?deal_id=in.(${dealIds.join(',')})&site_id=eq.${AS}&select=id,deal_id,kind,from_stage,to_stage,detail,actor,created_at&order=created_at.desc&limit=${dealIds.length > 1 ? 400 : 200}`)) : Promise.resolve([] as any[]),
       // email broadcasts this client actually received — and (item 69) whether they
       // opened each; before APPLY-0144 there is no opened_at, so read without it
-      ident.emails.length ? svc(`presence_broadcast_sends?site_id=eq.${AS}&status=eq.sent&email=in.(${em})&select=broadcast_id,created_at,opened_at&order=created_at.desc&limit=50`)
-        .then((r) => r.ok ? arr(r) : svc(`presence_broadcast_sends?site_id=eq.${AS}&status=eq.sent&email=in.(${em})&select=broadcast_id,created_at&order=created_at.desc&limit=50`).then(arr)).catch(() => null) : Promise.resolve([] as any[]),
+      ident.emails.length ? part(svc(`presence_broadcast_sends?site_id=eq.${AS}&status=eq.sent&email=in.(${em})&select=broadcast_id,created_at,opened_at&order=created_at.desc&limit=50`)
+        .then((r) => r.ok ? r : svc(`presence_broadcast_sends?site_id=eq.${AS}&status=eq.sent&email=in.(${em})&select=broadcast_id,created_at&order=created_at.desc&limit=50`))) : Promise.resolve([] as any[]),
       // builder 837: the files the client sent, from the event each upload writes (routes/client_delivery.ts)
-      projectIds.length ? svc(`presence_project_events?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&kind=eq.client_upload&select=id,project_id,detail,created_at&order=created_at.desc&limit=100`).then(arr).catch(() => [] as any[]) : Promise.resolve([] as any[]),
+      projectIds.length ? part(svc(`presence_project_events?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&kind=eq.client_upload&select=id,project_id,detail,created_at&order=created_at.desc&limit=100`)) : Promise.resolve([] as any[]),
+      // builder item 1041: who each of those messages is from (lib/message_side.ts)
+      projectIds.length ? part(svc(`presence_project_events?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&kind=eq.message&select=detail&order=created_at.desc&limit=300`)) : Promise.resolve([] as any[]),
     ]);
     // newest open wins — computed across the UNION (project-scoped + project-less)
     // sorted by created_at, so an older project-less ticket can never outrank a
@@ -553,29 +591,33 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
     const supIds = sup.map((x) => String(x.id)).filter((x) => UUID_RE.test(x));
     const bIds = [...new Set((sends || []).map((x: any) => String(x.broadcast_id)).filter((x: string) => UUID_RE.test(x)))];
     const [replies, broadcasts] = await Promise.all([
-      supIds.length ? svc(`presence_support_messages?request_id=in.(${supIds.join(',')})&site_id=eq.${AS}&deleted_at=is.null&select=id,request_id,body,author_kind,created_at&order=created_at.desc&limit=${Math.min(200 * supIds.length, 4000)}`).then(arr) : Promise.resolve([] as any[]),
-      bIds.length ? svc(`presence_broadcasts?id=in.(${bIds.join(',')})&select=id,subject&limit=50`).then(arr).catch(() => [] as any[]) : Promise.resolve([] as any[]),
+      supIds.length ? part(svc(`presence_support_messages?request_id=in.(${supIds.join(',')})&site_id=eq.${AS}&deleted_at=is.null&select=id,request_id,body,author,author_kind,created_at&order=created_at.desc&limit=${Math.min(200 * supIds.length, 4000)}`)) : Promise.resolve([] as any[]),
+      bIds.length ? part(svc(`presence_broadcasts?id=in.(${bIds.join(',')})&select=id,subject&limit=50`)) : Promise.resolve([] as any[]),
     ]);
     const repliesOf = new Map<string, any[]>();
     for (const r of replies) { const k = String(r.request_id); const a = repliesOf.get(k) || []; if (a.length < 200) { a.push(r); repliesOf.set(k, a); } }
 
+    const sides = sidesFrom(wrote);
+    // builder item 1041: whose side, and for the studio's own words whether the reader wrote them (a teammate may have)
+    const by = (from: Side, author: unknown) => ({ from, ...(from === 'studio' && author && String(author) !== reader ? { by_team: true } : {}) });
     const items: any[] = [];
+    const jobOf = (project: unknown) => names.get(madeAs.get(String(project)) || String(project));
     for (const m of [...msgs].reverse()) {
       if (m.audience === 'internal') continue;   // internal notes aren't part of the client conversation
-      items.push({ id: m.id, kind: 'message', project_id: m.project_id, from: isClientKind(m.author_kind) ? 'client' : 'studio', body: String(m.body || ''), created_at: m.created_at });
+      items.push({ id: m.id, kind: 'message', job: jobOf(m.project_id), project_id: m.project_id, ...by(messageSide(m, sides, reader), m.author), body: String(m.body || ''), created_at: m.created_at });
     }
     for (const x of sup) {
-      items.push({ id: x.id, kind: 'support', support_id: x.id, subject: String(x.subject || 'Support request'), status: x.status, from: 'client', body: String(x.body || ''), created_at: x.created_at });
+      items.push({ id: x.id, kind: 'support', job: jobOf(x.project_id), support_id: x.id, subject: String(x.subject || 'Support request'), status: x.status, from: 'client', body: String(x.body || ''), created_at: x.created_at });
       for (const r of [...(repliesOf.get(String(x.id)) || [])].reverse()) {
-        items.push({ id: r.id, kind: 'support_reply', support_id: x.id, from: isClientKind(r.author_kind) ? 'client' : 'studio', body: String(r.body || ''), created_at: r.created_at });
+        items.push({ id: r.id, kind: 'support_reply', job: jobOf(x.project_id), support_id: x.id, ...by(replySide(r, x.requester), r.author), body: String(r.body || ''), created_at: r.created_at });
       }
     }
     for (const f of [...files].reverse()) {
       const d = (f.detail && typeof f.detail === 'object') ? f.detail : {};
       if (d.from !== 'client') continue;
-      items.push({ id: f.id, kind: 'client_file', from: 'client', project_id: f.project_id, subject: String(d.title || ''), media_id: d.media_id || null, body: '', created_at: f.created_at });
+      items.push({ id: f.id, kind: 'client_file', job: jobOf(f.project_id), from: 'client', project_id: f.project_id, subject: String(d.title || ''), media_id: d.media_id || null, body: '', created_at: f.created_at });
     }
-    if (enquiry) items.push({ id: enquiry.id, kind: 'enquiry', from: 'client', subject: 'Website enquiry', body: String(enquiry.message || ''), created_at: enquiry.created_at });
+    for (const e of enquiries) items.push({ id: e.id, kind: 'enquiry', job: names.get(askedBy.get(String(e.id)) || ''), from: 'client', subject: 'Website enquiry', body: String(e.message || ''), created_at: e.created_at });
     // builder item 893: with how it went and what became of the deposit (loaded only for someone who booked)
     const lineOf = bookings?.length ? (await import('../lib/booking_past.ts')).bookingLine : null;
     for (const a of [...(bookings || [])].reverse()) {
@@ -585,13 +627,13 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
     const dealEvents: any[] = [...(dealEventRows || [])].reverse();
     const SYS = ['proposal_sent', 'contract_sent', 'invoice_sent'];
     for (const ev of dealEvents) {
-      const d = (ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+      const d = (ev.detail && typeof ev.detail === 'object') ? ev.detail : {}, job = names.get(String(ev.deal_id));
       if (ev.kind === 'note' && ['call', 'email', 'meeting', 'note'].includes(String(d.activity_kind))) {
         // item 107 (J8): who logged it rides along, so a teammate's call is theirs on the record
         // item 80: an email sent from Studio OS (via 'app') carries its subject
-        items.push({ id: ev.id, kind: 'activity', activity_kind: String(d.activity_kind), from: 'studio', actor: String(ev.actor || ''), body: String(d.body || ''), created_at: String(d.occurred_at || ev.created_at), logged_at: String(ev.created_at || ''), via: String(d.via || ''), subject: String(d.subject || ''), edited_at: String(d.edited_at || ''), sent_id: String(d.sent_id || '') });   // sent_id: sales item 203
+        items.push({ id: ev.id, kind: 'activity', job, activity_kind: String(d.activity_kind), from: 'studio', actor: String(ev.actor || ''), body: String(d.body || ''), created_at: String(d.occurred_at || ev.created_at), logged_at: String(ev.created_at || ''), via: String(d.via || ''), subject: String(d.subject || ''), edited_at: String(d.edited_at || ''), sent_id: String(d.sent_id || '') });   // sent_id: sales item 203
       } else if (SYS.includes(String(ev.kind))) {
-        items.push({ id: ev.id, kind: 'activity', activity_kind: String(ev.kind), from: 'studio', body: '', created_at: ev.created_at });
+        items.push({ id: ev.id, kind: 'activity', job, activity_kind: String(ev.kind), from: 'studio', body: '', created_at: ev.created_at });
       }
     }
     if (sends) {
@@ -599,7 +641,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       for (const x of [...sends].reverse()) items.push({ id: `${x.broadcast_id}:${x.created_at}`, kind: 'broadcast', from: 'studio', subject: subj.get(String(x.broadcast_id)) || 'A studio update', body: '', created_at: x.created_at, opened: !!x.opened_at });
     }
     items.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-    return { items, projectId, clientId, dealId, agencySiteId: AS, replySupportTo, deal: dealRow, dealEvents, dealIds };
+    return { items, projectId, clientId, dealId, agencySiteId: AS, replySupportTo, jobs, names, dealEvents, dealIds, people, partial };
   }
 }
 
@@ -607,21 +649,26 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
  *  emails, meetings and notes logged for them with no deal (and emails sent to them from Studio
  *  OS), and their to-dos that aren't on a deal. The contact must be on this studio's site; the
  *  customer is the one the collector already proved is this studio's. Before APPLY-0173 there
- *  is nothing to read, and nothing is shown. */
-export async function personActivity(AS: string, contactParam: string | null, clientId: string): Promise<{ events: any[]; tasks: any[] }> {
+ *  is nothing to read, and nothing is shown.
+ *  Sales item 462: a customer's are also what was kept for any of their people alone (Log a call under + Create): for
+ *  whoever is linked to them (`people`), and whoever is on a job of theirs (`onJobs`) and isn't another customer's.
+ *  `tell` is called for a part that couldn't be read. */
+export async function personActivity(AS: string, contactParam: string | null, clientId: string, theirs: { people?: string[]; onJobs?: unknown[]; tell?: () => void } = {}): Promise<{ events: any[]; tasks: any[] }> {
   if (!AS) return { events: [], tasks: [] };
-  const contactId = UUID_RE.test(String(contactParam || '')) ? String(contactParam) : '';
-  const mine = contactId ? !!one(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${AS}&select=id&limit=1`).catch(() => ({ json: [] }))) : false;
-  const ors = [...(mine ? [`contact_id.eq.${contactId}`] : []), ...(UUID_RE.test(String(clientId || '')) ? [`client_id.eq.${clientId}`] : [])];
+  const linked = theirs.people || [], ask = [...new Set([contactParam, ...(theirs.onJobs || [])].map((x) => String(x || '')))].filter((x) => UUID_RE.test(x) && !linked.includes(x));
+  const found = ask.length ? mustRows<any>(await svc(`presence_contacts?id=in.(${ask.join(',')})&site_id=eq.${AS}&select=id,client_id,deleted_at&limit=200`), 'their people') : [];
+  const who = [...linked, ...found.filter((p) => p.id === contactParam || (!p.deleted_at && (!p.client_id || p.client_id === clientId))).map((p) => String(p.id))];
+  const ors = [...(who.length ? [`contact_id.in.(${who.join(',')})`] : []), ...(UUID_RE.test(String(clientId || '')) ? [`client_id.eq.${clientId}`] : [])];
   if (!ors.length) return { events: [], tasks: [] };
   const or = `or=(${ors.join(',')})`;
+  const part = partOf(theirs.tell || (() => {}));
   const [ev, tk] = await Promise.all([
     // sales item 186: edited_at lands with APPLY-0273; before it, the same read without it
     // sales item 203: sent_id lands with APPLY-0521 (an email sent from the record: its files, opened)
-    svc(`presence_person_events?site_id=eq.${AS}&deleted_at=is.null&${or}&select=id,kind,body,subject,occurred_at,via,actor,created_at,edited_at,sent_id&order=occurred_at.desc&limit=200`)
+    part(svc(`presence_person_events?site_id=eq.${AS}&deleted_at=is.null&${or}&select=id,kind,body,subject,occurred_at,via,actor,created_at,edited_at,sent_id&order=occurred_at.desc&limit=200`)
       .then((r: any) => r && r.ok ? r : svc(`presence_person_events?site_id=eq.${AS}&deleted_at=is.null&${or}&select=id,kind,body,subject,occurred_at,via,actor,created_at,edited_at&order=occurred_at.desc&limit=200`))
-      .then((r: any) => r && r.ok ? r : svc(`presence_person_events?site_id=eq.${AS}&deleted_at=is.null&${or}&select=id,kind,body,subject,occurred_at,via,actor,created_at&order=occurred_at.desc&limit=200`)).then(arr).catch(() => [] as any[]),
-    svc(`presence_deal_tasks?site_id=eq.${AS}&deleted_at=is.null&deal_id=is.null&${or}&select=id,title,due_date,status,completed_at,created_at&order=due_date.asc.nullslast,created_at.asc&limit=200`).then(arr).catch(() => [] as any[]),
+      .then((r: any) => r && r.ok ? r : svc(`presence_person_events?site_id=eq.${AS}&deleted_at=is.null&${or}&select=id,kind,body,subject,occurred_at,via,actor,created_at&order=occurred_at.desc&limit=200`))),
+    part(svc(`presence_deal_tasks?site_id=eq.${AS}&deleted_at=is.null&deal_id=is.null&${or}&select=id,title,due_date,status,completed_at,created_at&order=due_date.asc.nullslast,created_at.asc&limit=200`)),
   ]);
   return {
     events: ev.map((e: any) => ({ id: e.id, kind: 'activity', activity_kind: String(e.kind), from: 'studio', actor: String(e.actor || ''), body: String(e.body || ''), created_at: String(e.occurred_at || e.created_at), logged_at: String(e.created_at || ''), via: String(e.via || ''), subject: String(e.subject || ''), edited_at: String(e.edited_at || ''), sent_id: String(e.sent_id || '') })),
@@ -631,10 +678,12 @@ export async function personActivity(AS: string, contactParam: string | null, cl
 
 /** ── /crm/activity — the record page's ONE timeline (Salesforce anatomy) ─────
  *  Read-time merge under one contract: every conversation channel /crm/messages
- *  reads today PLUS the deal's system events, completed to-dos, and (for a
+ *  reads today PLUS the deals' system events, completed to-dos, and (for a
  *  customer-scoped record) the site-ops timeline /crm/timeline serves. Also
- *  derives the "Upcoming & Overdue" band (open deal to-dos + the deal's next
- *  step + unpaid invoices). Same identity keys as /crm/messages (?project= /
+ *  derives the "Upcoming & Overdue" band (open to-dos + each deal's next
+ *  step + unpaid invoices). A customer's every job is in both (sales item 462),
+ *  whichever one is named, so every read of a record gives the same list.
+ *  Same identity keys as /crm/messages (?project= /
  *  ?client_id=) plus optional &deal=. Every added channel stays best-effort —
  *  one failing read omits that channel, never blanks the timeline. The old
  *  routes (/crm/messages, /crm/timeline) stay untouched until the UI is off
@@ -651,37 +700,38 @@ export async function handleCrmActivity(req: Request, jwt: string, site: SiteRow
     // when scoped to a real customer site (the same gate as the old Overview:
     // un-scoped this would read the operator's OWN site, the crm.html landmine).
     // They need nothing from the conversation, so they start now.
+    let partial = false; const tell = () => { partial = true; }, part = partOf(tell);
     const siteEventsP: Promise<(ActivityItem | null)[]> = rs.scoped   // F1: only inside a customer's own site — never the studio's own timeline
-      ? loadTimeline(site, { includeInternalNotes: true, limit: 60 }).then((tl) => filterTimeline(tl, true).map(mapSiteEvent)).catch(() => [])
+      ? loadTimeline(site, { includeInternalNotes: true, limit: 60, tell }).then((tl) => filterTimeline(tl, true).map(mapSiteEvent)).catch(() => { tell(); return []; })
       : Promise.resolve([]);
-    const conv = await collectClientConversation(new URL(req.url), rs);
+    const conv = await collectClientConversation(new URL(req.url), rs, String(principal.userId || principal.email || ''));
     const AS = conv.agencySiteId;
     const dealId = conv.dealId;
     const now = new Date().toISOString();
+    if (conv.partial) tell();
     // sales items 85 and 80: what was logged for the person or the customer themselves (not on a
     // deal), and their own to-dos, on every record they are on, a deal's included
-    const personP = personActivity(AS, new URL(req.url).searchParams.get('contact'), conv.clientId);
+    const { dealIds, dealEvents, names } = conv;
+    const personP = personActivity(AS, new URL(req.url).searchParams.get('contact'), conv.clientId, { people: conv.people, onJobs: conv.clientId ? conv.jobs.map((d) => d.contact_id) : [], tell });
 
-    // deal extras — each channel best-effort (crm.ts:104 doctrine). The deal row
-    // and the deal-event window come FROM the collector: one 200-row window feeds
+    // deal extras — each channel best-effort (crm.ts:104 doctrine). The deals
+    // and the deal-event window come FROM the collector: one window feeds
     // both the conversation items and these system events (two windows would
-    // dedupe apart past 200 events), and the deal row isn't fetched twice.
-    const deal: any = conv.deal;
-    const dealEvents: any[] = conv.dealEvents;
-    // batch B: the stage names, the deal's to-dos and its open invoices in one round
-    const readInvoices = async (): Promise<any[]> => {
-      // sales item 395: opened for the customer, every invoice of theirs, those on a job nobody has started too
-      const invFilter = !conv.dealIds.length ? (dealId ? `deal_id=eq.${dealId}` : `customer_client_id=eq.${conv.clientId}`)
-        : `or=(deal_id.in.(${conv.dealIds.join(',')}),customer_client_id.eq.${conv.clientId})`;
+    // dedupe apart past its end), and the deals aren't fetched twice.
+    // batch B: the stage names, the deals' to-dos and the open invoices in one round
+    const readInvoices = (): Promise<any[]> => {
+      // sales item 395: every invoice of the customer's, those on a job nobody has started too
+      const invFilter = !conv.clientId ? `deal_id=eq.${dealId}`
+        : dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${conv.clientId})` : `customer_client_id=eq.${conv.clientId}`;
       // processing_since lands with migration 0132 (tolerant: pre-0132 shape second)
       // sales item 141: an invoice nobody sent is not owed (SENT_INVOICE_FILTER; before APPLY-0188 the plain read)
-      let ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);
-      return arr(ir);
+      const ir = svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);
+      return part(ir);
     };
     const [stageNames, dealTasks, invoices, siteEvents, person] = await Promise.all([
       dealEvents.length ? stageNamesP : Promise.resolve(null),   // item 38: the studio's own stage names
-      dealId ? svc(`presence_deal_tasks?site_id=eq.${AS}&deal_id=eq.${dealId}&deleted_at=is.null&select=id,title,due_date,status,completed_at,created_at&order=due_date.asc.nullslast,created_at.asc&limit=200`).then(arr).catch(() => [] as any[]) : Promise.resolve([] as any[]),
-      (dealId || conv.clientId) ? readInvoices().catch(() => [] as any[]) : Promise.resolve([] as any[]),
+      dealIds.length ? part(svc(`presence_deal_tasks?site_id=eq.${AS}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,due_date,status,completed_at,created_at&order=due_date.asc.nullslast,created_at.asc&limit=${dealIds.length > 1 ? 400 : 200}`)) : Promise.resolve([] as any[]),
+      (dealId || conv.clientId) ? readInvoices() : Promise.resolve([] as any[]),
       siteEventsP,
       personP,
     ]);
@@ -690,17 +740,17 @@ export async function handleCrmActivity(req: Request, jwt: string, site: SiteRow
     await withSentEmails(AS, [...conv.items, ...person.events]).catch(() => {});
 
     const items = mergeActivity([
-      conv.items.map((m: any) => mapConversationItem(m, principal.email || '')),   // item 107 (J8): "You" only for the reader's own
+      conv.items.map((m: any) => onJob(mapConversationItem(m, principal.email || ''), m.job)),   // item 107 (J8): "You" only for the reader's own
       person.events.map((m: any) => mapConversationItem(m, principal.email || '')),   // item 85
-      dealEvents.map((e) => { const it = mapDealEvent(e, dealId); return it && stageNames ? { ...it, title: renameMovedTo(it.title, stageNames) } : it; }),   // item 38
-      tasks.map((t) => mapDoneTask(t, dealId)),
+      dealEvents.map((e) => { const it = onJob(mapDealEvent(e, e.deal_id), names.get(String(e.deal_id))); return it && stageNames ? { ...it, title: renameMovedTo(it.title, stageNames) } : it; }),   // item 38
+      tasks.map((t) => onJob(mapDoneTask(t, t.deal_id), names.get(String(t.deal_id)))),
       siteEvents,
     ]);
     // item 65: the band's "overdue" is judged on the record page's local day (?today=),
     // the UTC day without it; buildUpcoming reads only the day part of what it is given
-    const upcoming = buildUpcoming({ tasks, deal, invoices }, callerToday(new URL(req.url).searchParams.get('today'), now));
+    const upcoming = buildUpcoming({ tasks, deals: conv.jobs, invoices, names }, callerToday(new URL(req.url).searchParams.get('today'), now));
     return json({ data: {
-      upcoming, items,
+      upcoming, items, ...(partial ? { partial } : {}),   // some of it couldn't be read: the page says so beside the rest
       project_id: conv.projectId || null, deal_id: dealId || null,
       reply_to: conv.projectId ? `/projects/${conv.projectId}/messages` : null,
       reply_support_to: conv.replySupportTo,
@@ -733,6 +783,7 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
   let clientId = '';
   let projectId = qp('project_id') || qp('project');
   let customerSiteId = '';
+  const byDeal = !!dealId; let named = contactId;   // sales item 453: opened by a deal's own address, so it is about that deal's person; or by a person's
 
   // Whose relationship this is (F1 + S3): scoped → that customer, on the caller's
   // own studio site; unscoped → the studio site itself, and only its own ids.
@@ -742,7 +793,6 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
   if (rs.scoped && contactId && site.id !== AS) { const own = await (await import('./erase_person.ts')).clientPersonRecord(site.id, contactId); if (own) return json(own, 200, cors); }
   if (rs.scoped) {
     clientId = rs.customerClientId; customerSiteId = rs.customerSiteId;
-    if (!projectId && rs.links[0]) projectId = String(rs.links[0].project_id || '');
   } else {
     // sales item 324: ?client_site= is how the page asks again when a customer's website won't open: whose it is, and
     // only while it is off this studio's list (in the Trash, or gone with a customer who was deleted). A site that is
@@ -759,15 +809,53 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
   }
 
   try {
-    // project → bridge → client (+ deal), only for this studio's projects (and, scoped, this customer's)
-    if (projectId) {
-      const lk = AS ? one(await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${AS}&status=eq.active${rs.scoped && clientId ? `&customer_client_id=eq.${clientId}` : ''}&select=customer_client_id,customer_site_id,deal_id&limit=1`)) : null;
-      if (lk) { if (!clientId) clientId = String(lk.customer_client_id || ''); customerSiteId = customerSiteId || String(lk.customer_site_id || ''); if (!dealId && lk.deal_id) dealId = String(lk.deal_id); }
-      else projectId = '';
+    // sales item 453: what says who their main contact is, asked for once a record however many places need it
+    const asked = new Map<string, Promise<any[]>>();
+    const theirPeople: ReadRows = (path) => { const was = asked.get(path); if (was) return was; const now = rowsOrThrow(path); asked.set(path, now); return now; };
+    if (clientId && AS) ownPersonOf(AS, clientId, theirPeople).catch(() => { /* judged below */ });
+    // sales item 453: an address can name somebody who has come off the customer since, was deleted, or was merged. Then the record
+    // is the one that was kept, when that one is theirs, else the customer's own: one person's name stood beside another's address
+    if (named && clientId && AS) {
+      const people = (await ownPeople(AS, [clientId], theirPeople).catch(() => null))?.of.get(clientId)?.people, theirs = (x: string) => !people || people.some((p) => String(p.id) === x);
+      if (!theirs(named)) { const kept = (await keptRecords(AS, [named])).get(named) || ''; contactId = named = theirs(kept) ? kept : ''; }   // unread: couldn't open, never somebody else
     }
-    // sales item 388: every deal of theirs, by the one rule, read once. Null when it couldn't be read
+    // sales items 388, 453: every deal of theirs, by the studio's rule, read once. Null when it couldn't be read
     let dealsP: Promise<any[] | null> | null = null;
-    const theirDeals = () => (dealsP ??= clientId && AS ? dealsOfCustomer(clientId, { siteId: AS, select: 'title,stage,expected_value_cents,updated_at,converted_site_id,created_project_id' }) : Promise.resolve([]));
+    const theirDeals = () => (dealsP ??= clientId && AS ? dealsOfCustomerForStudio(AS, clientId, { select: 'title,stage,expected_value_cents,created_at,updated_at,converted_site_id,created_project_id' }) : Promise.resolve([]));
+    // sales item 452: a record opened for the customer opens on the project that stands for them (lib/lead_project.ts) and on
+    // that project's deal; one opened by a deal, or by a person, on that job. When it can't be told, on their newest link's
+    let projectP: Promise<{ id: string; status: string } | null> | null = null;
+    const theirProject = () => (projectP ??= (async () => {
+      const links = arr(await svc(`presence_service_links?customer_client_id=eq.${clientId}&agency_site_id=eq.${AS}&status=eq.active&select=project_id,customer_site_id&order=created_at.desc&limit=50`).catch(() => ({ json: [] })));
+      const lead = await readLeadProject(AS, links).catch(() => ({ id: String(links[0]?.project_id || ''), status: '' }));
+      if (lead && !customerSiteId) customerSiteId = String(links.find((l) => String(l.project_id) === lead.id)?.customer_site_id || '');
+      return lead;
+    })());
+    // sales item 453: somebody else of theirs is named beside the customer (their website's address), and has a job: their own
+    // job, as when the link names them alone. The main contact's record is the customer's
+    const apart = named && !byDeal && !projectId && clientId && AS
+      && String((await ownPersonOf(AS, clientId, theirPeople).catch(() => null))?.id || '') !== named ? (await theirDeals())?.find((d) => String(d.contact_id) === named) : undefined;
+    if (!projectId && !byDeal && !apart && clientId && AS) projectId = (await theirProject())?.id || '';
+    // project → bridge → client (+ deal), only for this studio's projects (and, scoped, this customer's)
+    const byItsLink = async (): Promise<boolean> => {
+      const lk = AS && projectId ? one(await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${AS}&status=eq.active${rs.scoped && clientId ? `&customer_client_id=eq.${clientId}` : ''}&select=customer_client_id,customer_site_id,deal_id&limit=1`)) : null;
+      if (!lk) return false;
+      if (!clientId) clientId = String(lk.customer_client_id || '');
+      customerSiteId = customerSiteId || String(lk.customer_site_id || '');
+      // its deal, while that deal is still there
+      if (!dealId && lk.deal_id) { const deals = await theirDeals(); if (!deals || deals.some((d) => String(d.id) === String(lk.deal_id))) dealId = String(lk.deal_id); }
+      return true;
+    };
+    if (projectId && !(await byItsLink())) {
+      // builder item 1039: nobody's now, so whose it was, and then the job that stands for them, as at their own address (sales item 452)
+      const was = clientId || contactId || dealId ? null : await whoseItWas(AS, projectId);
+      projectId = '';
+      if (was) {
+        clientId = was.clientId; customerSiteId = customerSiteId || was.customerSiteId;
+        projectId = (await theirProject())?.id || '';
+        if (!(await byItsLink())) projectId = '';
+      }
+    }
     // what each of them waits on: sent, not paid and not on its way, by deal; '' for one that names them and no deal of theirs
     let owedP: Promise<Map<string, number> | null> | null = null;
     const owedByDeal = () => (owedP ??= (async () => {
@@ -780,24 +868,33 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       return out;
     })().catch(() => null));
     // client → newest deal (+ its converted site)
-    if (clientId && !dealId) {
-      const all = (await theirDeals()) || [], d = all.find((x) => x.converted_client_id) || all[0];   // the one that made them a customer, else their person's
+    if (clientId && !dealId && !apart) {
+      const d = await mainDeal(AS, clientId, await theirDeals(), theirPeople);
       if (d) { dealId = String(d.id); if (!customerSiteId && d.converted_site_id) customerSiteId = String(d.converted_site_id); if (!projectId && d.created_project_id) projectId = String(d.created_project_id); }
     }
     // deal → its contact + convert outputs
     if (dealId) {
       const d = one(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${AS}&deleted_at=is.null&select=contact_id,converted_client_id,converted_site_id,created_project_id&limit=1`));
       if (d) {
-        if (!contactId && d.contact_id) contactId = String(d.contact_id);
         if (!clientId && d.converted_client_id) clientId = String(d.converted_client_id);
+        if (!contactId && d.contact_id && (byDeal || !clientId)) contactId = String(d.contact_id);
         if (!customerSiteId && d.converted_site_id) customerSiteId = String(d.converted_site_id);
         if (!projectId && d.created_project_id) projectId = String(d.created_project_id);
       }
     }
-    // contact → newest deal (only when we arrived contact-first)
+    // contact → newest deal (only when we arrived contact-first). Beside a customer it is their job with that customer or none:
+    // the newest of all their jobs may be another customer's, and its price, project and invoices stood on this one's record
     if (contactId && !dealId) {
-      const d = one(await svc(`presence_deals?contact_id=eq.${contactId}&site_id=eq.${AS}&deleted_at=is.null&select=id,converted_client_id,converted_site_id,created_project_id&order=updated_at.desc&limit=1`));
-      if (d) { dealId = String(d.id); if (!clientId && d.converted_client_id) clientId = String(d.converted_client_id); if (!customerSiteId && d.converted_site_id) customerSiteId = String(d.converted_site_id); if (!projectId && d.created_project_id) projectId = String(d.created_project_id); }
+      const d = clientId ? apart : one(await svc(`presence_deals?contact_id=eq.${contactId}&site_id=eq.${AS}&deleted_at=is.null&select=id,converted_client_id,converted_site_id,created_project_id&order=updated_at.desc&limit=1`));
+      if (d) {
+        dealId = String(d.id); if (!clientId && d.converted_client_id) clientId = String(d.converted_client_id); if (!customerSiteId && d.converted_site_id) customerSiteId = String(d.converted_site_id);
+        // their own job's project; deleted or put away, the one that stands for the customer, if that one isn't (sales items 375, 452)
+        if (!projectId && d.created_project_id) {
+          projectId = String(d.created_project_id);
+          const own = clientId ? await readLeadProject(AS, [{ project_id: projectId }]).catch(() => undefined) : undefined;
+          if (own === null || own?.status === 'archived') { const lead = await theirProject(); if (lead && (own === null || (lead.status && lead.status !== 'archived'))) projectId = lead.id; }
+        }
+      }
     }
 
     // Sales item 274: one page per customer, whichever way they were made. A customer made with Add a
@@ -805,26 +902,20 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
     // showed), while the person's own record didn't know them as a customer ("Prospect", no project,
     // "replies open once there is a project"). Arrived by the person, the customer is the one the
     // person is linked to (presence_contacts.client_id, which Add a customer sets); arrived by the
-    // customer, the person is their first one; either way the project is the newest bridged to them.
+    // customer, the person is their first one; either way the project is the one that stands for them.
     // Both ways in now name the same customer, person and project, so they show the same page.
     if (contactId && !clientId && AS) {
       const pc = one(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${AS}&deleted_at=is.null&select=client_id&limit=1`).catch(() => ({ json: [] })));
       const cid = pc && pc.client_id && UUID_RE.test(String(pc.client_id)) ? String(pc.client_id) : '';
       if (cid) { const own = await customerOfThisStudio(AS, cid); if (own.ok) { clientId = cid; customerSiteId = customerSiteId || own.customerSiteId; } }
     }
-    // builder item 503: the customer's first person, id and email read once, when first needed, for the
-    // three places below that use it (each read it on its own: the same row up to three times a record)
-    let firstP: Promise<{ id: string; email: string } | null> | null = null;
-    const firstPerson = () => (firstP ??= svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${clientId}&deleted_at=is.null&select=id,email&order=created_at.asc&limit=1`)
-      .then((r) => { const p = one(r); return p ? { id: String(p.id || ''), email: String(p.email || '') } : null; }, () => null));
-    if (clientId && !contactId && AS) {
-      const p0 = await firstPerson();
-      if (p0 && p0.id && UUID_RE.test(p0.id)) contactId = p0.id;
-    }
-    if (clientId && !projectId && AS) {
-      const lk = one(await svc(`presence_service_links?customer_client_id=eq.${clientId}&agency_site_id=eq.${AS}&status=eq.active&select=project_id,customer_site_id&order=created_at.desc&limit=1`).catch(() => ({ json: [] })));
-      if (lk && lk.project_id && UUID_RE.test(String(lk.project_id))) { projectId = String(lk.project_id); if (!customerSiteId && lk.customer_site_id) customerSiteId = String(lk.customer_site_id); }
-    }
+    // sales item 453: opened by the customer's own address, the person is their main contact (lib/own_person.ts), or nobody
+    // when they have none: never whoever is on the newest job, or was put on first
+    const known = clientId && AS ? await ownPeople(AS, [clientId], theirPeople).catch(() => null) : null, mine = known?.of.get(clientId);
+    const mainId = String(mine?.own?.id || '');
+    // …and so for a job whose person was deleted since: their address and phone stood beside the main contact's name
+    if (!contactId || (byDeal && mine && contactId !== named && !known!.byId.has(contactId))) contactId = mainId;
+    if (clientId && !projectId && AS) projectId = (await theirProject())?.id || '';
     const openP = projectId ? shownProjects([projectId], AS, true).catch(() => [projectId]) : Promise.resolve([] as string[]);   // builder 954
 
     // batch B (final pass, Nov 8): once the ids are known, the header, the
@@ -845,16 +936,18 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       ]);
       if (c) header = { name: c.name || c.email || 'Client', company: '', email: c.email || c.contact_email || '', phone: '', status: 'customer' };
       // builder item 241: a customer saved but not yet invited has no email on their record (nobody owns it yet);
-      // the person's own address is on their contact, so the header and Email reach them
-      if (c && !header.email && AS) {
-        const pc = await firstPerson();
-        if (pc && pc.email) header = { ...header, email: pc.email };
+      // the person's own address is on their contact, so the header and Email reach them. Sales item 453: a name never
+      // stands beside someone else's address. For a record opened for somebody else of theirs, or when the customer's
+      // address is another of their people's, it is the person's own, or none
+      if (c && ct) {
+        const at = normEmail(header.email), whose = at && at !== normEmail(ct.email) && mine ? await whoseAddress(AS, mine.people, at, theirPeople).catch(() => null) : null;
+        if (!at || (contactId !== mainId && (mine || ct.email)) || (whose && String(whose.id) !== contactId)) header = { ...header, email: String(ct.email || '') };
       }
       // item 22 (second half) + item 49: lead with the business, name the person
       // beside it — the record's own contact first, else the won deal's
       if (c) {
         try {
-          const nm = (await loadCustomerNames(AS, [{ clientId, clientName: c.name, customerSiteId: customerSiteId || null, contactId: contactId || null }], (path) => svc(path).then((r) => arr(r))))[clientId];
+          const nm = (await loadCustomerNames(AS, [{ clientId, clientName: c.name, customerSiteId: customerSiteId || null, contactId: contactId || null }], theirPeople))[clientId];
           if (nm) header = { ...header, name: nm.name || header.name, company: nm.business_name, person: nm.person_name, phone: nm.phone || '' };
         } catch { /* the plain header stands */ }
       }
@@ -916,43 +1009,44 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
     // nowhere but the ⌘K palette. Every project actively bridged to this customer
     // on this studio's site (status=eq.active, the bridge's access convention),
     // newest first. Additive and best-effort.
-    const relatedProjectsP = (async (): Promise<Array<{ id: string; name: string; status: string }>> => {
+    // Every project of theirs is read, as Activity reads them (one that never was a deal is a job with a name too); the list
+    // shows the bridged ones that are still there.
+    const theirWorkP = (async (): Promise<{ bridged: string[]; projects: any[] }> => {
       try {
-        if (!clientId) return [];
+        if (!clientId) return { bridged: [], projects: [] };
         const pids = [...new Set(arr(await svc(`presence_service_links?customer_client_id=eq.${clientId}&agency_site_id=eq.${AS}&status=eq.active&select=project_id&limit=50`)).map((l) => String(l.project_id || '')).filter((x) => UUID_RE.test(x)))];
-        if (!pids.length) return [];
-        return arr(await svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${AS}&deleted_at=is.null&select=id,name,status,created_at&order=created_at.desc&limit=50`))
-          .map((p) => ({ id: String(p.id), name: String(p.name || 'Project'), status: String(p.status || 'active') }));
-      } catch { return []; }
+        return { bridged: pids, projects: arr(await svc(`presence_projects?or=(client_id.eq.${clientId}${pids.length ? `,id.in.(${pids.join(',')})` : ''})&site_id=eq.${AS}&select=id,name,status,created_at,deal_id,deleted_at&order=created_at.desc&limit=200`)) };
+      } catch { return { bridged: [], projects: [] }; }
     })();
+    const relatedProjectsP = theirWorkP.then(({ bridged, projects }): Array<{ id: string; name: string; status: string }> => projects.filter((p) => !p.deleted_at && bridged.includes(String(p.id))).slice(0, 50)
+      .map((p) => ({ id: String(p.id), name: String(p.name || 'Project'), status: String(p.status || 'active') })));
     // …and the same for deals: every deal of theirs (a second site, a retainer
     // after a build), newest first, with what each still waits on.
-    const relatedDealsP = (async (): Promise<Array<{ id: string; title: string; stage: string; value_cents: number; owed_cents?: number }>> => {
+    // `name`: what Activity calls each, beside its lines (sales item 462).
+    const relatedDealsP = (async (): Promise<Array<{ id: string; title: string; name: string; stage: string; value_cents: number; owed_cents?: number }>> => {
       try {
         if (!clientId) return [];
-        const [deals, by] = await Promise.all([theirDeals(), owedByDeal()]);
+        const [deals, by, work] = await Promise.all([theirDeals(), owedByDeal(), theirWorkP]), names = await namesOf(AS, jobsAnd(deals || [], work.projects).all);
         return (deals || []).slice(0, 50)
-          .map((d) => ({ id: String(d.id), title: String(d.title || 'Deal'), stage: String(d.stage || 'lead'), value_cents: Number(d.expected_value_cents) || 0, ...(by ? { owed_cents: by.get(String(d.id)) || 0 } : {}) }));
+          .map((d) => ({ id: String(d.id), title: String(d.title || 'Deal'), name: names.get(String(d.id)) || String(d.title || 'Deal'), stage: String(d.stage || 'lead'), value_cents: Number(d.expected_value_cents) || 0, ...(by ? { owed_cents: by.get(String(d.id)) || 0 } : {}) }));
       } catch { return []; }
     })();
-    // sales item 211: the person a "Good to know about them" note belongs to: the record's own person,
-    // else a customer's first person (Add a customer makes one), so a customer's record has the box too
-    const personP = (async (): Promise<string> => {
-      if (contactId || !clientId || !AS) return contactId;
-      return (await firstPerson())?.id || '';
-    })();
+    // sales item 211: the person a "Good to know about them" note belongs to: the record's own person, else (a customer
+    // with no main contact) the first of theirs, so what is known about them can still be read and written here
+    const personId = contactId || String(mine?.people.find((p) => String(p.client_id) === clientId)?.id || '');
     // Sales item 324: a website in the Trash, or off the studio's list, can't be opened by its address, and the page
     // goes to the address the record gives. So the record gives their own (client_id) then, and names no site to work in
     const onListP = rs.scoped || !customerSiteId ? Promise.resolve(true) : siteOnList(jwt, principal, customerSiteId);
-    const [header, highlights, related_projects, related_deals, personId, onList] = await Promise.all([headerP, highlightsP, relatedProjectsP, relatedDealsP, personP, onListP]);
+    const [header, highlights, related_projects, related_deals, onList] = await Promise.all([headerP, highlightsP, relatedProjectsP, relatedDealsP, onListP]);
     const closedSite = onList === false && !!clientId;
     if (closedSite) customerSiteId = '';
     if (projectId && !(await openP).length) projectId = '';   // builder 954: deleted, so their record opens without it
 
     const sections = { overview: !!customerSiteId, messages: !!(projectId || clientId), deal: !!dealId, delivery: !!projectId, details: !!contactId };
     const default_tab = projectId ? 'delivery' : (dealId ? 'deal' : (customerSiteId ? 'overview' : 'details'));
-    // canonical addressing: the most-stable key that exists (customer site → deal → contact)
-    const canonical = customerSiteId ? { key: 'client', value: customerSiteId } : closedSite ? { key: 'client_id', value: clientId } : (dealId ? { key: 'deal', value: dealId } : { key: 'contact', value: contactId });
+    // canonical addressing: the most-stable key that exists (customer site → deal → contact → project)
+    // (…naming the person the link did, when they aren't the main contact: without it the address is the main contact's record)
+    const canonical: { key: string; value: string; contact?: string } = customerSiteId ? { key: 'client', value: customerSiteId, ...(named && named !== mainId ? { contact: named } : {}) } : closedSite ? { key: 'client_id', value: clientId } : (dealId ? { key: 'deal', value: dealId } : projectId && !contactId ? { key: 'project', value: projectId } : { key: 'contact', value: contactId });
 
     return json({ data: {
       identity: { contact_id: contactId || null, deal_id: dealId || null, client_id: clientId || null, customer_site_id: customerSiteId || null, project_id: projectId || null, person_id: personId || null },

@@ -36,7 +36,7 @@ test.describe('287: Automations says one thing about invoice reminders, with its
     await settingsPuts(page, SAVED);
     await page.goto('/settings.html#automations');
     const when = page.locator('#inv-when');
-    await expect(when).toHaveText('A week before the due date, on the due date, and 5 days after: three reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent.');
+    await expect(when).toHaveText('A week before the due date, on the due date, and 5 days after: three reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent. One you send after its due date starts with the overdue one, counted from the day you sent it.');
     await page.locator('#sw-inv2').click();
     await expect(page.locator('#sw-inv2')).toHaveAttribute('aria-checked', 'true');
     await expect(when).toContainText('A week before the due date, on the due date, 5 days after, and once more a week later: four reminders at most');

@@ -308,7 +308,7 @@ globalThis.fetch = (url, init = {}) => {
   const first = await asA(H.create(A, { deal_id: DA }));
   const p = first.body?.data;
   const deal = row('presence_deals', DA);
-  ok('handing off a won deal makes one project on the studio\'s site, for that customer', first.status === 201 && first.body?.idempotent === false && p?.site_id === SITE_A && p?.deal_id === DA && p?.client_id === CUST && p?.client_visible === true && p?.name === 'Harbor Bakery website', JSON.stringify(first.body));
+  ok('handing off a won deal makes one project on the studio\'s site, for that customer', first.status === 201 && first.body?.idempotent === false && p?.site_id === SITE_A && p?.deal_id === DA && p?.client_id === CUST && p?.client_visible === true && p?.name === 'Harbor Bakery' /* sales item 476: the customer's own name, for no proposal names the work; never the deal's title */, JSON.stringify(first.body));
   ok('…the deal is stamped with it', deal.created_project_id === p?.id);
   const links = () => db.tables.presence_service_links.filter((l) => l.project_id === p?.id);
   ok('…and the customer is bridged to it (one active link, from this studio\'s site)', links().length === 1 && links()[0].agency_site_id === SITE_A && links()[0].customer_client_id === CUST && links()[0].customer_site_id === SITE_C && links()[0].status === 'active', JSON.stringify(links()));
@@ -440,6 +440,11 @@ const touched = (from, table) => db.log.slice(from).filter((c) => c.url.startsWi
   ok('GET /client/projects/:id opens their project with only the visible steps, and another studio\'s project is a 404', one.status === 200 && JSON.stringify((one.body?.data?.tasks || []).map((t) => t.id)) === JSON.stringify([TA1, TA3]) && other.status === 404, `${one.status} ${other.status} ${one.text.slice(0, 160)}`);
   const decide = await route('jwt-cust', 'POST', `/client/approvals/${AP1}/decide`, { decision: 'approved' });
   ok('POST /client/approvals/:id/decide reaches the approval through the bridge and records the answer', decide.status === 200 && row('presence_approvals', AP1).status === 'approved', `${decide.status} ${decide.text.slice(0, 160)}`);
+  // an approval is bound to the words that were kept; these are cut at 2,000 letters, in the middle of an emoji
+  const { approvalHash } = await import('../../supabase/functions/presence/lib/approvals.ts');
+  const ask = await route('jwt-a', 'POST', `/projects/${PA}/approvals`, { subject_type: 'custom', title: 'New words', summary: `${'a'.repeat(1999)}\u{1F44D} Please read` });
+  const kept = db.tables.presence_approvals.find((x) => x.title === 'New words');
+  ok('a request whose words are cut inside an emoji is bound to the words that were kept', ask.status === 201 && kept?.summary === 'a'.repeat(1999) && kept.content_hash === await approvalHash('custom', 'text', `${kept.title}\n${kept.summary}`), `${ask.status} ${ask.text.slice(0, 200)} ${kept?.summary?.length}`);
 }
 
 // ═══ 8. the rules file stays pure; the migration ═══

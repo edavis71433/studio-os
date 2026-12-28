@@ -92,7 +92,7 @@ export async function handleMonthlyReports(route: string, method: string, member
   for (const r of rows(setQ)) if (!settings.some((s) => s.site_id === r.site_id)) settings.push({ site_id: String(r.site_id), body: String(r.body || '') });
   // sales item 285: the same name for each customer as Home and Customers (lib/customer_names.ts)
   const { customerNamesBySite } = await import('../lib/customer_names.ts');
-  const display = await customerNamesBySite(ids, (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : []))).catch(() => ({} as Record<string, string>));
+  const display = await customerNamesBySite(ids).catch(() => ({} as Record<string, string>));
   return json({ data: { rows: reportRows({ ids, sites, names: rows(namesQ), display, clients, settings, suppressed }).filter((r) => r.enabled || !own.has(String(r.site_id))),   // builder item 629: the studio's own site gets no client report (one already on stays, to be turned off)
       can_change: can(member.role, 'manage_clients') } }, 200, cors);
 }

@@ -1,6 +1,8 @@
 import { test, expect, devices, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES, answerAsks } from './helpers/app';
+import { BUSINESS_KINDS, galleryIndustryKeys } from '../../supabase/functions/presence/lib/design_gallery.ts';
 import { pointAt, pressButton, touchScreen, showTips, settled } from './helpers/app';
+import { fitHeadline } from '../../supabase/functions/presence/lib/head_fit';
 
 // The Website page, Squarespace style (Nov 2026): the Overview is the site itself, with
 // one bar and one to-do line, and the menu lives in the sidebar, grouped by job.
@@ -1225,6 +1227,33 @@ test.describe('type into the welcome section and About on the canvas', () => {
     expect(identityWrites(writes)).toHaveLength(0);
   });
 
+  // builder item 968: a name wider than a phone is drawn in a span that shrinks with its heading. The words typed go into it,
+  // so they stay on its line at its size; and a heading opened and left alone is still the one that was drawn.
+  test('a long name drawn to fit: typing goes on in the same line, and left alone it stays as it was drawn', async ({ page }) => {
+    const NAME = 'BurbankPipePros.example', head = fitHeadline(NAME, NAME);
+    const writes = await mount(page, '/presence.html#design', { __html: WELCOME.replace(/<h1 [^>]*>[^<]*<\/h1>/, `<h1 data-pr="identity.business_name"${head.on}>${head.words}</h1>`) });
+    const h1 = page.frameLocator('#designPreview').locator('h1[data-pr]'), fitted = h1.locator('span');
+    await fitted.waitFor();
+    await page.waitForLoadState('networkidle');
+    const drawn = await h1.innerHTML();
+    for (const leave of ['Escape', 'Enter']) {
+      await h1.focus();
+      await h1.press('Enter');
+      await expect(h1).toHaveAttribute('contenteditable', /true|plaintext-only/);
+      await page.keyboard.press(leave);
+      await expect(h1).not.toHaveAttribute('contenteditable', /.+/);
+      expect(await h1.innerHTML(), `left with ${leave}`).toBe(drawn);
+    }
+    await h1.focus();
+    await h1.press('Enter');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' LA');
+    await expect(fitted).toHaveText(`${NAME} LA`);   // inside the span: beside it they stood on a line of their own, at the full size
+    await page.keyboard.press('Enter');
+    await expect(h1).toHaveText(`${NAME} LA`);
+    await expect.poll(() => identityWrites(writes).map((w) => w.body)).toEqual([{ business_name: `${NAME} LA` }]);
+  });
+
   test('the keyboard way: Tab to the words, Enter to type', async ({ page }) => {
     const { writes, frame } = await canvas(page);
     const p = frame.locator('p[data-pr="identity.description"]');
@@ -2096,7 +2125,7 @@ test.describe('the offerings editor speaks the business’s own words (item 93)'
     const writes = await mount(page, '/presence.html#offerings', { '/settings': { data: { industry_key: 'plumber' } }, '/offerings': { data: [] } });
     const view = page.locator('#view-offerings');
     await expect(view.locator('h1.doc')).toHaveText('Services');
-    await expect(view.locator('.estate')).toContainText('Leak repair');
+    await expect(view.locator('.estate')).toContainText('Repair visit');
     await expect(view.locator('.estate')).toContainText('Your services are waiting for the first one.');
     await view.getByRole('button', { name: 'Add the first service' }).click();
     const ed = view.locator('.editor.adding');
@@ -2116,7 +2145,32 @@ test.describe('the offerings editor speaks the business’s own words (item 93)'
     await view.getByRole('button', { name: 'Add the first dish' }).click();
     await expect(view.locator('.editor.adding label').first()).toHaveText('Dish');
   });
-  test('a site still on General / other is asked which kind is closest, and the words follow the answer', async ({ page }) => {
+  // builder item 1192: the box had 30 kinds where + New site offers 54, so a bakery's stood empty
+  test('the kind picked in + New site is the one shown, from the same list', async ({ page }) => {
+    const writes = await mount(page, '/presence.html#business', { '/settings': { data: { industry_key: 'bakery' } }, 'PUT /settings': { data: { industry_key: 'florist' } } });
+    const box = page.locator('#f-industry');
+    await expect(box).toHaveValue('bakery');
+    await expect(box.locator('option:checked')).toHaveText('Bakery');
+    await expect(box.locator('option')).toHaveCount(galleryIndustryKeys().length);
+    await expect(box.locator('optgroup')).toHaveCount(BUSINESS_KINDS.length);
+    await box.selectOption({ label: 'Florist' });
+    await expect.poll(() => writes.filter((w) => w.path === '/settings').map((w) => w.body)).toEqual([{ industry_key: 'florist' }]);
+    await expect(box).toHaveValue('florist');
+  });
+  test('a kind no list has is shown by its own name, never as an empty box', async ({ page }) => {
+    await mount(page, '/presence.html#business', { '/settings': { data: { industry_key: 'dog_walking' } } });
+    await expect(page.locator('#f-industry option:checked')).toHaveText('Dog walking');
+  });
+  test('when the settings can’t be read, the box says so instead of naming a kind, and can’t be changed', async ({ page }) => {
+    await mount(page, '/presence.html#business');
+    await page.route((u) => /\/functions\/v1\/presence\/settings$/.test(u.pathname), (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"read_failed"}' }) : route.fallback()));
+    await page.reload();
+    const box = page.locator('#f-industry');
+    await expect(box).toBeDisabled();
+    await expect(box.locator('option:checked')).toHaveText('Not loaded');
+    await expect(page.locator('#industryHint')).toHaveText('This couldn’t be read just now, so it can’t be changed here. Reload the page to change it.');
+  });
+  test('a site with no kind picked yet is asked which is closest, and the words follow the answer', async ({ page }) => {
     await mount(page, '/presence.html#business', { '/settings': { data: { industry_key: 'generic' } } });
     const hint = page.locator('#industryHint');
     await expect(hint).toContainText('Which is closest?');

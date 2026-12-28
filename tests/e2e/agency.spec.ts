@@ -1009,6 +1009,17 @@ test.describe('Agency home — look refresh E', () => {
     await expect(page.locator('#key-deals')).toHaveCount(0);
   });
 
+  test('sales 493: a deal with no value typed stands at its invoices, as its column counts it, and the biggest comes first', async ({ page }) => {
+    const lead = (id: string, title: string, value: number, invoiced: number) => ({ id, title, stage: 'lead', expected_value_cents: value, invoiced_cents: invoiced, converted_client_id: null, created_at: past(1), updated_at: past(1) });
+    const deals = [lead('l-1', 'Pine Cafe site', 50000, 0), lead('l-2', 'Harbor Labs contract', 0, 275000), lead('l-3', 'Bike shop', 0, 0)];
+    await installApp(page, { api: { ...homeApi, '/sales/summary': { data: { ...SUMMARY, open: { count: 3, value_cents: 325000 }, by_stage: [stage('lead', 'New lead', 3, 325000), stage('qualified', 'Qualified', 0, 0), stage('proposal', 'Proposal sent', 0, 0), stage('contract', 'Agreement out', 0, 0)] } }, '/sales/deals': { data: deals } } });
+    await page.goto('/agency.html');
+    const col = page.locator('#pipeline-strip .pcol.s-lead');
+    await expect(col.locator('.pval')).toHaveText('$3,250');
+    await expect(col.locator('.pdeal .pn')).toHaveText(['Harbor Labs contract', 'Pine Cafe site']);
+    await expect(col.locator('.pdeal .pv')).toHaveText(['$2,750', '$500']);
+  });
+
   test('won: a trend line and "more than last month" from the server’s own months, and none without them', async ({ page }) => {
     const months = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map((month, i) => ({ month, value_cents: i === 4 ? 300000 : i === 5 ? 800000 : 0 }));
     await installApp(page, { api: { ...homeApi, '/sales/summary': { data: { ...SUMMARY, won_months: months } } } });

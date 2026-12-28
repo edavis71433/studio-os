@@ -8,7 +8,7 @@
 export const SEARCH_CSS = `
 .sitesearch{display:flex;align-items:center;gap:6px;border:1px solid var(--line,#e2e4e1);border-radius:999px;padding:5px 12px;background:var(--card,#fff);max-width:200px}
 .sitesearch .ss-ic{color:var(--soft,#5b6572);display:inline-flex}
-.sitesearch input{border:0;background:transparent;font:inherit;font-size:.92rem;color:var(--ink,#1c2430);width:100%;outline:none;padding:2px 0}
+.sitesearch input{border:0;background:transparent;font:inherit;font-size:max(16px,.92rem);color:var(--ink,#1c2430);width:100%;outline:none;padding:2px 0}
 .sitesearch input::placeholder{color:var(--soft,#5b6572)}
 .search-page .searchmain{margin:8px 0 6px}
 .search-page input[type=search]{width:100%;max-width:520px;font:inherit;font-size:1.05rem;padding:13px 16px;border:1px solid var(--line,#e2e4e1);border-radius:12px;background:var(--card,#fff);color:var(--ink,#1c2430)}

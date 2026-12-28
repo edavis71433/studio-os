@@ -29,9 +29,11 @@ import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMember
 import { shownProjects } from '../lib/service_bridge.ts';   // builder 954
 import { newsOnly } from '../lib/notifications.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
+import { replySide } from '../lib/message_side.ts';
 import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
 import { clearNotice, heldUpdateOf } from '../lib/notice.ts';
 import { settledUpdates } from '../lib/update_held.ts';
+import { dealOfPeriod, withDeals } from '../lib/notice_deal.ts';   // sales item 482
 import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the drawing code, for the editor's count alone
 const { unfinishedSectionsOf } = lazyRoutes(() => import('../lib/unfinished.ts'));
 import { healSupportOwners } from '../lib/service_bridge.ts';
@@ -107,12 +109,12 @@ async function requireManager(jwt: string, site: SiteRow, principal: Principal, 
 }
 
 /** A managed client's first name as their studio has it (lib/customer_names.ts:
- *  the contact behind the customer, else the record's own name). '' when unknown. */
+ *  the person behind the customer, else the record's own name). '' when unknown. */
 async function clientGreetingName(agencySiteId: string, clientId: string, siteId: string): Promise<string> {
   const { loadCustomerNames, greetingName } = await import('../lib/customer_names.ts');
-  const read = async (p: string) => { const r = await svc(p); return r.ok && Array.isArray(r.json) ? r.json : []; };
-  const c = (await read(`clients?id=eq.${clientId}&select=name&limit=1`))[0];
-  const named = await loadCustomerNames(agencySiteId, [{ clientId, clientName: c?.name, customerSiteId: siteId }], read);
+  const q = await svc(`clients?id=eq.${clientId}&select=name,email,contact_email&limit=1`);
+  const c = q.ok && Array.isArray(q.json) ? q.json[0] : null;
+  const named = await loadCustomerNames(agencySiteId, [{ clientId, clientName: c?.name, customerSiteId: siteId, to: c?.contact_email || c?.email }]);   // sales item 453: who signs in, when they're on file
   return greetingName(named[clientId]);
 }
 
@@ -310,10 +312,10 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
         const s = links[0].agency_site_id; const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954
         const [seen, ev] = await Promise.all([
           svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + site.client_id)}&select=last_seen_at&limit=1`),
-          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
+          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
         ]);
         const lastSeen = (seen.json as any[])?.[0]?.last_seen_at || null;
-        attention_count = (attention_count || 0) + ((ev.json as any[]) || []).filter((e) => !lastSeen || String(e.created_at) > String(lastSeen)).length;
+        attention_count = (attention_count || 0) + await (await import('../lib/news_now.ts')).newsCount(String(s), (ev.json as any[]) || [], lastSeen);   // builder 1039: the same lines the bell shows
       }
     }
   } catch { /* best-effort */ }
@@ -335,7 +337,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     capabilities: caps,
     studio: studio ? { ...studio, site_id: studioSiteId } : studio,   // builder list item 59: { name, logo_url, accent } for a managed client, else null; item 340: and the studio's site, for the portal's app details
     client_first_name: clientFirstName || null,   // builder list item 179: the name on the studio's record of this client
-    portal: portalSettings,              // builder list items 229 and 233: { off, welcome, home_off } for a managed client, else null
+    portal: await shownPortal(phaseP, portalSettings),              // builder list items 229 and 233: { off, welcome, home_off } for a managed client, else null
     edition: site.edition,               // 'monitor' | 'presence' (site hosting dimension)
     site_live: !!siteLive,               // sales review item 24: the client Overview's Website tile (hosted elsewhere · live · not live yet)
     site_state: { key: siteStateNow.key, words: siteStateNow.words, ...(siteStateNow.down ? { down: true } : {}) },   // builder item 458: the one rule's state for that tile (Offline, Not answering)
@@ -379,6 +381,9 @@ const closingPhase = (site: SiteRow) => import('../lib/portal_closing.ts').then(
   const w = await m.studioWords(f.studioSiteId);
   return { ...f.phase, studio_name: w.name, studio_email: w.email };
 }).catch(() => null);
+/** Builder item 1084: the portal's settings as they are for this client, a past one's without what they can't use any more. */
+const shownPortal = async <P extends { off?: string[]; home_off?: string[] }>(phase: { state: string } | null | Promise<{ state: string } | null>, portal: P | null) =>
+  ((await phase)?.state === 'read_only' ? (await import('../lib/portal_closing.ts')).endedPortal(portal) : portal);
 export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id: string; name: string }, principal: Principal, cors: Record<string, string>) {
   const rows = (q: { ok?: boolean; json?: unknown }) => (q && q.ok !== false && Array.isArray(q.json) ? q.json as any[] : []);
   const [links, who] = site.client_id ? await Promise.all([
@@ -398,7 +403,7 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
   return json({ data: {
     site_role: 'business_owner', capabilities: capabilitiesOf('business_owner'),
     studio, client_first_name: clientFirstName || null,
-    portal: { off: resolveOff(ps, site.id), welcome: ps.welcome, home_off: ps.home_off, signin: ps.signin, reply: ps.reply },
+    portal: await shownPortal(phase, { off: resolveOff(ps, site.id) as string[], welcome: ps.welcome, home_off: ps.home_off as string[], signin: ps.signin, reply: ps.reply }),
     edition: site.edition, site_live: publishedOnce(site),
     is_agency: false, is_operator: false, is_managed_client: true, sees_full_workspace: siteCan('business_owner', 'view_all'), is_client_portal: false,
     landing: '/client.html', scope: null, attention_count: 0, attention_stale: false, studio_requests: [], businesses: [], business: null, nav: [],
@@ -469,7 +474,7 @@ export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html'
 // lead_followup's period is `lead:<id>` (commercial.ts leadFollowupNoticeKey), so
 // its href selects that enquiry in the Inbox's Enquiries view — the reply is one
 // click away instead of two. Every other kind keeps its kind-only landing.
-export const noticeHrefFor = (n: { kind: string; period?: string | null }): string => {
+export const noticeHrefFor = (n: { kind: string; period?: string | null; deal_id?: string | null }): string => {
   const base = noticeHref(n.kind);
   // approval_overdue's period is approval:<project>:<approval> (lib/approvals.ts) → open that project's record
   const project = n.kind === 'approval_overdue' ? projectIdOfApprovalPeriod(n.period) : null;
@@ -518,6 +523,12 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   const handed = n.kind === 'deal_followup' ? /^(?:new|old)owner:[0-9a-f-]{36}:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
   if (handed) return `/crm.html?client_id=${handed[1]}`;
   if (n.kind === 'deal_followup' && String(n.period || '').startsWith('offowner:')) return '/customers.html';   // sales item 408: who came off at a hand-over is put back there
+  if (n.kind === 'deal_followup' && String(n.period || '').startsWith('pictures:')) return '/visual-studio.html';   // builder item 1091: the picture service said no twice in a row
+  // sales item 482: any other line that would open the whole Pipeline opens the deal it is about, at its Billing (its
+  // plan, invoices, proposals and estimates are there); a no to a proposal, and an email that couldn't go, open the deal
+  if (n.kind === 'invoice_void_paid' && String(n.period || '').startsWith('trashbill:')) return '/sites.html';   // sales item 482: a site in the Trash
+  const about = base === '/pipeline.html' ? n.deal_id || dealOfPeriod(n.period) : '';
+  if (about) return `${base}?deal=${about}${/^(?:deal|declined|remindfail):/i.test(String(n.period || '')) ? '' : '&dtab=billing'}`;
   return base;
 };
 
@@ -550,8 +561,11 @@ async function conversationMarksFor(siteId: string, reader: string, events: any[
 /** The client portal's read: only what's shared with the reviewer — shared
  *  Business Moments, the site's publish status, and the plans awaiting their OK.
  *  Computed server-side with the visibility model, so it can never over-expose. */
-export async function handlePortalFeed(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
-  return json({ data: await buildPortalFeed(jwt, site, principal) }, 200, cors);
+export async function handlePortalFeed(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>, preview = false) {
+  const data = await buildPortalFeed(jwt, site, principal);
+  // builder item 1084: nothing waits for a past client's OK, since they can't give it any more; the studio working inside their site still has its own
+  if (data?.pending_approvals?.length && (preview || !principal.scope) && await import('../lib/portal_closing.ts').then((m) => m.workEnded(site))) data.pending_approvals = [];
+  return json({ data }, 200, cors);
 }
 
 // Sales review decision 2 (Nov 2026): at STUDIO level (an agency member on their
@@ -733,7 +747,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       // requests' owners) go side by side; they waited for each other, one after another, before.
       const pids = [...new Set([...sup.filter((r) => r.project_id).map((r) => String(r.project_id)), ...convo.keys()])];
       const [mr0, projQ, owners] = await Promise.all([
-        sup.length ? svc(`presence_support_messages?site_id=eq.${site.id}&request_id=in.(${sup.map((r) => String(r.id)).join(',')})&deleted_at=is.null&select=request_id,author_kind,created_at&order=created_at.desc&limit=500`).catch(() => null) : Promise.resolve(null),
+        sup.length ? svc(`presence_support_messages?site_id=eq.${site.id}&request_id=in.(${sup.map((r) => String(r.id)).join(',')})&deleted_at=is.null&select=request_id,author,author_kind,created_at&order=created_at.desc&limit=500`).catch(() => null) : Promise.resolve(null),
         pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,client_id,client_visible`) : Promise.resolve(null),
         // Sales review B2 (Nov 2026): a request filed before the stamp existed, by a customer tied to
         // their workspace by email, matched nobody and read "Support request". Resolve and stamp it once
@@ -744,7 +758,9 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         try {
           const mr = mr0;
           if (mr && mr.ok && Array.isArray(mr.json)) {
-            supClientAt = newestClientMessageAt(mr.json as any[]);
+            // builder item 1041: whose word was last goes by who asked, not by the kind of sign-in; an owner's own answer left it under Needs reply
+            const asked = new Map(sup.map((x: any) => [String(x.id), x.requester]));
+            supClientAt = newestClientMessageAt((mr.json as any[]).map((m) => ({ ...m, author_kind: replySide(m, asked.get(String(m.request_id))) })));
             // the newest message by anyone: a support row's time is real activity, not updated_at (portal walk, Nov 8)
             for (const m of mr.json as any[]) { const k = String(m.request_id || ''), at = String(m.created_at || ''); if (k && at && !(supAnyAt[k] > at)) supAnyAt[k] = at; }
           }
@@ -835,7 +851,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     } catch { /* best-effort — the inbox still renders without this section */ }
     return { rows: client_messages, more: client_messages_more };
   })();
-  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: noticeHeadline(n), body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind, n.body), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
+  const notices = (await withDeals(site.id, await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[])))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: noticeHeadline(n), body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind, n.body), priority: noticePriority(n.kind, n.period), ...(n.deal_id ? { deal_id: n.deal_id } : {}), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
 
   // FIX 1: a synthetic "new enquiries" row so a brand-new website lead reaches the
   // bell popup + the Inbox the same way every other needs-you item does — nothing
@@ -903,10 +919,10 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         const s = links[0].agency_site_id; const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954
         const [seen, ev] = await Promise.all([
           svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + site.client_id)}&select=last_seen_at&limit=1`),
-          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
+          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
         ]);
         const lastSeen = ((seen.json as any[]) || [])[0]?.last_seen_at || null;
-        const unread = (((ev.json as any[]) || [])).filter((e) => !lastSeen || String(e.created_at) > String(lastSeen)).length;
+        const unread = await (await import('../lib/news_now.ts')).newsCount(String(s), (ev.json as any[]) || [], lastSeen);   // builder 1039: the same lines the bell shows
         if (unread > 0) notices.unshift({ id: 'bridge-updates', kind: 'client_updates', period: null, dismissible: false, tier: 'needs_you', priority: false, headline: unread === 1 ? 'An update from your studio' : `${unread} updates from your studio`, body: 'New activity on your project — messages, files, or something to approve.', href: '/client.html' });
       }
     } catch { /* best-effort — the bell still works without this row */ }

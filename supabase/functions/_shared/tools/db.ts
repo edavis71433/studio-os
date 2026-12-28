@@ -3,6 +3,8 @@
 // with the service key. The tool_* tables grant nothing to anon (0136), so this
 // is the only way in.
 
+import { withoutHalves } from '../half_emoji.ts';
+
 const SB_URL = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
 const SB_SERVICE = () => Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
@@ -16,7 +18,7 @@ const headers = (extra: Record<string, string> = {}) => ({
 });
 
 async function call(path: string, init: RequestInit): Promise<Response> {
-  return await fetch(`${SB_URL()}/rest/v1/${path}`, { ...init, signal: AbortSignal.timeout(10_000) });
+  return await fetch(`${SB_URL()}/rest/v1/${path}`, { ...withoutHalves(init), signal: AbortSignal.timeout(10_000) });
 }
 
 export async function select<T = Record<string, unknown>>(path: string): Promise<T[]> {

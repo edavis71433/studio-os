@@ -11,15 +11,15 @@
 //
 // Pure: agency/saved_pages.ts and routes/saved_pages.ts do the reads and writes.
 import { mediaIdsIn } from './dam.ts';
-import { swapIds, swapName, formsForCopy, MAX_LAYOUT_MEDIA } from './site_layout.ts';
-import type { LayoutMedia, LayoutLibraryItem, CopiedRecord } from './site_layout.ts';
+import { swapIds, swapName, formsForCopy, joinCopied, photosLeft, MAX_LAYOUT_MEDIA } from './site_layout.ts';
+import type { LayoutMedia, LayoutLibraryItem, CopiedRecord, PhotosLeft } from './site_layout.ts';
 import { PAGE_SLUG_RE, RESERVED_PAGE_SLUGS, collectBlockIds, regenerateBlockIds } from './page_ops.ts';
 import { purposeOf } from './page_layouts.ts';
-import { PAGES_MAX, fullSentence } from './site_limits.ts';   // builder item 527
+import { PAGES_MAX, SECTIONS_MAX, fullSentence } from './site_limits.ts';   // builder items 527 and 1193
+import { addressOf } from '../../_shared/letters.ts';
 import type { PagePurpose } from './page_layouts.ts';
 
 export const MAX_SAVED_PAGES = 100;   // per studio, like its templates and starter kits
-export const MAX_PAGE_SECTIONS = 32;  // a page holds at most 32 sections
 const MAX_PAGES = PAGES_MAX;          // builder item 527: the pages of its own a site holds (lib/site_limits.ts)
 const SLUG_MAX = 40;
 
@@ -31,7 +31,7 @@ export interface SavedPagePayload {
   library: LayoutLibraryItem[];   // the saved sections it links to
   media: LayoutMedia[];           // its photos, copied into the studio's own folder
   outline: string[];              // its section types in order, for the picture in Add a page
-  summary: { sections: number; photos: number };
+  summary: { sections: number; photos: number } & PhotosLeft;   // and the photos that stayed behind (builder item 1193)
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -76,50 +76,54 @@ export function pageMediaIds(blocks: unknown[], library: Array<{ payload: unknow
 export function outlineOf(blocks: unknown[], library: LayoutLibraryItem[] = []): string[] {
   const kind = new Map(library.map((it) => [String(it.id).toLowerCase(), isObj(it.payload) ? String(it.payload.type || '') : '']));
   return blocks.filter(isObj).map((b) => (b.type === 'linked' ? kind.get(String(b.ref || '').toLowerCase()) || 'linked' : String(b.type || '')))
-    .filter((t) => /^[a-z_]{2,30}$/.test(t)).slice(0, MAX_PAGE_SECTIONS);
+    .filter((t) => /^[a-z_]{2,30}$/.test(t)).slice(0, SECTIONS_MAX);
 }
 
 /** The payload kept for a saved page. Pure. */
-export function buildSavedPayload(input: { title: string; from_name: string; blocks: unknown[]; library: LayoutLibraryItem[]; media: LayoutMedia[] }): SavedPagePayload {
-  const blocks = input.blocks.filter(isObj).slice(0, MAX_PAGE_SECTIONS);
+export function buildSavedPayload(input: { title: string; from_name: string; blocks: unknown[]; library: LayoutLibraryItem[]; media: LayoutMedia[]; left?: PhotosLeft }): SavedPagePayload {
+  const blocks = input.blocks.filter(isObj).slice(0, SECTIONS_MAX);
   const media = input.media.slice(0, MAX_LAYOUT_MEDIA);
   return {
     v: 1, title: cleanSavedName(input.title) || 'A page', from_name: String(input.from_name || '').trim().slice(0, 120),
     blocks, library: input.library, media, outline: outlineOf(blocks, input.library),
-    summary: { sections: blocks.length, photos: media.length },
+    summary: { sections: blocks.length, photos: media.length, ...input.left },
   };
 }
+
+/** What a stored summary says stayed behind when the page was saved. Pure. */
+const leftIn = (sum: unknown): PhotosLeft => (isObj(sum) ? photosLeft(Number(sum.photos_over) || 0, Number(sum.photos_failed) || 0) : {});
 
 /** A stored payload, read safely: anything malformed is null. Pure. */
 export function normalizePayload(raw: unknown): SavedPagePayload | null {
   if (!isObj(raw) || !Array.isArray(raw.blocks)) return null;
   const media = (Array.isArray(raw.media) ? raw.media : []).filter((m) => isObj(m) && typeof m.id === 'string' && typeof m.storage_path === 'string') as unknown as LayoutMedia[];
   const library = (Array.isArray(raw.library) ? raw.library : []).filter((it) => isObj(it) && typeof it.id === 'string') as unknown as LayoutLibraryItem[];
-  const blocks = raw.blocks.filter(isObj).slice(0, MAX_PAGE_SECTIONS);
+  const blocks = raw.blocks.filter(isObj).slice(0, SECTIONS_MAX);
   return {
     v: 1, title: cleanSavedName(raw.title) || 'A page', from_name: String(raw.from_name || '').slice(0, 120),
     blocks, library, media: media.slice(0, MAX_LAYOUT_MEDIA), outline: outlineOf(blocks, library),
-    summary: { sections: blocks.length, photos: Math.min(media.length, MAX_LAYOUT_MEDIA) },
+    summary: { sections: blocks.length, photos: Math.min(media.length, MAX_LAYOUT_MEDIA), ...leftIn(raw.summary) },
   };
 }
 
 /** What the list says about one saved page: never its sections or photos. Pure. */
 export function savedPageRow(r: Record<string, unknown>) {
-  const outline = Array.isArray(r.outline) ? (r.outline as unknown[]).map(String).filter((t) => /^[a-z_]{2,30}$/.test(t)).slice(0, MAX_PAGE_SECTIONS) : [];
+  const outline = Array.isArray(r.outline) ? (r.outline as unknown[]).map(String).filter((t) => /^[a-z_]{2,30}$/.test(t)).slice(0, SECTIONS_MAX) : [];
   const sum = isObj(r.summary) ? r.summary : {};
   return {
     id: String(r.id || ''), name: String(r.name || ''), purpose: purposeOf(r.purpose) || 'introduce',
     from_name: String(r.from_name || ''), created_at: String(r.created_at || ''), created_by: String(r.created_by || ''),
-    outline, summary: { sections: Number(sum.sections) || outline.length, photos: Number(sum.photos) || 0 },
+    outline, summary: { sections: Number(sum.sections) || outline.length, photos: Number(sum.photos) || 0, ...leftIn(sum) },
   };
 }
 
 /** The new page's address: the one asked for when it is free, else one made from its
- *  name, bumped past the site's own pages and the template's built-in ones. Pure. */
+ *  name, bumped past the site's own pages and the template's built-in ones. '' when its
+ *  name has no letters an address can use (builder item 970; it was "page"). Pure. */
 export function newPageSlug(asked: unknown, title: string, taken: Set<string>): string {
   const want = String(asked ?? '').trim().toLowerCase();
-  const fromTitle = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SLUG_MAX) || 'page';
-  const base = (PAGE_SLUG_RE.test(want) && want.length <= SLUG_MAX ? want : fromTitle).slice(0, SLUG_MAX - 3);
+  const base = addressOf(PAGE_SLUG_RE.test(want) && want.length <= SLUG_MAX ? want : title, SLUG_MAX - 3);
+  if (!base) return '';
   let slug = base, n = 1;
   while (taken.has(slug) || RESERVED_PAGE_SLUGS.has(slug)) slug = `${base}-${++n}`;
   return slug;
@@ -127,7 +131,7 @@ export function newPageSlug(asked: unknown, title: string, taken: Set<string>): 
 
 export type LandResult =
   | { pages: unknown[]; nav: unknown[] | null; page: { slug: string; title: string; blocks: unknown[] } }
-  | { error: 'page_limit'; message: string };
+  | { error: 'page_limit' | 'address_needed'; message: string };
 
 /** The site's pages with the saved page added at the end, its stable ids made new so it
  *  never shares a form's or a section's id with the site, its photos and saved sections
@@ -139,6 +143,7 @@ export function landSavedPage(settings: { blocks?: unknown; pages?: unknown; nav
   if (pages.length >= MAX_PAGES) return { error: 'page_limit', message: fullSentence(MAX_PAGES, 'pages of its own') };
   const title = cleanSavedName(opts.title).slice(0, 60) || payload.title.slice(0, 60);
   const slug = newPageSlug(opts.slug, title, new Set(pages.map((p) => String(p.slug || ''))));
+  if (!slug) return { error: 'address_needed', message: 'This page’s name has no letters from a to z, so its address can’t be made from it. Type a short address for it, like about-us. Nothing was added.' };
   const taken = collectBlockIds(settings.blocks, ...pages.map((p) => p.blocks));
   // builder item 512: a form lands without the old business's alert addresses and thank-you link
   const blocks = regenerateBlockIds(swapName(swapIds(formsForCopy(payload.blocks), opts.map), payload.from_name, opts.toName), taken);
@@ -151,12 +156,6 @@ export function landSavedPage(settings: { blocks?: unknown; pages?: unknown; nav
 /** The copy record after a saved page lands: its sections and photos join what is still
  *  waiting to be changed or kept. A record the studio already kept starts again with only
  *  the new page, so what was kept stays kept. Pure. */
-export function addToCopied(existing: CopiedRecord | null, from: string, at: string, prints: string[], media: string[]): CopiedRecord {
-  if (!existing || existing.kept) return { from: from.slice(0, 120), at, sections: [...new Set(prints)].slice(0, 400), media: [...new Set(media)].slice(0, MAX_LAYOUT_MEDIA * 2), kept: false };
-  return {
-    from: existing.from || from.slice(0, 120), at,
-    sections: [...new Set([...existing.sections, ...prints])].slice(0, 400),
-    media: [...new Set([...existing.media, ...media])].slice(0, MAX_LAYOUT_MEDIA * 2),
-    kept: false,
-  };
+export function addToCopied(existing: CopiedRecord | null, from: string, at: string, prints: string[], media: string[], ways: string[] = []): CopiedRecord {
+  return joinCopied(existing, from, at, { sections: prints, media, ways });
 }

@@ -81,13 +81,47 @@ const filtered = await call('/projects?status=active');
 ok('projects filter by status=active includes it', filtered.ok && (filtered.body?.data || []).some((x) => x.id === projectId));
 
 // ── idempotent convert→project handoff ──
+// Sales item 476: the project's name is read by its client, so it is never the deal's title, the studio's own label. It is
+// the work as their proposal names it, else the customer's own name, else "New project" (lib/client_words.ts
+// projectNameForDeal). Its reads say nothing when they fail and leave the last of these, so each one is met here
+// on the real tables with a name only it can give.
 const contact = await call('/sales/contacts', 'POST', { name: 'Handoff Co', email: `${tag}@example.com` });
 const deal = await call('/sales/deals', 'POST', { title: `${tag} handoff deal`, contact_id: contact.body?.data?.id });
 const dealId = deal.body?.data?.id;
+const said = (r) => `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`;
 const h1 = await call('/projects', 'POST', { deal_id: dealId });
-ok('handoff: create-from-deal makes a project named after the deal', h1.status === 201 && h1.body?.data?.deal_id === dealId && h1.body?.data?.name?.includes(tag));
+ok('handoff: create-from-deal makes a project on that deal', h1.status === 201 && h1.body?.data?.deal_id === dealId, said(h1));
+ok('handoff: …which doesn’t carry the deal’s title', !!h1.body?.data?.name && !h1.body.data.name.includes(tag), said(h1));
+ok('handoff: …and is called "New project" while nobody is a customer yet and no proposal is out', h1.body?.data?.name === 'New project', said(h1));
 const h2 = await call('/projects', 'POST', { deal_id: dealId });
-ok('handoff: idempotent — re-create returns the SAME project (no duplicate)', h2.ok && h2.body?.idempotent === true && h2.body?.data?.id === h1.body?.data?.id);
+ok('handoff: idempotent — re-create returns the SAME project (no duplicate), its name unchanged', h2.ok && h2.body?.idempotent === true && !!h2.body?.data?.id && h2.body.data.id === h1.body?.data?.id && h2.body.data.name === 'New project', said(h2));
+
+// a proposal with a title of its own: a draft is nobody's yet, and one that is out names the work
+const work = 'A new website for Handoff Co';
+const deal2 = (await call('/sales/deals', 'POST', { title: `${tag} second deal`, contact_id: contact.body?.data?.id })).body?.data?.id;
+const paper = await call(`/sales/deals/${deal2}/proposals`, 'POST', { title: work, line_items: [{ label: 'Website', qty: 1, unit_cents: 200000 }] });
+const d2a = await call('/projects', 'POST', { deal_id: deal2 });
+ok('handoff: a proposal still in draft names nothing', paper.status === 201 && d2a.status === 201 && d2a.body?.data?.name === 'New project', said(d2a));
+const gone = await call(`/projects/${d2a.body?.data?.id}`, 'DELETE');
+const paperOut = await call(`/sales/proposals/${paper.body?.data?.id}/send`, 'POST', {});
+const d2b = await call('/projects', 'POST', { deal_id: deal2 });
+ok('handoff: with the proposal out, a new project carries the proposal’s own title', gone.ok && paperOut.ok && d2b.status === 201 && d2b.body?.data?.name === work, said(d2b));
+const d2c = await call('/projects', 'POST', { deal_id: deal2 });
+ok('handoff: …and asked again, the same project comes back under that title', d2c.ok && d2c.body?.idempotent === true && !!d2c.body?.data?.id && d2c.body.data.id === d2b.body?.data?.id && d2c.body.data.name === work, said(d2c));
+
+// a customer, and no proposal: their own name, kept also when the studio called the deal the same (then it asks who
+// the studio has for them, so both of those reads are met here)
+const shop = `${tag} Bakery`;
+const buyer = await call('/sales/contacts', 'POST', { name: 'Handoff Buyer', email: `${tag}-shop@example.com`, company: shop });
+const deal3 = (await call('/sales/deals', 'POST', { title: shop, contact_id: buyer.body?.data?.id })).body?.data?.id;
+for (const to of ['qualified', 'proposal', 'contract']) await call(`/sales/deals/${deal3}/stage`, 'POST', { to });
+const won = await call(`/sales/deals/${deal3}/convert`, 'POST', {});
+const first = won.body?.data?.project_id;
+const theirs = first ? await call(`/projects/${first}`) : { status: 0, body: {} };
+ok('handoff: a customer’s project is called by their own name', won.ok && won.body?.data?.name === shop && theirs.body?.data?.project?.name === shop, `${said(won)} ${said(theirs)}`);
+const away = first ? await call(`/projects/${first}`, 'DELETE') : { ok: false };
+const again = await call('/projects', 'POST', { deal_id: deal3 });
+ok('handoff: …and so is the next one, when the first was deleted', away.ok && again.status === 201 && again.body?.data?.id !== first && again.body?.data?.name === shop, said(again));
 
 // ── a foreign id is not reachable ──
 const foreign = await call('/projects/00000000-0000-4000-8000-000000000000');

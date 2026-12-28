@@ -26,7 +26,7 @@ const record = (answer) => {
     apiAg: async (path) => { p.asked.push(path); if (answer instanceof Error) throw answer; return answer; },
     ddsMoney: (cents) => '$' + cents / 100, ddsAmount: { soFar: () => 0 }, ddsTax: { on: () => 0 }, recTodayYmd: () => '2026-12-22', callName: (n) => n, paintTax: nothing, docLine: () => '', docLines: () => [], leftOfProposal: () => null, leftToBill: () => null, moneyBackWords: () => [], costsWaiting: () => 0, finishing: () => null, costsWords: () => '',
     // the agreement's own words are sales-docs' work: here, only whose name goes into them
-    agreementKit: async () => true, coveredProposals: (list) => list, dealParts: () => null, propTotals: () => ({ total: 100, meta: {} }), agreementFromProposal: () => '{{studio}} and {{client}}', planIntoAgreement: plain, dealForDocs: nothing, docTz: nothing, docPlaceholderValues: (deal, c, studio) => ({ studio, client: c.name }),
+    agreementKit: async () => true, coveredProposals: (list) => list, dealParts: () => null, propTotals: () => ({ total: 100, meta: {} }), agreementFromProposal: () => '{{studio}} and {{client}}', agreementTitle: () => 'Service agreement', planIntoAgreement: plain, dealForDocs: nothing, docTz: nothing, docPlaceholderValues: (deal, c, studio) => ({ studio, client: c.name }),
     fillDocPlaceholders: (text, v) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => v[k]), openConDlg: (o) => { p.agreement = o.text; },
   } }));
   /** What the form says after "From": the moment it opens, and once the server has answered. */

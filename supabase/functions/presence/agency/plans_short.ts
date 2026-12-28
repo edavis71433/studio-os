@@ -3,7 +3,7 @@ import { readAll } from '../lib/db.ts';
 import { planShort } from '../lib/next_step.ts';
 import { linesWithPlan } from '../lib/proposal_page.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { customersOfDeals } from '../lib/customer_invoices.ts';
+import { customersOfDealsForStudio } from '../lib/customer_invoices.ts';
 
 /** Sales item 374: deals whose retainer bills less than the plans they accepted, customers' deals too (a second plan is
  *  most often a customer's). lib/next_step.ts planShort decides, as on the deal. Null when it can't be read. */
@@ -18,7 +18,7 @@ export async function readPlansShort(siteId: string): Promise<Array<{ deal_id: s
     const [props, recs, whose] = await Promise.all([
       of('presence_proposals?status=eq.accepted&select=id,deal_id,status,line_items,page,decided_at,created_at,deleted_at', 'proposals'),
       of('presence_recurring_invoices?status=eq.active&select=id,deal_id,status,every,amount_cents,created_at,deleted_at', 'recurring invoices'),
-      customersOfDeals(siteId, deals),   // sales item 395: a job nobody has started is its customer's too
+      customersOfDealsForStudio(siteId, deals),   // sales items 395, 453: a job nobody has started is its customer's too
     ]);
     if (!whose) return null;
     return deals.flatMap((d) => {

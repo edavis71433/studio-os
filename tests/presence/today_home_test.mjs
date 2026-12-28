@@ -157,6 +157,7 @@ const BILLING={invoices:[
 ok('projectWord: every known status in words; unknown ones lose their underscores',
   projectWord('active')==='In progress' && projectWord('on_hold')==='On hold'
   && projectWord('complete')==='Done' && projectWord('archived')==='Closed'
+  && projectWord('ended')==='Ended'   // builder item 1084: a project under way when their work with the studio ended
   && projectWord('some_new_state')==='some new state');
 // ═══ builder item 452: an invoice the client said they paid another way needs nothing more from them ═══
 {

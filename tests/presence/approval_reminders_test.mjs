@@ -79,15 +79,15 @@ const { approvalReminderDue, approvalReminderCopy, cleanDueDate, dueDateText, da
   const cd = read('supabase/functions/presence/routes/client_delivery.ts');
   ok('B1: a deliverable subject is looked up with project_id=eq.${projectId} (a file from another project is refused)', /presence_deliverables\?id=eq\.\$\{subjectId\}&project_id=eq\.\$\{projectId\}&site_id=eq\.\$\{siteId\}/.test(pd));
   ok('B2: subjectVersion is handed the project id', /subjectVersion\(site\.id, projectId, b\.subject_type/.test(pd));
-  ok('B3: a deliverable approval defaults its title to the file\'s', /const title = clean\(b\.title, 200\) \|\| ver\.title/.test(pd));
+  ok('B3: a deliverable approval defaults its title to the file\'s', /const said = asKept\(\{ title: clean\(b\.title, 200\)/.test(pd) && /const title = said\.title \|\| ver\.title/.test(pd));
   ok('B4: due_date is cleaned (cleanDueDate) and a bad one is refused with 422', /cleanDueDate\(b\.due_date\)/.test(pd) && /The due date needs to be a real date/.test(pd));
   ok('B5: due_date is written on the approval row only when given', /if \(dueDate\) row\.due_date = dueDate;/.test(pd));
   ok('B6: pre-0135 degrade — a 400 naming due_date retries the insert without it', /ins\.status === 400 && \/due_date\/\.test\(ins\.text/.test(pd) && /delete row\.due_date;/.test(pd));
   // builder item 675: once the new one has saved (id=neq.<new>), so a failed save leaves the old ask waiting
   ok('B7: the prior PENDING approval on the same subject is still superseded', /status=eq\.pending&id=neq\.\$\{a\.id\}\$\{older\}`, \{ method: 'PATCH'[\s\S]{0,40}status: 'superseded'/.test(pd));
   ok('B8: the "Needs your OK — {title}" email carries the due date when set', /`Needs your OK — \$\{title\}`/.test(pd) && /They’d like your answer by <strong>\$\{dueDateText\(String\(a\.due_date\)\)\}<\/strong>/.test(pd) && /\$\{when\}<p>Nothing goes ahead without you/.test(pd));
-  ok('B9: the ONE approvals read (loadApprovals) selects due_date and retries without it', /export async function loadApprovals/.test(pj) && /select=\$\{cols\},due_date`\);\s*if \(withDue\.ok\) return rows\(withDue\);/.test(pj) && /select=\$\{cols\}`\)\);/.test(pj));
-  ok('B9a: … but ONLY on the missing-column signal naming due_date (follow-up to #49) — any other failure returns as it is', /if \(!missingColumnSignal\(withDue\.json, withDue\.text, 'due_date'\)\) return rows\(withDue\);/.test(pj) && /import \{ missingColumnSignal \} from '\.\.\/lib\/inbound_email\.ts';/.test(pj));
+  ok('B9: the ONE approvals read (loadApprovals) selects due_date and retries without it', /export async function loadApprovals/.test(pj) && /select=\$\{cols\},due_date`\);\s*if \(withDue\.ok\) return read\(withDue\);/.test(pj) && /select=\$\{cols\}`\)\);/.test(pj));
+  ok('B9a: … but ONLY on the missing-column signal naming due_date (follow-up to #49) — any other failure returns as it is', /if \(!missingColumnSignal\(withDue\.json, withDue\.text, 'due_date'\)\) return read\(withDue\);/.test(pj) && /import \{ missingColumnSignal \} from '\.\.\/lib\/inbound_email\.ts';/.test(pj));
   ok('B10: GET /projects/:id returns subject_type, subject_id (+ due_date) via loadApprovals', /loadApprovals\(`project_id=eq\.\$\{id\}&site_id=eq\.\$\{site\.id\}[^`]*`, 'id,subject_type,subject_id,title/.test(pj));
   ok('B11: GET /client/projects/:id returns subject_type, subject_id (+ due_date) via loadApprovals', /loadApprovals\(`project_id=eq\.\$\{id\}&site_id=eq\.\$\{s\}&deleted_at=is\.null&client_visible=is\.true[^`]*`, 'id,subject_type,subject_id,title/.test(cd));
   ok('B12: the client decide route is untouched (status=pending AND content_hash guard)', /status=eq\.pending&content_hash=eq\.\$\{a\.content_hash\}/.test(cd));

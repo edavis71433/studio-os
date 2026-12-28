@@ -22,8 +22,8 @@
 import { withTax, taxOn, NO_RATE } from '../lib/invoice_tax.ts';   // builder item 839
 import { studioTaxRate } from '../lib/tax_rate.ts';
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
-import { raiseNotice, clearNoticePrefix } from '../lib/notice.ts';
+import { svc, mustRows, ReadFailed } from '../lib/db.ts';
+import { raiseNotice, raiseNoticeDetailed, clearNoticePrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink } from '../commerce/stripe.ts';
 import { stampFirstSent, dropUnheldLink, payWords } from '../lib/pay_link.ts';
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
@@ -56,9 +56,21 @@ export const pausePeriod = (dealId: string, id: string, on: string) => `recurpau
 export const linkPeriod = (dealId: string, id: string, on: string) => `recurlink:${dealId}:${id}:${on}`;
 export const pausePeriodPrefix = (dealId: string, id: string) => `recurpause:${dealId}:${id}:`;
 
+/** One schedule, or null when it isn't there. A read that failed stops the press with "try again" (sales item 455): it said
+ *  "That recurring invoice isn't here". */
 async function loadSchedule(siteId: string, id: string): Promise<any | null> {
   if (!UUID_RE.test(id)) return null;
-  return rows(await svc(`presence_recurring_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${COLS}&limit=1`))[0] || null;
+  return mustRows<any>(await svc(`presence_recurring_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${COLS}&limit=1`).catch(() => null), 'this recurring invoice')[0] || null;
+}
+/** A press's change to one: the row as it is now, or null when it had changed meanwhile. When no answer came to the save, what is
+ *  there now says whether it went through, so nobody reads "changed a moment ago" about their own press, or presses Skip twice. */
+async function change(siteId: string, id: string, where: string, patch: Record<string, unknown>): Promise<any | null> {
+  const r = await svc(`presence_recurring_invoices?id=eq.${id}&site_id=eq.${siteId}&${where}&select=${COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }).catch(() => null);
+  if (r?.ok) return rows(r)[0] || null;
+  if (r?.status === 409) return null;   // the same one is there already (0601)
+  const now = await loadSchedule(siteId, id).catch(() => { throw new ReadFailed('this recurring invoice', 0, 'We couldn’t tell whether that went through. Reload the page and take a look before you press it again.'); });
+  if (now && Object.entries(patch).every(([k, v]) => (k.endsWith('_at') ? Date.parse(now[k]) === Date.parse(String(v)) : now[k] === v))) return now;
+  throw new ReadFailed('the save', r?.status ?? 0, 'That didn’t save. Please try again.');
 }
 /** The deal page's read: every schedule on the deal that hasn't ended, plus
  *  the ended ones from the last 60 days, newest first. [] before APPLY-0145. */
@@ -70,13 +82,14 @@ export async function recurringForDeal(siteId: string, dealId: string): Promise<
 }
 /** The studio's time zone (the site's location, else Pacific — localClock's default). */
 async function zoneOf(siteId: string): Promise<string> {
-  try { return String(rows(await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&limit=1`))[0]?.timezone || ''); } catch { return ''; }
+  return String(mustRows<any>(await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&limit=1`).catch(() => null), 'your time zone')[0]?.timezone || '');
 }
-async function contactOf(siteId: string, deal: any): Promise<{ email: string; who: string }> {
+/** `known`: the name read a moment ago, for when this read fails. */
+async function contactOf(siteId: string, deal: any, known = ''): Promise<{ email: string; who: string }> {
   try {
     const c = deal?.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,email,company&limit=1`))[0] : null;
-    return { email: String(c?.email || ''), who: String(c?.company || c?.name || deal?.title || '') };
-  } catch { return { email: '', who: String(deal?.title || '') }; }
+    return { email: String(c?.email || ''), who: String(c?.company || c?.name || known || deal?.title || '') };
+  } catch { return { email: '', who: String(known || deal?.title || '') }; }
 }
 /** The deal a schedule is on: null when it was removed, undefined when that couldn't be read just now. One refused read must
  *  never end a schedule for good. */
@@ -100,10 +113,11 @@ async function cantBill(siteId: string, dealId: string, noEmail: string, then: s
 // The heads-up is news, not an ask: once it's wrong (sent, skipped, paused,
 // changed) it is removed outright rather than dismissed, so its key is free and
 // the sweep raises a fresh one if that date is still coming (after Resume or Change).
-// The line that says its payment link can't be made goes with it, for the same reasons.
-async function clearHeadsUp(clientId: string | null, s: any): Promise<void> {
+// The line that says its payment link can't be made goes with it, for the same reasons. `went`: and the one that says it paused,
+// written by a run whose pause was never saved.
+async function clearHeadsUp(clientId: string | null, s: any, went = false): Promise<void> {
   if (!clientId || !s?.next_on) return;
-  await svc(`presence_plan_notices?client_id=eq.${clientId}&kind=in.(invoice_upcoming,deal_followup)&period=in.(${encodeURIComponent(`"${headsUpPeriod(s.deal_id, s.id, s.next_on)}","${linkPeriod(s.deal_id, s.id, s.next_on)}"`)})`, { method: 'DELETE' }).catch(() => {});
+  await svc(`presence_plan_notices?client_id=eq.${clientId}&kind=in.(invoice_upcoming,deal_followup)&period=in.(${encodeURIComponent(`"${headsUpPeriod(s.deal_id, s.id, s.next_on)}","${linkPeriod(s.deal_id, s.id, s.next_on)}"${went ? `,"${pausePeriod(s.deal_id, s.id, s.next_on)}"` : ''}`)})`, { method: 'DELETE' }).catch(() => {});
 }
 
 // ═══ SEND ONE (the sweep, and Start with a first date of today) ═══
@@ -135,13 +149,20 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     return { result: 'stopped' };
   }
   const pause = async (reason: PauseReason, how = ''): Promise<SendOutcome> => {
+    // the studio is told first (sales item 455). Paused, no run looks at it again: when its line couldn't be written after that,
+    // the studio stopped billing and never knew. Not written, it isn't paused either, and the next run does both
+    const copy = pauseNoticeCopy(reason, String(deal.title || ''), how);
+    const told = !ctx.clientId ? 'exists' : await raiseNoticeDetailed({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: pausePeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body });
+    if (told === 'failed') return { result: 'failed' };
     const it = `presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}`;
     const up = await svc(`${it}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'paused', paused_reason: reason }) }).catch(() => null);
-    // not heard: it may be paused all the same, and then the studio still has to be told, or nobody would be
-    if (!up?.ok && !rows(await svc(`${it}&status=eq.paused&paused_reason=eq.${reason}&select=id&limit=1`).catch(() => ({ json: null })))[0]) return { result: 'failed' };
-    if (up?.ok && !rows(up)[0]) return { result: 'skipped' };   // someone paused or stopped it a moment ago
-    const copy = pauseNoticeCopy(reason, String(deal.title || ''), how);
-    if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: pausePeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body });
+    if (!up?.ok || !rows(up)[0]) {
+      // not saved, saved and not heard, or somebody paused or stopped it a moment ago: how it is now says which, and whether the line is so
+      const now = await svc(`${it}&select=status,paused_reason&limit=1`).catch(() => null), is = now?.ok ? rows(now)[0] : null;
+      const so = is?.status === 'paused' && is.paused_reason === reason;
+      if (now?.ok && !so && told === 'created') await svc(`presence_plan_notices?client_id=eq.${ctx.clientId}&kind=eq.deal_followup&period=eq.${encodeURIComponent(pausePeriod(s.deal_id, s.id, s.next_on))}`, { method: 'DELETE' }).catch(() => {});
+      if (up?.ok || !so) return { result: up?.ok ? 'skipped' : 'failed' };
+    }
     await clearHeadsUp(ctx.clientId, s);
     await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'paused', reason, recurring_id: s.id, title: s.title } });
     return { result: 'paused', reason };
@@ -153,7 +174,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   if (to.kind === 'unread') return { result: 'failed' };
   if (to.kind === 'removed') return pause('removed', await back(s.site_id, to, 'resume it on the deal'));
   if (!to.email) return pause('no_email');
-  const { who } = await contactOf(s.site_id, deal);
+  const { who } = await contactOf(s.site_id, deal, to.name);
 
   // 2. the invoice for this date (a retry finds the one already made)
   const INV = 'id,title,description,amount_cents,status,processing_since,due_date,recurring_on,stripe_url,first_sent_at,created_at';
@@ -227,8 +248,10 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
     else {
       emailFailed = true;
-      await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'email_failed', recurring_id: s.id, invoice_id: inv.id, title: s.title } });
-      if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: `recuremail:${s.deal_id}:${s.id}:${s.next_on}`, headline: `${inv.title} didn’t reach ${who || 'the client'}`, body: 'The invoice was made, but the email didn’t go out. Open the deal and send it again.' });
+      // told first, and only then on to the next date: nothing looks at this one again after that (sales item 455)
+      const told = !ctx.clientId ? 'created' : await raiseNoticeDetailed({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: `recuremail:${s.deal_id}:${s.id}:${s.next_on}`, headline: `${inv.title} didn’t reach ${who || 'the client'}`, body: 'The invoice was made, but the email didn’t go out. Open the deal and send it again.' });
+      if (told === 'failed') return { result: 'failed', invoice_id: inv.id };
+      if (told === 'created') await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'email_failed', recurring_id: s.id, invoice_id: inv.id, title: s.title } });
     }
   }
 
@@ -236,7 +259,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   const next = afterSend({ next_on: s.next_on, anchor_day: Number(s.anchor_day), every: s.every as RecurringEvery, times: s.times == null ? null : Number(s.times), sent_count: Number(s.sent_count) || 0 });
   const adv = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&next_on=eq.${s.next_on}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(next) });
   if (rows(adv)[0]) {
-    await clearHeadsUp(ctx.clientId, s);
+    await clearHeadsUp(ctx.clientId, s, true);
     if (next.status === 'finished') await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'finished', recurring_id: s.id, title: s.title } });
   }
   return { result: emailFailed ? 'failed' : 'sent', invoice_id: inv.id, emailed };
@@ -273,16 +296,19 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
     const clientId = clientOf.get(String(s.site_id)) || null;
     if (headsUpDue(s, local.ymd) && clientId) {
       const period = headsUpPeriod(s.deal_id, s.id, s.next_on), raised = up.get(period);
-      // one that's up stays as it is, unless it has tax: the rate in Settings can go, or come back, before the day
-      if (!upQ?.ok || (raised && (s.taxed !== true || raised.status !== 'active'))) continue;
+      // one that's up says what the day will bring: somebody can come off the contact list before it, or be back on it (sales item 494),
+      // and so can the rate in Settings, for one with tax. Put away, it stays away
+      if (!upQ?.ok || (raised && raised.status !== 'active')) continue;
       try {
+        const to = await billedTo(s.site_id, s.deal_id), off = to.kind === 'removed';
+        // off the list before there was a line: it pauses on the day and says so then
+        if (to.kind === 'unread' || (off && !raised) || (raised && s.taxed !== true && off === /^Won’t/.test(raised.headline))) continue;
         const deal = await dealOf(s.site_id, s.deal_id);
         if (!deal) continue;   // a removed deal: its schedule ends on the day instead
-        if (['removed', 'unread'].includes((await billedTo(s.site_id, s.deal_id)).kind)) continue;   // off the contact list: it won't go out, it pauses on the day
-        const { who } = await contactOf(s.site_id, deal);
+        const { who } = await contactOf(s.site_id, deal, to.name);
         const rate = s.taxed === true ? await studioTaxRate(String(s.site_id)) : null;
         if (rate && !rate.ok) continue;   // the next tick says it, with the right total
-        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who, no_rate: !!rate?.ok && !rate.rate });
+        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who, no_rate: !!rate?.ok && !rate.rate, off: off ? `${to.name || to.email || 'Your client'} is off your contact list, so it will pause instead. If it should go, ${await back(s.site_id, to, 'it goes out as planned')}` : '' });
         if (raised) {
           const say = { headline: copy.headline.slice(0, 200), body: copy.body.slice(0, 1000) };
           if (raised.headline !== say.headline) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.invoice_upcoming&period=eq.${encodeURIComponent(period)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify(say) });
@@ -321,32 +347,34 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
   const no = later ? null : await cantBill(site.id, dealId, 'Add the client’s email to this deal first — each invoice goes to them by email.', 'start', cors);
   if (no) return no;
   // a double-tap must never start two of the same schedule
-  const same = await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`);
-  if (!same.ok && tableMissing(same)) return needsUpdate(cors);
+  const same = await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`).catch(() => null);
+  if (same && !same.ok && tableMissing(same)) return needsUpdate(cors);
   // builder item 839: a schedule that adds tax needs a rate to add
   if (v.value.taxed) { const no = await taxRefusal(site.id, cors); if (no) return no; }
-  const twin = rows(same).find((s) => s.title === v.value.title && Number(s.amount_cents) === v.value.amount_cents && s.every === v.value.every);
+  const twin = mustRows<any>(same, 'the recurring invoices on this deal').find((s) => s.title === v.value.title && Number(s.amount_cents) === v.value.amount_cents && s.every === v.value.every);
   if (twin) return json({ error: 'exists', recurring: twin, message: 'This deal already has that recurring invoice. Change it, or stop it first.' }, 409, cors);
+  const id = crypto.randomUUID();
   const ins = await svc('presence_recurring_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: site.id, deal_id: dealId, title: v.value.title, amount_cents: v.value.amount_cents, currency: 'usd', every: v.value.every,
+    body: JSON.stringify({ id, site_id: site.id, deal_id: dealId, title: v.value.title, amount_cents: v.value.amount_cents, currency: 'usd', every: v.value.every,
       anchor_day: v.value.anchor_day, next_on: v.value.first_on, due_days: v.value.due_days, times: v.value.times, ...(v.value.taxed ? { taxed: true } : {}), sent_count: 0, status: later ? 'paused' : 'active', paused_reason: later ? 'not_started' : '',
-      created_by: principal.email || principal.userId || '' }) });
-  if (!ins.ok && tableMissing(ins)) return needsUpdate(cors);
+      created_by: principal.email || principal.userId || '' }) }).catch(() => null);
+  if (ins && !ins.ok && tableMissing(ins)) return needsUpdate(cors);
   // sales item 342 (L14 #15c): two quick presses both passed the read above and started two, so the client was
   // billed twice a month. The database now keeps one live schedule of the same title, amount and term (0601)
-  if (!ins.ok && (ins.status === 409 || String((ins.json as any)?.code || '') === '23505')) {
+  if (ins && !ins.ok && (ins.status === 409 || String((ins.json as any)?.code || '') === '23505')) {
     const won = rows(await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`)).find((x) => x.title === v.value.title && Number(x.amount_cents) === v.value.amount_cents && x.every === v.value.every);
     return json({ error: 'exists', ...(won ? { recurring: won } : {}), message: 'This deal already has that recurring invoice. Change it, or stop it first.' }, 409, cors);
   }
-  let s = rows(ins)[0];
-  if (!ins.ok || !s) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+  // no answer: it may be started all the same (sales item 455), and then it is said to be, and today's goes out
+  let s = ins?.ok ? rows(ins)[0] : await loadSchedule(site.id, id).catch(() => { throw new ReadFailed('this recurring invoice', 0, 'We couldn’t tell whether it started. Reload the page and take a look before you press it again.'); });
+  if (!s) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   await dealEvent(site.id, dealId, 'recurring_invoice', principal, { detail: { action: later ? 'saved' : 'started', recurring_id: s.id, title: s.title, amount_cents: s.amount_cents, every: s.every, on: s.next_on, times: s.times } });
   if (later) return json({ data: { recurring: s, sent: null, saved: true } }, 201, cors);
   // "If the first date is today, it goes out right away" — whatever the hour
   let sent: SendOutcome | null = null;
   if (s.next_on === local.ymd) {
-    sent = await sendRecurringNow(s, { localYmd: local.ymd, clientId: site.client_id || null });
-    s = (await loadSchedule(site.id, s.id)) || s;
+    sent = await sendRecurringNow(s, { localYmd: local.ymd, clientId: site.client_id || null }).catch((): SendOutcome => ({ result: 'failed' }));   // it is started: the next run sends this one
+    s = (await loadSchedule(site.id, s.id).catch(() => null)) || s;
   }
   return json({ data: { recurring: s, sent } }, 201, cors);
 }
@@ -369,9 +397,8 @@ export async function handleRecurringChange(req: Request, site: SiteRow, princip
   const v = validateRecurringChange(b, s, local.ymd);
   if (!v.ok) return json({ error: 'validation', message: v.error }, 422, cors);
   if (v.value.taxed === true && s.taxed !== true) { const no = await taxRefusal(site.id, cors); if (no) return no; }
-  const up = await svc(`presence_recurring_invoices?id=eq.${id}&site_id=eq.${site.id}&status=in.(active,paused)&select=${COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(v.value) });
-  const row = rows(up)[0];
-  if (!up.ok || !row) return json({ error: 'conflict', message: 'This recurring invoice changed while you were editing it — reload and take another look.' }, 409, cors);
+  const row = await change(site.id, id, 'status=in.(active,paused)', v.value as Record<string, unknown>);
+  if (!row) return json({ error: 'conflict', message: 'This recurring invoice changed while you were editing it — reload and take another look.' }, 409, cors);
   await clearHeadsUp(site.client_id || null, s);   // the heads-up said the old name, amount or date
   await dealEvent(site.id, s.deal_id, 'recurring_invoice', principal, { detail: { action: 'changed', recurring_id: id, title: row.title, amount_cents: row.amount_cents, ...(v.value.next_on ? { on: row.next_on } : {}) } });
   return json({ data: row }, 200, cors);
@@ -385,7 +412,7 @@ export async function handleRecurringAction(_req: Request, site: SiteRow, princi
   if (!s) return json({ error: 'not_found', message: 'That recurring invoice isn’t here.' }, 404, cors);
   const clientId = site.client_id || null;
   const ended = s.status === 'stopped' || s.status === 'finished';
-  const write = async (where: string, patch: Record<string, unknown>) => rows(await svc(`presence_recurring_invoices?id=eq.${id}&site_id=eq.${site.id}&${where}&select=${COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }))[0] || null;
+  const write = (where: string, patch: Record<string, unknown>) => change(site.id, id, where, patch);
   const conflict = () => json({ error: 'conflict', message: 'This recurring invoice changed a moment ago — reload and take another look.' }, 409, cors);
   if (action === 'stop') {
     if (ended) return json({ data: s, already: true }, 200, cors);
@@ -419,7 +446,8 @@ export async function handleRecurringAction(_req: Request, site: SiteRow, princi
     const local = localClock(await zoneOf(site.id), Date.now());
     const row = await write('status=eq.paused', { status: 'active', paused_reason: '', resumed_at: nowIso(), next_on: resumeOn(s.next_on, local.ymd) });
     if (!row) return conflict();
-    if (clientId) await clearNoticePrefix(clientId, 'deal_followup', pausePeriodPrefix(s.deal_id, id));
+    // its line goes altogether, so that the same date can say it again: put away, it held its key, and a second pause that day told nobody
+    if (clientId) await svc(`presence_plan_notices?client_id=eq.${clientId}&kind=eq.deal_followup&period=like.${encodeURIComponent(pausePeriodPrefix(s.deal_id, id))}*`, { method: 'DELETE' }).catch(() => {});
     await dealEvent(site.id, s.deal_id, 'recurring_invoice', principal, { detail: { action: s.paused_reason === 'not_started' ? 'started' : 'resumed', recurring_id: id, title: s.title, on: row.next_on } });   // sales item 279: a saved one starts
     return json({ data: row }, 200, cors);
   }

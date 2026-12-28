@@ -95,7 +95,7 @@ const S = await import('../../supabase/functions/presence/lib/search_phrases.ts'
   ok('…and so is the read', idx.includes(`if (route === '/visibility/phrases' && method === 'GET') return handlePhrasesGet(site, cors);`));
   ok('saving phrases is an edit for a member', read('supabase/functions/presence/lib/site_roles.ts').includes(`'PUT /visibility/phrases',`));
   const tab = read('supabase/functions/presence/routes/search_tab.ts');
-  ok('GET /visibility’s extras carry the phrases and feed the tasks', /phrasesView\(site\),/.test(tab) && /phrases: phrases\.list\.map/.test(tab));
+  ok('GET /visibility’s extras carry the phrases and feed the tasks', /hosted \? phrasesView\(site\) : null,/.test(tab) && /phrases: \(phrases\?\.list \|\| \[\]\)\.map/.test(tab));
   ok('kept as a reserved row, no migration', read('supabase/functions/presence/lib/reserved_store.ts').includes(`searchPhrases: '__search_phrases__'`));
 }
 

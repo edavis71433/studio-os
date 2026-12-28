@@ -150,30 +150,31 @@ export function sampleWordWarnings(c: SnapshotContent, opts: { except?: Readonly
 // (owner_notes_check.ts), with the same Fix. A new section's sample words stay a warning.
 const LAYOUT_LINES = new Set(LAYOUT_SAMPLE_LINES.map(sampleKey));
 
-/** The first starter line a layout seeded that is still in this value, as it is written, or ''.
+/** Every starter line a layout seeded that is still in this value, as it is written, each once and in order.
  *  A made-up number counts with its label, as "500+ Happy customers". Apostrophes match either
  *  way, and a line inside a box of several counts on its own (item 703). Pure. */
-export function layoutLineIn(v: unknown, depth = 0): string {
-  if (depth > 6 || v === null || v === undefined) return '';
+function layoutLinesIn(v: unknown, depth = 0): string[] {
+  if (depth > 6 || v === null || v === undefined) return [];
   if (typeof v === 'string') {
-    const t = v.trim(); if (!t) return '';
-    if (LAYOUT_LINES.has(sampleKey(t))) return t;
-    return boxLines(t).find((l) => LAYOUT_LINES.has(sampleKey(l))) || '';
+    const t = v.trim();
+    return (LAYOUT_LINES.has(sampleKey(t)) ? [t] : boxLines(t)).filter((l) => LAYOUT_LINES.has(sampleKey(l)));
   }
-  if (Array.isArray(v)) { for (const x of v) { const f = layoutLineIn(x, depth + 1); if (f) return f; } return ''; }
-  if (typeof v === 'object') {
+  let all: string[] = [];
+  if (Array.isArray(v)) all = v.flatMap((x) => layoutLinesIn(x, depth + 1));
+  else if (typeof v === 'object') {
     const o = v as Record<string, unknown>;
-    if (typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(sampleKey(`${o.value.trim()}\u0000${o.label.trim()}`))) return `${o.value.trim()} ${o.label.trim()}`;
-    for (const [k, x] of Object.entries(o)) {
-      if (k === 'type' || k === 'kind' || k === 'id') continue;
-      const f = layoutLineIn(x, depth + 1); if (f) return f;
-    }
+    const figure = typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(sampleKey(`${o.value.trim()}\u0000${o.label.trim()}`));
+    all = figure ? [`${String(o.value).trim()} ${String(o.label).trim()}`] : [];
+    for (const [k, x] of Object.entries(o)) if (!['type', 'kind', 'id', ...(figure ? ['value', 'label'] : [])].includes(k)) all.push(...layoutLinesIn(x, depth + 1));
   }
-  return '';
+  return [...new Map(all.map((l) => [sampleKey(l), l] as const).reverse()).values()].reverse();
 }
+/** The first of them, or ''. Pure. */
+export const layoutLineIn = (v: unknown): string => layoutLinesIn(v)[0] || '';
 
-/** The publish check's refusals for a layout's starter lines: one for each section still holding
- *  one, in page order, quoting the first, with the place the Fix button opens. Pure. */
+/** The publish check's refusals for a layout's starter lines: one for each section still holding any, in page order,
+ *  naming them all up to three, so the second isn't news once the first is put right (item 969), with the place the Fix
+ *  button opens. Pure. */
 export function layoutLineBlockers(c: SnapshotContent): Array<{ field: string; message: string; at: { page: string; index: number } }> {
   const settings = (c.settings || {}) as NonNullable<SnapshotContent['settings']>;
   const out: Array<{ field: string; message: string; at: { page: string; index: number } }> = [];
@@ -184,11 +185,13 @@ export function layoutLineBlockers(c: SnapshotContent): Array<{ field: string; m
   const walk = (page: string, pageTitle: string, blocks: SiteBlock[] | undefined, src: number[] | undefined) => {
     (blocks || []).forEach((b, j) => {
       if (!b || typeof b !== 'object' || b.type === 'toc' || b.type === 'divider') return;
-      const line = layoutLineIn(b); if (!line) return;
+      const left = layoutLinesIn(b), n = left.length; if (!n) return;
+      const named = left.slice(0, 3).map((l) => `“${short(l.replace(/\s+/g, ' '))}”`);
+      const list = n > 3 ? `${named.join(', ')} and ${n - 3} more.` : `${named.slice(0, -1).join(', ')}${n > 1 ? ' and ' : ''}${quoted(left[n - 1])}`;
       const index = Number.isInteger(src?.[j]) ? Number(src![j]) : j;
       const title = String((b as { title?: unknown }).title || '').trim();
       const name = title && !layoutLineIn(title) ? `“${title}”` : sectionWords(b.type);
-      out.push({ field: sectionField(page, index), message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} still has a line from its layout: ${quoted(line)} Write your own words there, or delete the line.`, at: { page, index } });
+      out.push({ field: sectionField(page, index), message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} still has ${n > 1 ? `${n} lines` : 'a line'} from its layout: ${list} Write your own words there, or delete the line${n > 1 ? 's' : ''}.`, at: { page, index } });
     });
   };
   walk('', 'Home', settings.blocks, settings.blocks_src);

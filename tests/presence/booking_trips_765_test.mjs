@@ -18,7 +18,7 @@ Deno.env.set('APPROVAL_SECRET', KEY);
 Deno.env.set('APP_URL', 'https://app.example');
 Deno.env.set('STRIPE_SECRET', 'sk_test_stand_in');   // read as the code loads; deposits stay off until the Connect secret is set too
 for (const k of ['STRIPE_CONNECT_WEBHOOK_SECRET', 'RESEND_KEY']) Deno.env.delete(k);
-const db = installFakePostgrest({ notNull: true, unique: {
+const db = installFakePostgrest({ notNull: true, parts: true, unique: {
   presence_appointments: [{ cols: ['site_id', 'slot_start_local'], where: (r) => ['pending', 'confirmed', 'held'].includes(r.status) }],
 } });
 const fake = globalThis.fetch;
@@ -85,6 +85,9 @@ function seed(o = {}) {
     presence_settings: [{ site_id: SITE, industry_key: o.kind || 'salon' }],
     presence_identity: [{ site_id: SITE, business_name: 'Example Cuts', email: 'owner@business.example', phone: '' }],
     presence_appointment_types: [{ id: TYPE, site_id: SITE, name: 'Haircut', duration_min: 60, price_cents: 5000, description: '', active: true, deleted_at: null, sort_order: 0, ...(o.type || {}) }],
+    // the site is live with the hours it has now (item 978): what a visitor is offered is read from both
+    presence_publishes: [{ id: 'b0000000-0000-4000-8000-000000000765', site_id: SITE, status: 'live', snapshot_id: 'f0000000-0000-4000-8000-000000000765', created_at: '2026-12-01T00:00:00Z' }],
+    presence_snapshots: [{ id: 'f0000000-0000-4000-8000-000000000765', site_id: SITE, content: { identity: { business_name: 'Example Cuts', email: 'owner@business.example', phone: '' }, locations: [{ hours: week, holiday_exceptions: [], ...(o.loc || {}) }], settings: { industry: o.kind || 'salon' } } }],
     presence_appointments: [], presence_contacts: [], email_suppressions: [], presence_plan_notices: [],
     presence_sales_templates: [reserved(RESERVED_NAMES.formCheck, { since: '2026-01-01T00:00:00Z', short_since: '2026-01-01T00:00:00Z' }), ...(o.reserved || [])],
   });
@@ -102,7 +105,11 @@ const book = async (over = {}) => {
 // ═══ Part A: the count ═══
 // [waits in a row, calls in all]. Before item 765, counted the same way on main of Dec 21: see WAS.
 const WAS = { services: [3, 6], 'free times': [6, 7], 'free times, own calendar connected': [7, 8], 'open days': [6, 7], 'booking, new customer': [16, 32], 'booking, known customer': [15, 31], 'booking, phone only': [13, 19], 'the customer’s own page': [5, 10] };
-const MOST = { services: [2, 5], 'free times': [2, 6], 'free times, own calendar connected': [2, 6], 'open days': [3, 6], 'booking, new customer': [6, 21], 'booking, known customer': [5, 20], 'booking, phone only': [5, 12], 'the customer’s own page': [4, 11] };
+// Builder item 978 (Dec 26): one call more in each but the last, and not one wait more. The live site's hours are read beside
+// the typed ones, in the first wave, in one joined read, as a time is offered only when both have it open.
+// Builder item 1094 (Dec 27): who the business is comes with that same read, for the emails and the customer's page, so the typed
+// name and address aren't asked for: three calls fewer in a booking, two in the customer's page.
+const MOST = { services: [2, 6], 'free times': [2, 7], 'free times, own calendar connected': [2, 7], 'open days': [3, 7], 'booking, new customer': [6, 19], 'booking, known customer': [5, 18], 'booking, phone only': [4, 12], 'the customer’s own page': [4, 9] };
 const seen = {};
 const within = (name, g) => {
   seen[name] = [g.waits, g.calls.length];
@@ -143,7 +150,7 @@ const made = () => db.tables.presence_appointments.length;
 const NOT = 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.';
 {
   // a read that fails is said, and nothing is written
-  for (const [what, table] of [['the booking settings', 'presence_booking_settings'], ['the location', 'presence_locations'], ['the service', 'presence_appointment_types'], ['the bookings already made', 'presence_appointments'], ['the stored choices', 'presence_sales_templates']]) {
+  for (const [what, table] of [['the booking settings', 'presence_booking_settings'], ['the location', 'presence_locations'], ['the service', 'presence_appointment_types'], ['the bookings already made', 'presence_appointments'], ['the stored choices', 'presence_sales_templates'], ['the live site’s hours', 'presence_publishes']]) {
     const down = (path, method) => method === 'GET' && path.startsWith(`${table}?`);
     seed(); refuse = down; let g = await count(() => book());
     ok(`booking: ${what} can’t be read, so it’s refused and nothing is written`, g.status === 503 && g.body.message === NOT && made() === 0 && db.tables.presence_contacts.length === 0, JSON.stringify(g));
@@ -151,7 +158,7 @@ const NOT = 'We couldn’t check that time just now, so nothing is booked yet. P
     ok(`free times: ${what} can’t be read, so it says so and offers none`, g.status === 503 && !g.body.data && /couldn’t check the open times/.test(g.body.message), JSON.stringify(g.body));
     seed(); refuse = down; g = await count(days);
     ok(`open days: ${what} can’t be read, so it says so`, g.status === 503 && !g.body.data, JSON.stringify(g.body));
-    if (/settings|location|service$/.test(what)) {
+    if (/settings|location|service$|live site/.test(what)) {
       seed(); refuse = down; g = await count(types);
       ok(`services: ${what} can’t be read, so it says so, not that booking is off`, g.status === 503 && !g.body.data && /couldn’t load the services/.test(g.body.message), JSON.stringify(g.body));
     }
@@ -216,7 +223,7 @@ const NOT = 'We couldn’t check that time just now, so nothing is booked yet. P
   db.tables.presence_settings = [{ site_id: SITE, industry_key: 'salon', brand_kit: { primary: '#0a5c4a' }, logo_media_id: null }];
   let g = await count(() => manage(t));
   ok('page: the business’s name and colour, and no logo when it has none', g.body.data.brand?.name === 'Example Cuts' && g.body.data.brand.accent === '#0a5c4a' && g.body.data.brand.logo_url === null, JSON.stringify(g.body.data.brand));
-  db.tables.presence_identity = [];
+  db.tables.presence_identity = []; db.tables.presence_snapshots[0].content.identity.business_name = '';
   g = await count(() => manage(t));
   ok('page: with no business name anywhere it’s plain, never the platform’s name', g.status === 200 && g.body.data.brand === null && !JSON.stringify(g.body).includes('Studio OS'), JSON.stringify(g.body.data.brand));
   seed(); await count(() => book());

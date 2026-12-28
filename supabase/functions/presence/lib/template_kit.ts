@@ -23,16 +23,18 @@ import { siteLink } from './section_links.ts';
 const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
-import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
+import { fitHeadline, headFace, LONG_HEADLINE, type HeadFace } from './head_fit.ts';
+import { SOCIAL_LABELS, renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
+import { closedWords } from './closed_words.ts';
 import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from './legal_pages.ts';
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
-import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
+import { contactPlace, footerPlace, ldPlaces, ldTimes, PLACE_CSS } from './place_render.ts';
 import { townLine } from './second_location.ts';
-import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
-import { dialable, dialNumber } from './phone_bar.ts';
+import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS, LONG_NAME_CSS } from './site_shell.ts';
+import { dialable, dialNumber, fmtTime, hoursWords, isAllDay } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
@@ -186,12 +188,6 @@ const ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const bySort = <T extends { sort_order?: number; id?: string }>(arr: T[]): T[] =>
   [...arr].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
-function fmtTime(t: string): string {
-  const [h, m] = t.split(':').map(Number);
-  const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
-  return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
-}
-
 // AVIF variants sit beside WebP at the same widths (self-hosted; the path differs
 // only by extension — see serializer.variantPath), so derive the AVIF srcset here.
 const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif');
@@ -240,12 +236,14 @@ export const OPEN_NOW_JS =
 function hoursData(c: SnapshotContent): string {
   const loc = loc0(c)!;
   const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+  // midnight to 11:59 PM is the whole day here too: at 11:59 the line said "Closed now", over "Open 24 hours"
+  const spans = (iv: Array<{ open: string; close: string }> | null | undefined) => (iv || []).map((i) => (isAllDay(i) ? [0, 1440] : [toMin(i.open), toMin(i.close)]));
   const days: Record<string, { closed: boolean; iv: number[][] }> = {};
   // builder item 472: open 24 hours is open all of every day (a closed special date still closes one)
   if (loc.hours_mode === 'always') for (const k of ORDER) days[k] = { closed: false, iv: [[0, 1440]] };
-  else for (const d of loc.hours) days[d.day] = { closed: !!d.closed, iv: (d.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
+  else for (const d of loc.hours) days[d.day] = { closed: !!d.closed, iv: spans(d.intervals) };
   const ex: Record<string, { closed: boolean; iv: number[][] }> = {};
-  for (const e of loc.holiday_exceptions || []) ex[e.date] = { closed: !!e.closed, iv: (e.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
+  for (const e of loc.holiday_exceptions || []) ex[e.date] = { closed: !!e.closed, iv: spans(e.intervals) };
   return JSON.stringify({ tz: loc.timezone, days, ex });
 }
 
@@ -265,25 +263,24 @@ function hoursTable(c: SnapshotContent, caption: string): string {
   const byDay = new Map(loc.hours.map((d) => [d.day, d]));
   const rows = ORDER.map((k) => {
     const d = byDay.get(k) as HoursDay | undefined;
-    const val = !d || d.closed || !d.intervals?.length ? 'Closed'
-      : d.intervals.map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = !d || d.closed ? 'Closed' : hoursWords(d.intervals);   // builder item 867: midnight to midnight is "Open 24 hours"
     return `<tr data-day="${k}"><th scope="row">${DAY_LABEL[k]}</th><td>${esc(val)}</td></tr>`;
   }).join('');
   // Item 432: each special date still to come (lib/special_dates.ts left out the ones gone by), the
   // date and its hours first and the owner's note on its own line; SPECIAL_JS takes one away once it's over
   const special = (loc.holiday_exceptions || []).map((e: HolidayException) => {
-    const val = e.closed || !(e.intervals || []).length ? 'Closed' : (e.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = e.closed ? 'Closed' : hoursWords(e.intervals);
     return `<li><time datetime="${attr(e.date)}">${esc(dayDate(e.date))}</time>: ${esc(val)}${e.label ? `<br>${esc(e.label)}` : ''}</li>`;
   }).join('');
   // builder item 472: by appointment, or open 24 hours, the week is one line in place of the table
   const phone = (loc.phone || c.identity.phone || '').trim();
   const dial = dialNumber(phone);   // review Dec 13, 02 #5: the one rule for every Call link (lib/phone_bar.ts)
-  const call = dial ? ` Call <a href="tel:${attr(dial)}">${esc(phone)}</a> to book.` : '';
+  const call = /\d/.test(phone) ? ` Call ${dial ? `<a href="tel:${attr(dial)}">${esc(phone)}</a>` : esc(phone)} to book.` : '';
   const table = loc.hours_mode === 'appointment' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>By appointment.${call}</p></div>`
     : loc.hours_mode === 'always' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>Open 24 hours, every day.</p></div>`
     : `<table class="hours"${pr('location.hours')}><caption>${esc(caption)}</caption><tbody>${rows}</tbody></table>`;
   return table +
-    (special ? `<div class="holiday" data-tz="${attr(loc.timezone || 'America/Los_Angeles')}"><strong>Special hours</strong><ul>${special}</ul></div>` : '');
+    (special ? `<div class="holiday" data-tz="${attr(loc.timezone || 'America/Los_Angeles')}"><strong>Special hours</strong><ul role="list">${special}</ul></div>` : '');
 }
 // Item 432: a special date on a page published before it was over goes away once the day is over in
 // the business's own time zone, and the list goes with its last date. Kept small, since every page
@@ -295,13 +292,16 @@ function hoursTable(c: SnapshotContent, caption: string): string {
 export const SPECIAL_JS =
   `(function(){try{document.querySelectorAll('.holiday').forEach(b=>{let t=new Date().toLocaleDateString('sv',{timeZone:b.dataset.tz}),k=0;b.querySelectorAll('time').forEach(e=>e.parentNode.hidden=e.dateTime<t||!++k);b.hidden=!k})}catch(e){}})()`;
 
+/** The words of a link or button that is a row of its own (site_shell.ts): a long email or name in it may wrap where cellWords
+ *  says, so it never runs off a small phone (builder item 968), and the span keeps the words one line of text. */
+const rowWords = (t: string): string => { const w = cellWords(t, esc); return w === esc(t) ? w : `<span>${w}</span>`; };
 function contactBits(c: SnapshotContent): { addr: string; tel: string; mail: string } {
   const l = loc0(c); const i = c.identity;
   const addr = l && !goesOut(c) ? [l.address_line1, l.address_line2, townLine(l)].filter(Boolean).map(esc).join('<br>') : '';
   const phone = (l?.phone || i.phone || '').trim();
   const dial = dialNumber(phone);   // review Dec 13, 02 #5: the number as typed, dialling the first number in it
   const tel = dial ? `<a href="tel:${attr(dial)}">${esc(phone)}</a>` : phone ? esc(phone) : '';
-  const mail = i.email ? `<a href="mailto:${attr(i.email)}">${esc(i.email)}</a>` : '';
+  const mail = i.email ? `<a href="mailto:${attr(i.email)}">${rowWords(i.email)}</a>` : '';
   return { addr, tel, mail };
 }
 
@@ -319,9 +319,9 @@ export function emergencyLine(c: SnapshotContent): string {
   const t = String(c.identity.emergency_line || '').replace(/\s+/g, ' ').trim();
   if (!t) return '';
   let out = '', at = 0;
-  for (const m of t.matchAll(/\+?\(?\d[\d\s().-]{5,}\d/g)) {
-    const dial = m[0].replace(/[^\d+]/g, '');
-    if (dial.replace(/\D/g, '').length < 7) continue;
+  for (const m of t.matchAll(/(?<!\b24\/)\+?\(?\d[\d\s().-]{5,}\d/g)) {   // "24/7 818-555-0142": the 7 is not the number's
+    const dial = dialNumber(m[0]);
+    if (!dial) continue;
     out += esc(t.slice(at, m.index)) + `<a href="tel:${attr(dial)}">${esc(m[0])}</a>`;
     at = m.index! + m[0].length;
   }
@@ -376,23 +376,18 @@ export function priceRange(c: SnapshotContent): string | undefined {
 export function areaServedOf(area: unknown): string {
   return String(area ?? '').replace(/\s+/g, ' ').trim().replace(/^(?:proudly\s+)?(?:serving|we\s+serve|we\s+work\s+in|covering)\s+(?:the\s+)?/i, '').trim();
 }
-/** Builder item 723 (review Dec 13, 02 #11e): a time that opens and closes at the same minute is the
- *  whole day ("midnight to midnight"). Google reads opens 00:00, closes 00:00 as closed all day, while
- *  the page said Open now; it reads 00:00 to 23:59 as open 24 hours. Pure. */
-const allDay = (i: { open: string; close: string }): { opens: string; closes: string } => (i.open === i.close && i.open === '00:00' ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });   // PR 703 review S11: only midnight to midnight
-
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
   // builder item 472: open 24 hours is every day from 00:00 to 23:59, as Google reads it; by appointment, no hours
   const spec = l?.hours_mode === 'always' ? ORDER.map((k) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[k], opens: '00:00', closes: '23:59' }))
     : l?.hours_mode === 'appointment' ? []
     : (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
-      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], ...allDay(i) })));
+      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], ...ldTimes(i) })));
   // item 447: one entry for each opening of a special date (9 to 12 and 2 to 5 is two), so Google
   // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
   const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
     ? [{ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }]
-    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, ...allDay(i) })));
+    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, ...ldTimes(i) })));
   return {
     '@context': 'https://schema.org', '@type': v.schemaType,
     name: c.identity.business_name, description: c.identity.short_description || c.identity.description, url: site.baseUrl,
@@ -532,11 +527,10 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const { addr, tel, mail } = contactBits(c);
   const social = Object.entries(i.social || {}).map(([k, v]) => {
     const href = safeHref(v); if (!href) return '';
-    const label = k === 'x' ? 'X' : k === 'google_maps' ? 'Google Maps' : k[0].toUpperCase() + k.slice(1);
+    const label = SOCIAL_LABELS[k] || k[0].toUpperCase() + k.slice(1);   // builder item 1191: LinkedIn, not Linkedin
     return `<a href="${attr(href)}" rel="noopener">${esc(label)}</a>`;
   }).filter(Boolean).join(' · ');
-  const closedNotice = loc0(c)?.temporarily_closed
-    ? `<div class="notice" role="status">${esc(loc0(c)!.temporarily_closed_note || 'We are temporarily closed. See you soon.')}</div>` : '';
+  const closed = closedWords(loc0(c)), closedNotice = closed ? `<div class="notice" role="status">${esc(closed)}</div>` : '';   // builder item 1092: the booking form says the same words
   const credit = site.brand?.credit ? `<span>${esc(site.brand.credit)}</span>` : '';
   // Item 296: the header shows the logo and the name, the logo alone (the name stays as its alt text,
   // so a screen reader still hears it), or the name alone; the logo's height is the owner's choice.
@@ -545,7 +539,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const logoH = /^\d{2}$/.test(x.tokens.logo_height || '') ? Number(x.tokens.logo_height) : 0;
   const logoImg = hasLogo && brandMode !== 'name'
     ? `<img src="${attr(logo!.variants!.w400)}" alt="${brandMode === 'logo' ? attr(i.business_name) : ''}" class="brandlogo"${logo!.width && logo!.height ? ` width="${logo!.width}" height="${logo!.height}"` : ''}>` : '';
-  const brand = `<a class="brand${brandMode === 'logo' ? ' brand-logo-only' : ''}" href="/"${logoH ? ` style="--logo-h:${logoH}px"` : ''}>${logoImg}${brandMode === 'logo' ? '' : `<span class="brand-name">${esc(i.business_name)}</span>`}</a>`;   // item 430: the name has its own box, so a phone can hold it to two lines
+  const brand = `<a class="brand${brandMode === 'logo' ? ' brand-logo-only' : ''}" href="/"${logoH ? ` style="--logo-h:${logoH}px"` : ''}>${logoImg}${brandMode === 'logo' ? '' : `<span class="brand-name">${cellWords(i.business_name, esc)}</span>`}</a>`;   // item 430: the name has its own box, so a phone can hold it to two lines
   // Item 469: on a phone, a Call button beside Menu and a Call row at the top of the menu, whenever
   // there's a number to dial, unless the owner turned the style setting call_button off
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
@@ -582,7 +576,7 @@ ${o.body}
 </main>
 <footer class="site"><div class="wrap">
   <div class="cols">
-    <div><h2>${esc(i.business_name)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, 'We come to you')}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${footerPlace(c)}${(c.settings?.footer?.social !== false) && social ? `<p>${social}</p>` : ''}</div>
+    <div><h2>${cellWords(i.business_name, esc)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, 'We come to you')}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${footerPlace(c)}${(c.settings?.footer?.social !== false) && social ? `<p>${social}</p>` : ''}</div>
     <div>${footHours}</div>
   </div>${footColumns(c)}${x.foot.line ? `
   <p class="foot-line">${esc(x.foot.line)}</p>` : ''}
@@ -706,7 +700,7 @@ function bookWords(c: SnapshotContent, v: IndustryVocab): string {
 function todayHours(c: SnapshotContent): string {
   const l = loc0(c);
   if (!l || !hasOpenHours(c)) return '';   // builder item 472: not by appointment
-  const span = (iv: Array<{ open: string; close: string }> | undefined) => (iv || []).map((i) => `${fmtTime(i.open)} to ${fmtTime(i.close)}`).join(' and ');
+  const span = (iv: Array<{ open: string; close: string }>) => iv.some(isAllDay) ? '24 hours' : iv.map((i) => `${fmtTime(i.open)} to ${fmtTime(i.close)}`).join(' and ');
   const byDay = new Map(l.hours.map((d) => [d.day, d]));
   const days = ORDER.map((k) => {
     const d = byDay.get(k) as HoursDay | undefined;
@@ -715,7 +709,7 @@ function todayHours(c: SnapshotContent): string {
   }).join('');
   // item 432: the day's state first, then the owner's note ("Closed for Thanksgiving") on its own line
   const holidays = (l.holiday_exceptions || []).map((e: HolidayException) =>
-    `<p class="hc-when" data-date="${attr(e.date)}" hidden>${e.closed || !(e.intervals || []).length ? 'Closed today' : `Open ${esc(span(e.intervals))}`}${e.label ? `<br>${esc(e.label)}` : ''}</p>`).join('');
+    `<p class="hc-when" data-date="${attr(e.date)}" hidden>${e.closed || !e.intervals?.length ? 'Closed today' : `Open ${esc(span(e.intervals))}`}${e.label ? `<br>${esc(e.label)}` : ''}</p>`).join('');
   return days + holidays;
 }
 function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site: SiteConfig): string {
@@ -767,7 +761,7 @@ function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site
 
 export interface Opening { kind: OpeningKind; photos: MediaRef[] }
 /** How an opening sits (two style settings): the colour panel's photo on the left, Type only on the page. */
-interface OpeningSides { left: boolean; page: boolean }
+interface OpeningSides { left: boolean; page: boolean; face?: HeadFace }
 const NO_SIDES: OpeningSides = { left: false, page: false };
 const drawable = (m: MediaRef | null | undefined): m is MediaRef =>
   !!m && !!m.variants && !!(m.variants.w800 || m.variants.w400 || Object.values(m.variants)[0]);
@@ -798,7 +792,8 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const maps = mapsHref(c);
   const tagline = (i.tagline || '').trim();
   const headline = tagline || i.business_name;
-  const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}>${esc(headline)}</h1>`;
+  const head = fitHeadline(headline, esc(headline), sides.face);   // a word wider than a phone shrinks to it (builder item 968)
+  const h1 = `<h1${[...headline].length > LONG_HEADLINE ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}${head.on}>${head.words}</h1>`;
   const short = (i.short_description || '').trim();
   // builder item 619: a second line under it, when the site has one
   const more = (i.opening_more || '').trim();
@@ -892,9 +887,10 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const maps = mapsHref(c);
   const book = linkHref(i.booking_url || '');
   const order = linkHref(i.ordering_url || '');
+  const head = fitHeadline(i.business_name, esc(i.business_name), sides.face);   // builder item 968
   const heroText = `${plain ? '' : `
   ${i.service_area ? `<p class="kicker"${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}`}
-  <h1${pr('identity.business_name')}>${esc(i.business_name)}</h1>
+  <h1${pr('identity.business_name')}${head.on}>${head.words}</h1>
   ${i.tagline ? `<p class="tagline"${pr('identity.tagline')}>${esc(i.tagline)}</p>` : ''}${(i.opening_more || '').trim() ? `
   <p class="tagline tagline-more"${pr('identity.opening_more')}>${esc((i.opening_more || '').trim())}</p>` : ''}
   <div class="cta-row">
@@ -987,10 +983,11 @@ export function endAction(c: SnapshotContent, v: IndustryVocab): string {
   return `<div class="cta-row end-act" style="margin-top:32px"><a class="btn" href="${attr(href)}"${away ? ' rel="noopener"' : ''}>${esc(label)}</a>${dial ? `<a class="btn ghost" href="tel:${attr(dial)}">Call ${esc(shown)}</a>` : ''}</div>`;
 }
 
-function aboutBody(c: SnapshotContent, words: Words): string {
+function aboutBody(c: SnapshotContent, words: Words, face?: HeadFace): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
-  return `<section class="block wrap built"><h1>About ${esc(i.business_name)}</h1>
+  const head = fitHeadline(`About ${i.business_name}`, `About ${esc(i.business_name)}`, face);   // builder item 968
+  return `<section class="block wrap built"><h1${head.on}>${head.words}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
 ${aboutWhere(c, words)}</section>`;
@@ -1020,7 +1017,7 @@ ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : '
 // time to call, with no box to type in, and "Please don't include medical details" (lib/health_practice.ts).
 // It posts as the built-in call back form (lib/forms.ts CALL_BACK_FORM), which the form route checks it against.
 // Drawn like the page's usual form, so each template's own field styles fit it; the times are radio buttons,
-// as a template styles no select box.
+// as a template styles no select box, in the rounded box a form's choices sit in (lib/forms.ts .ff-group, builder item 867).
 function callBackForm(endpoint: string, br: string, fs: string): string {
   const times = CALL_TIMES.map((t, i) => `<label for="f-time-${i}" style="display:inline-flex;align-items:center;gap:6px;margin:6px 16px 0 0;font-weight:400"><input type="radio" id="f-time-${i}" name="best_time" value="${attr(t)}" style="width:auto;margin:0"> ${esc(t)}</label>`).join('');
   return `<form method="post" action="${attr(endpoint)}" class="card presence-form" style="margin-top:24px">
@@ -1032,7 +1029,7 @@ function callBackForm(endpoint: string, br: string, fs: string): string {
 <p>Leave your name and number and we’ll call you back.</p>
 <p><label for="f-name">Your name</label>${br}<input id="f-name" name="name" required maxlength="120" autocomplete="name"${fs}></p>
 <p><label for="f-phone">Phone</label>${br}<input id="f-phone" type="tel" name="phone" required maxlength="40" autocomplete="tel" inputmode="tel"${fs}></p>
-<fieldset style="border:0;padding:0;margin:0 0 1em"><legend style="font-weight:600;padding:0">Best time to call <span class="f-opt">(optional)</span></legend>${times}</fieldset>
+<fieldset style="border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin:0 0 14px"><legend style="font-weight:600;font-size:.94rem;padding:0 6px">Best time to call <span class="f-opt">(optional)</span></legend>${times}</fieldset>
 <p style="font-size:.85rem;color:var(--soft)">${HEALTH_LINE}</p>
 <button class="btn" type="submit">Call me back</button>
 <noscript><p class="ff-noscript">Please call us; this form needs scripts turned on.</p></noscript></form>`;
@@ -1116,7 +1113,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // rules ride only on a site drawn with them (the page's are Type only's own).
     const styleTokens: Record<string, string> = { ...((snapshot.dev_customization?.theme_tokens as Record<string, string> | undefined) || {}) };
     const cardKind = heroCardOf(c, styleTokens), left = op?.kind === 'panel' && styleTokens.hero_photo === 'left';
-    const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off' };
+    const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off', face: headFace(snapshot.template_slug, styleTokens, op?.kind, snapshot.dev_customization?.custom_css) };
     // Item 297: the FAQ page and the Updates page exist only once they have something on them;
     // until then they are out of the menu (the owner's own menu too), the sitemap and the site.
     const hasFaq = c.faqs.length > 0, hasUpdates = c.posts.length > 0;
@@ -1140,7 +1137,8 @@ export function makeRender(look: TemplateLook): RenderFn {
     const labels = c.settings?.nav?.length ? c.settings.nav.map((it) => `${it.label || ''}${Array.isArray(it.children) && it.children.length ? ' ▾' : ''}`) : nav.map(([, label]) => label);
     const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1,
       button: c.settings?.nav_style === 'button' ? headerActionWords(c, look) : '' });   // builder item 476: the main button ends the row
-    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
+    const longName = brandMode !== 'logo' && cellWords(i.business_name, esc) !== esc(i.business_name);   // builder item 968
+    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (longName ? LONG_NAME_CSS : '') + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
       + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '')   // builder item 622
       + (c.settings?.footer?.line ? FOOT_LINE_CSS : '')   // builder item 529
       + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? HEADER_OVER_CSS : '')   // builder item 476
@@ -1250,9 +1248,9 @@ export function makeRender(look: TemplateLook): RenderFn {
     const contactHasMap = (c.settings?.pages || []).some((p) => companionKind(p) === 'contact' && (p.blocks || []).some((b) => b && b.type === 'map'));
     const contactMap = placeMap && place && !contactHasMap
       ? (renderSiteBlocks([{ type: 'map', title: 'Find us', image: null } as SiteBlock], { esc, attr, safeHref, place, placeMap, noDds: true })[0]?.html || '')
-        .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map">').replace(/<\/section>$/, '</div>')
+        .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map" style="margin-top:24px">').replace(/<\/section>$/, '</div>')   // the space above it that the form has
       : '';
-    page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words) + aboutMore.html });
+    page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words, headFace(snapshot.template_slug, styleTokens, '', snapshot.dev_customization?.custom_css)) + aboutMore.html });
     if (noidx.has('about')) markNoindex('about/index.html');
     if (hasFaq) {
       page('/faq/', { ...seoOv('faq', `FAQ — ${i.business_name}`, `Answers to common questions about ${i.business_name}.`), ld: [ldFaq(c)], active: 'faq', body: faqBody(c) });
@@ -1332,7 +1330,7 @@ export function makeRender(look: TemplateLook): RenderFn {
 
     files['404.html'] = shell(look, c, site, cssPath, {
       path: '/404.html', title: `Page not found — ${i.business_name}`, description: siteDesc, ld: [], active: '',
-      body: band(look, `<h1>That page isn’t here</h1><p class="tagline">The page you’re after may have moved.</p><div class="cta-row"><a class="btn" href="/">Back to ${esc(i.business_name)}</a><a class="btn ghost" href="${attr(v.offeringPath)}">${esc(words.seeOfferings(v.offeringLabel))}</a></div>`),
+      body: band(look, `<h1>That page isn’t here</h1><p class="tagline">The page you’re after may have moved.</p><div class="cta-row"><a class="btn" href="/">${rowWords(`Back to ${i.business_name}`)}</a><a class="btn ghost" href="${attr(v.offeringPath)}">${esc(words.seeOfferings(v.offeringLabel))}</a></div>`),
     }, extras);
 
     // Item 291: a site that takes bookings ships the month its widget loads at the "pick a day" step

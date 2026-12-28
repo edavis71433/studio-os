@@ -28,7 +28,7 @@ const STEPS = (done: string[] = []): Step[] => {
   const s = (key: string, title: string, words: string, doneWords: string, buttons: Step['buttons'], none = false): Step => ({ key, title, done: none || done.includes(key), none, words: none || done.includes(key) ? doneWords : words, buttons: none || done.includes(key) ? [] : buttons });
   return [
     s('invoice', 'Final invoice sent', '#0042 · Website final is a draft nobody has sent.', 'You said there’s nothing more to bill.', [{ how: 'link', label: 'Open the draft', href: `/crm.html?deal=${DEAL}&tab=billing` }, { how: 'nothing', label: 'Nothing more to bill' }]),
-    s('retainer', 'Retainer cancelled at the period’s end', 'Still running: Oak care plan, $300 a month.', 'Oak care plan ends Jan 5, then nothing more is charged.', [{ how: 'end', label: 'Cancel at the period’s end', confirm: 'It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded.' }]),
+    s('retainer', 'Retainer cancelled at the period’s end', 'Still running: Oak care plan, $300 a month.', 'Oak care plan ends Jan 5, then nothing more is charged.', [{ how: `end:${DEAL}`, label: 'Cancel at the period’s end', confirm: 'It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded.' }]),
     s('recurring', 'Recurring invoices stopped', '', 'No recurring invoices.', [], true),
     s('report', 'Report and reminders off', 'Their monthly report is on, and reminders about what waits for them are on.', 'Both off. They get no report and no reminders.', [{ how: 'off', label: 'Turn both off' }]),
     s('pack', 'Hand-over pack sent', 'Not sent yet.', 'Emailed Dec 6. They download it from Account in their portal.', [{ how: 'email', label: 'Email them the pack' }, { how: 'by_hand', label: 'I handed it over myself' }]),
@@ -131,12 +131,50 @@ test.describe('End our work together (sales item 262)', () => {
     await expect(page.locator('#ending .end-step[data-step="retainer"]')).toHaveClass(/done/);
     await expect(page.locator('#ending .end-step[data-step="retainer"]')).toContainText('Oak care plan ends Jan 5, then nothing more is charged.');
     await expect(page.locator('#ending #endCount')).toHaveText('2 of 7 done');
-    expect(sent.filter((x) => x.path.endsWith('/ending/retainer'))[0].body).toMatchObject({ how: 'end', today: '2026-12-06' });
+    expect(sent.filter((x) => x.path.endsWith('/ending/retainer'))[0].body).toMatchObject({ how: `end:${DEAL}`, today: '2026-12-06' });
     // a refusal stays on its own step, in its words
     const report = page.locator('#ending .end-step[data-step="report"]');
     await report.getByRole('button', { name: 'Turn both off' }).click();
     await expect(report.locator('.end-err')).toHaveText('Their monthly report didn’t switch off just now. Try again.');
     await expect(report.getByRole('button', { name: 'Turn both off' })).toBeEnabled();
+    await noWider(page);
+  });
+
+  // sales item 453: a job of one of their other people is on the list too, told apart, and ended or left by its own press
+  test('somebody else’s plan has its own two buttons, each sent by its own name, and the keyboard stays on the step @layout', async ({ page }) => {
+    const JOB = 'dddddddd-2620-4262-8262-ddddddddddd2', own = (left = false) => [{ how: `end:${JOB}`, label: 'Cancel Robin Helper’s Side job' + (left ? '' : ' too'), confirm: 'This one is Robin Helper’s own. It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded.' }, { how: `keep:${JOB}`, label: 'Leave Robin Helper’s Side job running' }];
+    const at = (patch: Partial<Step>, said?: string) => { const l = LIST([], undefined, said ? { said } : {}); l.data.steps = l.data.steps.map((x) => (x.key === 'retainer' ? { ...x, ...patch } : x)); return l; };
+    const ENDS = 'Oak care plan ends Jan 5, then nothing more is charged.';
+    await installApp(page, { api: API({
+      [`/sales/customers/${CID}/ending`]: at({ words: 'Still running: Oak care plan, $300 a month; Robin Helper’s own, Side job, $50 a month.', buttons: [{ how: `end:${DEAL}`, label: 'Cancel Oak care plan at the period’s end', confirm: 'It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded.' }, ...own()] }),
+      [`POST /sales/customers/${CID}/ending/retainer`]: (b: Record<string, unknown>) => (b.how === `end:${DEAL}` ? at({ words: `Still running: Robin Helper’s own, Side job, $50 a month. ${ENDS}`, buttons: own(true) }, 'Done for Oak care plan. Nothing more is charged after the period they’ve paid for.')
+        : at({ done: true, words: `${ENDS} Robin Helper’s own, Side job, keeps running, as you said.`, buttons: [] }, 'Noted: Robin Helper’s own, Side job, keeps running.')),
+    }) });
+    const sent = watch(page);
+    await open(page);
+    const step = page.locator('#ending .end-step[data-step="retainer"]');
+    await expect(step.locator('.end-w')).toHaveText('Still running: Oak care plan, $300 a month; Robin Helper’s own, Side job, $50 a month.');
+    await expect(step.getByRole('button')).toHaveText(['Cancel Oak care plan at the period’s end', 'Cancel Robin Helper’s Side job too', 'Leave Robin Helper’s Side job running']);
+    await noWider(page);
+    for (const b of await step.getByRole('button').all()) expect(await b.evaluate((x) => x.scrollWidth - x.clientWidth)).toBeLessThanOrEqual(1);   // whole, on a phone too
+    // …and words on two lines keep off the button's edge
+    for (const b of await step.getByRole('button').all()) expect(await b.evaluate((x) => { const r = document.createRange(); r.selectNodeContents(x); const t = r.getBoundingClientRect(), o = x.getBoundingClientRect(); return Math.min(t.top - o.top, o.bottom - t.bottom); })).toBeGreaterThanOrEqual(5);
+    // Robin's asks first, and says whose it is
+    await step.getByRole('button', { name: 'Cancel Robin Helper’s Side job too' }).click();
+    const ask = page.locator('dialog[open]');
+    await expect(ask).toContainText('This one is Robin Helper’s own.');
+    await ask.getByRole('button', { name: 'Not now' }).click();
+    // theirs is ended; Robin's still runs, so the step waits and the keyboard stays on it
+    await step.getByRole('button', { name: 'Cancel Oak care plan at the period’s end' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Cancel Oak care plan at the period’s end' }).click();
+    await expect(step.locator('.end-w')).toContainText('Still running: Robin Helper’s own');
+    await expect(step).toHaveClass(/todo/);
+    await expect(step.getByRole('button', { name: 'Cancel Robin Helper’s Side job' })).toBeFocused();
+    // left running: no question, nothing is cancelled, and the step is done and says so
+    await step.getByRole('button', { name: 'Leave Robin Helper’s Side job running' }).click();
+    await expect(step).toHaveClass(/done/);
+    await expect(step.locator('.end-w')).toContainText('Robin Helper’s own, Side job, keeps running, as you said.');
+    expect(sent.filter((x) => x.path.endsWith('/ending/retainer')).map((x) => x.body?.how)).toEqual([`end:${DEAL}`, `keep:${JOB}`]);
     await noWider(page);
   });
 

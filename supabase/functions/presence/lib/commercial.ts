@@ -85,13 +85,10 @@ export function validateSubmission(body: any): { ok: true; sub: CleanSubmission;
 }
 
 // ── Phase CRM (FD-CRM1): the un-replied lead follow-up nudge ──────────────────
-// A lead emails the owner once on arrival. If it then sits un-actioned (still
-// 'new', not spam) for a day, nothing tapped them until the WEEKLY digest — too
-// slow for a hot quote. A lead deserves ONE calm follow-up nudge when it's aged
-// at least a day but is still fresh enough to matter (under a week). Older-still-
-// new leads are left to the digest; nudging about week-old leads would only
-// annoy. Reply auto-marks a lead 'read', so 'new' is an honest "not yet dealt
-// with" signal. Pure — the runner in commerce/lifecycle.ts raises the notice.
+// A lead emails the owner once on arrival. One still 'new' (and not spam) gets a calm nudge once it is a day old and one
+// last one three days later (sales item 443), while it is under a week old; older ones are left to the weekly digest,
+// they would only annoy. A reply marks a lead 'read', so 'new' is an honest "not yet dealt with". Pure: the runner in
+// commerce/lifecycle.ts raises the notice.
 export function leadFollowupDue(lead: { status?: string; spam?: boolean; created_at?: string }, nowIso: string): boolean {
   if (lead?.status !== 'new' || lead?.spam) return false;
   const t = Date.parse(String(lead?.created_at ?? '')), now = Date.parse(nowIso);
@@ -100,16 +97,34 @@ export function leadFollowupDue(lead: { status?: string; spam?: boolean; created
   return ageMs >= 24 * 3600_000 && ageMs <= 7 * 86400_000;
 }
 
+/** Sales item 443: the reminder due now: 1 once the message is a day old, 2 (the last) three days after the first, null
+ *  for none. Never by the calendar's week, which turned for every message at once: one could get both within hours.
+ *  `toldAt`: when its reminders went so far; one whose time can't be read still counts as sent. Pure. */
+const SECOND_REMINDER_AFTER_MS = 3 * 86400_000;
+export function leadFollowupStep(lead: { status?: string; spam?: boolean; created_at?: string }, toldAt: readonly unknown[], nowIso: string): 1 | 2 | null {
+  if (!leadFollowupDue(lead, nowIso)) return null;
+  if (!toldAt.length) return 1;
+  return toldAt.length === 1 && Date.parse(nowIso) - Date.parse(String(toldAt[0])) >= SECOND_REMINDER_AFTER_MS ? 2 : null;
+}
+
+/** How long a message has waited, as its reminder says it: "about a day ago", "about 4 days ago". Pure. */
+export function leadFollowupAgo(createdAt: string, nowIso: string): string {
+  const days = Math.floor((Date.parse(nowIso) - Date.parse(createdAt)) / 86400_000);
+  return days >= 2 ? `about ${days} days ago` : 'about a day ago';
+}
+
 /** Calm, reply-oriented copy for the follow-up nudge — no pressure, no sales
- *  language, just "someone's waiting, a quick reply keeps them warm." Pure. */
-export function leadFollowupCopy(form_kind: string, who: string): { headline: string; body: string; subject: string } {
+ *  language, just "someone's waiting, a quick reply keeps them warm." The second
+ *  one (`again`) says it is still waiting. The body is kept with the notice and read
+ *  for days after, so it names no day; the email says how long it has been. Pure. */
+export function leadFollowupCopy(form_kind: string, who: string, again = false): { headline: string; body: string; subject: string } {
   const label = form_kind === 'quote' ? 'A quote request' : form_kind === 'booking' ? 'A booking request' : 'A message';
-  const name = (who || '').trim() || 'Someone';
+  const name = (who || '').trim() || 'Someone', still = again ? 'is still' : 'is';
   return {
-    headline: `${label} is waiting for a reply`,
+    headline: `${label} ${still} waiting for a reply`,
     // sales item 245: the owner may have phoned them; the Inbox only knows what was marked there
-    body: `${name} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet. Called them, or answered another way? Press I’ve dealt with it on the enquiry.`,
-    subject: `${label} is waiting for your reply`,
+    body: `${name} reached out through your website and isn’t marked as answered in your Inbox yet. Called them, or answered another way? Press I’ve dealt with it on the enquiry.`,
+    subject: `${label} ${still} waiting for your reply`,
   };
 }
 
@@ -129,9 +144,10 @@ export function leadFollowupNoticeKey(leadId: string): { kind: string; period: s
 }
 /** The inverse: the lead id a lead_followup notice's period names, or null for
  *  anything else (a weekly bucket, a blank, another kind's period). Pure. The
- *  notice's href deep-links that row (Oct 2026 audit, gap 2). */
+ *  notice's href deep-links that row (Oct 2026 audit, gap 2). Its reminders' keys end in a
+ *  day or, before sales item 443, a week (lead:<id>:2026-12-22, lead:<id>:w2972). */
 export function leadIdOfNoticePeriod(period: string | null | undefined): string | null {
-  const m = /^lead:([A-Za-z0-9_-]+)$/.exec(String(period || ''));
+  const m = /^lead:([A-Za-z0-9_-]+)(?::(?:w\d+|\d{4}-\d{2}-\d{2}))?$/.exec(String(period || ''));
   return m ? m[1] : null;
 }
 

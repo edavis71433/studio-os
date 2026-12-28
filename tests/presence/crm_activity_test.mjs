@@ -102,9 +102,9 @@ const DEAL = 'dddddddd-4444-4444-8444-dddddddddddd';
       { id: 't3', title: 'Old thing', due_date: '2026-07-01', status: 'done' },         // done → excluded
       { id: 't4', title: 'Someday', due_date: null, status: 'open' },                   // undated → last
     ],
-    deal: { id: DEAL, next_step: 'Send the agreement', next_step_at: '2026-07-18' },
+    deals: [{ id: DEAL, next_step: 'Send the agreement', next_step_at: '2026-07-18' }],
     invoices: [
-      { id: 'i1', title: 'Deposit', amount_cents: 250000, due_date: '2026-07-14', status: 'open' },  // overdue
+      { id: 'i1', title: 'Deposit', amount_cents: 250000, due_date: '2026-07-14', status: 'open', deal_id: DEAL },  // overdue
       { id: 'i2', title: 'Paid one', amount_cents: 100, due_date: '2026-07-01', status: 'paid' },    // paid → excluded
       { id: 'i3', title: 'Settling', amount_cents: 500, due_date: '2026-07-01', status: 'open', processing_since: '2026-07-15T00:00:00Z' },   // Oct 2026: processing → excluded (the client paid; the bank is settling)
       { id: 'i4', title: 'Withdrawn', amount_cents: 500, due_date: '2026-07-01', status: 'void' },   // void → excluded
@@ -117,6 +117,7 @@ const DEAL = 'dddddddd-4444-4444-8444-dddddddddddd';
   ok('next step rides along with its date', up.some((u) => u.kind === 'next_step' && u.title.includes('Send the agreement') && u.due === '2026-07-18'));
   const inv = up.find((u) => u.kind === 'invoice');
   ok('unpaid invoice → overdue + amount + pipeline link', inv.overdue === true && inv.title.includes('$2,500') && inv.href === `/pipeline.html?deal=${DEAL}`);
+  ok('…one on no deal opens none (sales item 462)', t1.href === null);
   ok('sorted soonest-first, undated last', up[0].due === '2026-07-10' && up[up.length - 1].due === null);
   ok('empty inputs → empty band', buildUpcoming({}, NOW).length === 0);
 }

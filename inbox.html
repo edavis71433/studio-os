@@ -443,7 +443,7 @@
     <div class="row2"><button type="button" id="ne-cancel">Not now</button><button type="submit" class="primary" id="ne-go">Log enquiry</button></div>
   </form>
 </dialog>
-<script src="/shell-kit.js"></script><script src="/customer-add.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script><script src="/customer-add.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // ── The studio Inbox — a split-view console (Salesforce Split View anatomy,  ──
 // dds skin; redesign slice 2). LEFT: one list pane of every conversation that
@@ -504,6 +504,10 @@ let SITE_ENQ=null,SITE_ENQ_MORE=false;
 // list no longer waits for them: it draws when the feed and the enquiries are in, and these join when they land.
 // SITE_WAIT is true while they are on their way, so an empty list doesn't say "all caught up" before they're in.
 let SITE_WAIT=false;
+// …nor does an empty view they can fill, or the pane beside it (sales item 444). What it says instead; '' when nothing
+// is on its way, or once this is known to be somebody without a studio
+let STUDIO_SEAT=null;
+const siteWait=()=>SITE_WAIT&&STUDIO_SEAT!==false&&['everything','needs','enquiries'].indexOf(VIEW)>=0?(STUDIO_SEAT?'Looking at your customers’ websites too…':'Loading…'):'';
 // an enquiry waits for a reply until someone replies or files it as not a fit; reading it is not an answer
 const siteEnqWaits=(l)=>l&&l.waits!=null?!!l.waits:['new','read'].indexOf(String((l&&l.status)||'new'))>=0;
 let FEED_FAILED=false,LEADS_FAILED=false;   // exactly-one-failed → the honest partial notice (both → the boot error)
@@ -513,8 +517,9 @@ let CUT={queue:0,enq:0,convs:0};   // C15: lists the server cut at its limit —
 // redirect here as #ok and #website (Oct 2026 workflow audit, change 1).
 // The hash may also name the row to open — #enquiries?sel=lead:<id> is the
 // lead_followup notice's href (Oct 2026 audit, gap 2): the reply is one click
-// from the nudge, not two. Read once at boot; openLinkedRow() acts on it.
-const HASH_LINK=(()=>{const raw=String(location.hash||'').slice(1);const i=raw.indexOf('?');return {view:i<0?raw:raw.slice(0,i),sel:i<0?'':(new URLSearchParams(raw.slice(i+1)).get('sel')||'')};})();
+// from the nudge, not two. Read once at boot; openLinkedRow() acts on it. The email about a message
+// on a client's website names that website too (&site=, sales item 444).
+const HASH_LINK=(()=>{const raw=String(location.hash||'').slice(1);const i=raw.indexOf('?'),p=new URLSearchParams(i<0?'':raw.slice(i+1));return {view:i<0?raw:raw.slice(0,i),sel:p.get('sel')||'',site:p.get('site')||''};})();
 let VIEW=['needs','messages','ok','enquiries','website','support'].indexOf(HASH_LINK.view)>=0?HASH_LINK.view:'everything',SEL='',ACTIVE=-1,COLLAPSED=false,Q='';
 // the Enquiries view's own narrowing (the old Enquiries page's controls):
 // status chip · kind · order. Open = still in play (new, read, replied,
@@ -973,7 +978,7 @@ function rowMatch(r){
   // an enquiry also answers to its email and phone (the old Enquiries search)
   const l=r.lead||{};
   const hay=r.sys?((r.label||'')+' '+(r.tag||'')):((r.name||'')+' '+(r.preview||'')+' '+rowChip(r)+' '+(l.email||'')+' '+(l.phone||''));
-  return hay.toLowerCase().includes(q);
+  return ddsFinds(hay,q);
 }
 // the Enquiries view's status chip + kind filter (other views: no-op)
 function enqMatch(r){
@@ -1151,7 +1156,7 @@ function renderList(){
     const bits=activeLens();
     // the Enquiries view's own narrowing names itself (the old page's copy)
     if(VIEW==='enquiries'&&!FCLIENT&&!FPROJECT){
-      const msg=(Q.trim()||KIND_F!=='all')?`No enquiries match${Q.trim()?` “${esc(Q.trim())}”`:' that filter'}.`
+      const msg=siteWait()&&EFILTER!=='spam'?siteWait():(Q.trim()||KIND_F!=='all')?`No enquiries match${Q.trim()?` “${esc(Q.trim())}”`:' that filter'}.`
         :EFILTER==='new'?'No new enquiries — you’re caught up.'
         :EFILTER==='spam'?(SPAM===null?'Looking in Spam…':SPAM_FAILED?'Spam couldn’t load just now. Refresh to try again.':'Nothing in Spam. What the spam checks hold back shows here for 30 days, with Not spam, then goes for good with any files.')
         :'Nothing yet. When someone fills in your website’s contact form, it lands here — and in Customers.';
@@ -1160,7 +1165,7 @@ function renderList(){
     }
     rows.innerHTML=`<li class="lempty" role="presentation">${bits.length
       ?`Nothing here matches ${joinBits(bits)}.<div class="lclear"><button type="button" data-clear>${clearLabel(bits.length)}</button></div>`
-      :VIEW==='everything'&&!TOTAL?((FEED_FAILED||LEADS_FAILED)?'Nothing we could load just now.':SITE_WAIT?'Looking at your customers’ websites too…':'✓ You’re all caught up.'):'Nothing here — this view is all clear.'}</li>`;
+      :VIEW==='everything'&&!TOTAL?((FEED_FAILED||LEADS_FAILED)?'Nothing we could load just now.':siteWait()||'✓ You’re all caught up.'):siteWait()||'Nothing here — this view is all clear.'}</li>`;
     renderPane();return;
   }
   let h='',lastTag='';
@@ -1237,6 +1242,8 @@ function renderPane(){
       ?`<div class="center" style="margin:auto"><div class="allart" aria-hidden="true">🗂</div><h2>Pick a conversation</h2><p class="muted">Choose a row on the left — it opens right here.</p></div>`
       :bits.length
       ?`<div class="center" style="margin:auto"><div class="allart" aria-hidden="true">🗂</div><h2>Nothing matches this filter</h2><p class="muted">Nothing here matches ${joinBits(bits)}.</p><p class="lclear"><button type="button" data-clear>${clearLabel(bits.length)}</button></p></div>`
+      :siteWait()
+      ?`<div class="center" style="margin:auto"><p class="muted">${siteWait()}</p></div>`
       :ITEMS.some(x=>!x.queue)
         ?`<div class="center" style="margin:auto"><div class="allart" aria-hidden="true">🗂</div><h2>Nothing in this view</h2><p class="muted">Nothing in this view — check Everything.</p></div>`
         :`<div class="center" style="margin:auto"><div class="allclear"><div class="allart" aria-hidden="true">🌤</div>✓ Nothing needs you right now — the platform is watching the rest.<p style="margin-top:12px"><a class="link" href="${esc(scoped('/today.html'))}">See how the business is doing →</a></p></div></div>`;
@@ -1283,7 +1290,7 @@ function paneSiteEnquiry(host,it){
   const who=String(l.name||l.email||'them'),first=String(l.name||'They').split(' ')[0];
   host.innerHTML=paneHead(it,`<span class="pchip plain">Enquiry on ${esc(it.customer||'their')}’s website</span>${leadState(l)?`<span class="pchip plain stchip ${esc(st)}">${esc(leadState(l))}</span>`:''}${it.when?`<span>${esc(when(it.when))}</span>`:''}`)+
     `<div class="pbody"><div class="card">${siteEnquiryCard(it)}
-    <div class="acts">${st==='new'?'<button type="button" id="siteRead">Mark read</button>':''}${(st==='not_a_fit'||st==='archived'||st==='replied')?'':'<button type="button" id="siteNotFit" title="Not what they do, or not a real enquiry: it stops waiting for a reply">Not a fit</button>'}
+    <div class="acts">${st==='new'?'<button type="button" id="siteRead">Mark read</button>':''}${(st==='new'||st==='read')?'<button type="button" id="siteDealt" title="They were called, or answered another way: it leaves Needs reply, and no automatic follow-ups go to them">I’ve dealt with it</button>':''}${(st==='not_a_fit'||st==='archived'||st==='replied')?'':'<button type="button" id="siteNotFit" title="Not what they do, or not a real enquiry: it stops waiting for a reply">Not a fit</button>'}
       <a class="btnlink" href="${esc(it.href||'/agency.html')}">Open in ${esc(it.customer||'their')}’s Inbox →</a></div></div></div>
     ${l.email?`<div class="pcomposer"><form id="siteForm"><label for="leadBody" style="font-size:12.5px;color:var(--faint)">Reply to ${esc(who)}, sent by email as ${esc(it.customer||'their business')}</label>
       <textarea id="leadBody" aria-label="Reply to ${esc(who)}">${esc(leadGreeting(l))}</textarea>
@@ -1297,6 +1304,7 @@ function paneSiteEnquiry(host,it){
     siteEnquiryMarked(it,status);toast(said);
   };
   const rd=$('siteRead');if(rd)rd.addEventListener('click',()=>mark('read',rd,'Marked read. It waits for a reply until someone answers it.'));
+  const dt=$('siteDealt');if(dt)dt.addEventListener('click',()=>mark('replied',dt,'Marked as dealt with. It’s off Needs reply.'));   // sales item 444: the button its reminder names, here too
   const nf=$('siteNotFit');if(nf)nf.addEventListener('click',()=>mark('not_a_fit',nf,'Marked not a fit. It no longer waits for a reply.'));
   const form=$('siteForm');
   if(form)form.onsubmit=async(e)=>{
@@ -1505,12 +1513,13 @@ async function paneMessage(host,it){
     else{ // deploy-order fallback: the function may not carry /crm/activity yet
       const mr=await api('/crm/messages?'+q);
       if(seq!==PANE_SEQ)return;
-      if(mr.ok){const md=mr.body.data||{};items=(md.items||[]).map(convItem).filter(Boolean).sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);reply=md.reply_to||md.reply_support_to||null;}
+      if(mr.ok){const md=mr.body.data||{};items=(md.items||[]).map((m)=>{const x=convItem(m);return x&&{...x,job:m.job};}).filter(Boolean).sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);reply=md.reply_to||md.reply_support_to||null;d={partial:true,reply_to:md.reply_to||null};}
     }
   }catch(_){if(seq!==PANE_SEQ)return;}   // a network-level reject lands on the same "couldn't load" branch
   const pb=$('pbody');if(!pb)return;
-  if(!items){pb.innerHTML='<p class="muted">Couldn’t load this conversation just now — try Refresh.</p>';return;}
+  if(!items||(d.partial&&!items.length)){pb.innerHTML='<p class="muted">Couldn’t load this conversation just now — try Refresh.</p>';return;}
   renderTL(pb,items);
+  if(d.partial){pb.insertAdjacentHTML('afterbegin','<p class="muted" role="status">Some of this couldn’t be loaded just now. <button type="button" id="paneRetry">Try again</button></p>');$('paneRetry').onclick=()=>{DRAFT=snapComposer();paneMessage(host,it);};}
   const pc=$('pcomposer');
   if(reply){
     pc.innerHTML=`<form id="msgForm"><label for="msgBody" style="font-size:12.5px;color:var(--faint)">Reply to the client</label>
@@ -1528,7 +1537,7 @@ async function paneMessage(host,it){
     };
     insertSavedReplies('msgBody',customerWho(it));   // C3: the saved-reply picker, when any exist (sales item 203: filled in for their person)
   }else{
-    pc.innerHTML='<p class="muted" style="font-size:13px">Replies open once this client has a project or an open support thread.</p>';
+    pc.innerHTML=`<p class="muted" style="font-size:13px">${d.partial?'You can reply once the rest has loaded.':'Replies open once this client has a project or an open support thread.'}</p>`;
   }
   restoreComposer(it);   // a refresh() mid-draft puts the reply (and focus) back
 }
@@ -1543,10 +1552,10 @@ function repliedTo(it,preview){
 // with crm.html by hand (its convItem; only the channels this pane renders)
 function convItem(m){
   if(!m||!m.created_at)return null;
-  const at=m.created_at,id='conv:'+m.kind+':'+(m.id||''),mine=m.from==='studio',body=m.body||null;
-  if(m.kind==='message')return{id,kind:'message',type:'message',title:mine?'You sent a message':'The client sent a message',body,at,meta:null};
+  const at=m.created_at,id='conv:'+m.kind+':'+(m.id||''),mine=m.from==='studio',you=m.by_team?'Your studio':'You',body=m.body||null;
+  if(m.kind==='message')return{id,kind:'message',type:'message',title:(mine?you:'The client')+' sent a message',body,at,meta:null};
   if(m.kind==='support')return{id,kind:'support',type:'message',title:(mine?'You':'The client')+' opened a support request'+(m.subject?' — '+m.subject:''),body,at,meta:'Support'+(m.status?' · '+String(m.status).replace(/_/g,' '):'')};
-  if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:mine?'You replied':'The client replied',body,at,meta:'Support'};
+  if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:(mine?you:'The client')+' replied',body,at,meta:'Support'};
   if(m.kind==='client_file')return{id,kind:'client_file',type:'message',title:'The client sent a file'+(m.subject?': '+m.subject:''),body:null,at,meta:'File',href:m.media_id?'/files.html?focus='+encodeURIComponent(m.media_id):m.project_id?'/projects.html?project='+encodeURIComponent(m.project_id):null};
   if(m.kind==='enquiry')return{id,kind:'enquiry',type:'message',title:'The client reached out from your website',body,at,meta:'Website enquiry'};
   if(m.kind==='booking')return{id,kind:'booking',type:'call',title:m.subject||'The client booked a call',body,at,meta:'Booking'};
@@ -1572,17 +1581,17 @@ function renderTL(host,items){
   const timeOf=(iso)=>{const t=new Date(iso);return isNaN(t)?'':t.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});};
   let html='<div class="convo">',cur='';
   for(const it of list){
-    const day=dayOf(it.at);
+    const day=dayOf(it.at),what=esc(it.title)+(it.job?' · '+esc(it.job):'');
     if(day&&day!==cur){cur=day;html+=`<div class="cv-day">${esc(day)}</div>`;}
     if(TALK.has(it.kind)&&it.body){
       const mine=mineOf(it);
-      const about=it.kind==='message'?'':String(it.meta||'');
+      const about=[it.kind==='message'?'':String(it.meta||''),it.job].filter(Boolean).join(' · ');   // sales item 462: and which job, for a client with more than one
       html+=`<div class="bub ${mine?'mine':'theirs'}"><div class="bub-w">${qh(it.body)}</div><div class="bub-m">${mine?'You':'Them'} · ${esc(timeOf(it.at))}${about?' · '+esc(about):''}</div></div>`;
     }else if(it.kind==='client_file'&&it.href){   // builder 837: a file they sent opens from its line; it lives in the studio's own Files, so no ?client=
-      html+=`<div class="cv-ev"><a class="link" href="${esc(it.href)}">${esc(it.title)} · ${esc(timeOf(it.at))}</a></div>`;
+      html+=`<div class="cv-ev"><a class="link" href="${esc(it.href)}">${what} · ${esc(timeOf(it.at))}</a></div>`;
     }else{
       const one=it.body?String(it.body).replace(/\s+/g,' ').trim():'';
-      html+=`<div class="cv-ev"${one?` title="${esc(one)}"`:''}><span>${esc(it.title)}${one?': '+esc(one.length>90?one.slice(0,89)+'…':one):''} · ${esc(timeOf(it.at))}</span></div>`;
+      html+=`<div class="cv-ev"${one?` title="${esc(one)}"`:''}><span>${what}${one?': '+esc(one.length>90?one.slice(0,89)+'…':one):''} · ${esc(timeOf(it.at))}</span></div>`;
     }
   }
   host.innerHTML=html+'</div>';
@@ -1716,7 +1725,7 @@ async function paneSupport(host,it){
   const prioSel=`<label>Priority <select id="supPrio">${['low','normal','high','urgent'].map(v=>`<option value="${v}"${v===it.priority?' selected':''}>${PRIO_LABEL[v]}</option>`).join('')}</select></label>`;
   let h=`<div class="card"><div class="who">${esc(req.subject||'Support request')}</div>${req.body?`<div class="body">${qh(req.body)}</div>`:''}<div class="muted" style="margin-top:8px;font-size:12.5px">Opened ${esc(when(req.created_at))}${it.name&&it.name!=='Support request'?' · '+esc(it.name):''}</div><div class="triage" id="supTriage">${prioSel}<span id="supAsgWrap"></span></div></div>`;
   for(const m of msgs){
-    const mine=m.author_kind!=='client'&&m.author_kind!=='customer';
+    const mine=m.from?m.from==='studio':m.author_kind!=='client'&&m.author_kind!=='customer';   // builder item 1041: the kind of sign-in is the same for you and for them
     h+=`<div class="bub ${mine?'studio':''}">${qh(m.body||'')}<span class="bwhen">${mine?'You':'Client'} · ${esc(when(m.created_at))}</span></div>`;
   }
   pb.innerHTML=h;pb.scrollTop=pb.scrollHeight;
@@ -2077,6 +2086,8 @@ async function loadData(){
   // that isn't a studio's, or a client's own Inbox, reads nothing more)
   const studioLevel=!inClient()&&!new URLSearchParams(location.search).get('client');
   const isStudioP=window.ddsContext?window.ddsContext().then(d=>!!(d&&d.is_agency)).catch(()=>true):Promise.resolve(true);
+  // …and what an empty list says meanwhile waits for the shell's own word, never the guess above (sales item 444)
+  if(studioLevel&&STUDIO_SEAT===null)shellContext().then(d=>{if(!d)return;STUDIO_SEAT=!!d.is_agency;if(SITE_WAIT&&DRAWN&&!SEL&&$('rows')&&!visibleRows().length)renderList();});
   const needsP=studioLevel?isStudioP.then(yes=>yes?(bellFromHere(),api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset())):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
   // the Nov 30 speed test: this list is the bell's too, so the bell takes its number from it (one read, not two)
   if(studioLevel)needsP.then(n=>{if(!BELL_HERE)return;try{if(n&&n.ok&&n.body&&n.body.data&&typeof n.body.data.total==='number'){if(window.ddsBellSet)window.ddsBellSet(n.body.data.total);}else{window.__ddsEarly.bell=false;if(window.ddsBellRefresh)window.ddsBellRefresh();}}catch(_){}});   // a failed read gives the bell back its own
@@ -2095,7 +2106,9 @@ async function loadData(){
     if(!$('rows'))return;
     const ae=document.activeElement,lens=ae&&(ae.id==='fClient'||ae.id==='fProject')?ae.id:'';
     renderLenses();renderList();   // the client filter offers their customers too
+    if(!SEL)renderPane();          // sales item 444: the empty pane still said "Nothing in this view" beside the rows that just joined
     if(lens&&$(lens))$(lens).focus();
+    openLinkedRow();
   });
   const [feed,leads]=await Promise.all([api('/portal/feed'),api('/forms/inbox')]);
   if(seq!==REQ_SEQ)return 'stale';
@@ -2106,7 +2119,7 @@ async function loadData(){
     STUDIO_CONV=conv||[];STUDIO_CONV_FAILED=conv===null;
     if(!DRAWN)return;
     ITEMS=withStudio(ITEMS.filter(x=>!x.studio));TOTAL=inboxCount();
-    if($('rows')){renderLenses();renderList();}
+    if($('rows')){renderLenses();renderList();if(!SEL)renderPane();}
   });
   if(!feed.ok&&!leads.ok)return false;
   // exactly one of feed/leads failing still renders the surviving half — but
@@ -2385,14 +2398,30 @@ async function load(){
 // the deep-linked row (?sel=lead:<id>, or a row id): opened exactly as a click
 // would — selected, its dot cleared, the pane in (and slid in on phones). A row
 // the view shows is preferred; one it does not is still opened, never invented.
+// Sales item 444: a studio's Inbox lists a message from a client's website as that site's row, and those join after
+// the list is drawn, so the link is tried again when they land; never over what the person opened or types meanwhile.
+let LINK_DONE=false;
+const inSomething=()=>{const ae=document.activeElement;return !!(SEL||$('sheet-host').childElementCount||(ae&&ae.matches('input,select,textarea')));};
 function openLinkedRow(){
-  const want=HASH_LINK.sel;if(!want)return;
+  const want=HASH_LINK.sel;if(!want||LINK_DONE)return;
+  if(inSomething()){LINK_DONE=true;return;}
   const m=/^lead:(.+)$/.exec(want);
-  const byLead=(r)=>r.kind==='lead'&&r.lead_id===m[1];
+  const byLead=(r)=>(r.kind==='lead'||r.kind==='site_enquiry')&&r.lead_id===m[1];
   const it=m?(visibleRows().find(byLead)||ITEMS.find(byLead)):ITEMS.find(r=>r.id===want);
-  if(!it)return;
+  if(!it&&SITE_WAIT)return;
+  LINK_DONE=true;
+  if(!it)return void(m&&openLinkThere(m[1]));
   openItem(it.id);
   const row=document.getElementById('row-'+cssId(it.id));if(row&&row.scrollIntoView)row.scrollIntoView({block:'nearest'});
+}
+// …and one that isn't on the list (it holds the newest, and none of a client switched off in the bell) opens in the
+// Inbox of the website the link names: a studio's client's, or another business of the same person.
+async function openLinkThere(lead){
+  const site=HASH_LINK.site;
+  if(!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(site)||inClient()||new URLSearchParams(location.search).get('client'))return;
+  const d=await shellContext();
+  if(!d||inSomething()||!(d.is_agency||(Array.isArray(d.businesses)&&d.businesses.some(b=>b&&b.site_id===site&&!b.current))))return;
+  location.replace('/inbox.html?client='+site+'#enquiries?sel=lead:'+encodeURIComponent(lead));
 }
 (async function(){try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";if(!TOKEN){signedOut();return;}await load();}catch(_){trouble();}})();
 </script>

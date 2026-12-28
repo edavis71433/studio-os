@@ -1,0 +1,7 @@
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://buy.stripe.com")
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-3lv5fvJK4odRvjawaT4WmY7dVnQWAIXKfW1AyVr9ebg=' 'sha256-KeWfcQP40q0ZZ5EMdhQHx7CaeQsESD8aQl40TH2Ftcc=' 'sha256-Pr5SSdwJjcQ/VJn2z7qFqkapze/E3ebldHMofH7pNF8=' 'sha256-bAeQft6+bInSeLuoAd+QrCzDdohXL3bPTRP1mYPS7GA=' 'sha256-m+3d6D792m7SyrCEY7BNRHFfl5GayXxUYJjsyFD0qmc=' 'sha256-nDgrpRGK0QwUv/VujcDiBPQ25vNMPy5EQDtX1Rc3/V8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://db.test; form-action 'self' https://db.test https://shop.example; frame-src https://calendly.com https://player.vimeo.com https://tables.example.com https://www.google.com/maps/ https://www.opentable.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'

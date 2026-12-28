@@ -70,9 +70,9 @@ nav.primary a[aria-current="page"]{color:var(--accent);background:var(--card);bo
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:var(--radius,8px);padding:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04);transition:border-color .12s}
 .svc:hover{border-color:#3a4150}
-.svc .nm{font-weight:800;font-size:1.06rem;letter-spacing:-.01em}
-.svc .ds{color:var(--soft);font-size:.94rem;margin-top:6px}
-.svc .pr{color:var(--accent);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
+:is(.svc,.card) .nm{font-weight:800;font-size:1.06rem;letter-spacing:-.01em}
+:is(.svc,.card) .ds{color:var(--soft);font-size:.94rem;margin-top:6px}
+:is(.svc,.card) .pr{color:var(--accent);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
 .svc img{width:100%;height:auto;border:1px solid var(--line);border-radius:var(--radius,6px);margin-top:12px}
 .cat-h{margin-top:38px;padding-bottom:8px;border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.14em;font-size:.85rem}
 h2.cat-h{margin-bottom:0}
@@ -88,7 +88,7 @@ table.hours caption{text-align:left;font-weight:800;margin-bottom:10px;font-size
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0;font-variant-numeric:tabular-nums}
 table.hours tr{border-bottom:1px solid var(--line)}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
 :root{--field-radius:6px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}

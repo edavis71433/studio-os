@@ -41,7 +41,7 @@ const deal = (i, extra = {}) => ({ id: n(i), site_id: SITE, title: `Deal ${i}`, 
   const r = await res(await S.handleSalesDeals(req('/sales/deals?limit=20&q=juniper'), site, owner, {}));
   ok('a deal is found by its name, whatever the capitals', r.status === 200 && r.body.data.length === 1 && r.body.data[0].title === 'Juniper Floral — new site', JSON.stringify(r.body));
   const asked = db.log.filter((l) => l.method === 'GET' && l.url.startsWith('/rest/v1/presence_deals?'))[0]?.url || '';
-  ok('the search is sent as title=ilike.*…* (not the ignored title.ilike.…)', /&title=ilike\.\*juniper\*/.test(asked) && !/title\.ilike/.test(asked), asked);
+  ok('the search is sent as a filter that is read, or=(title.ilike.…) (not the ignored title.ilike.…)', /&or=\(title\.ilike\.\*juniper\*,title\.imatch\./.test(asked) && !/&title\.ilike/.test(asked), asked);   // sales item 413: with and without accents
   const none = await res(await S.handleSalesDeals(req('/sales/deals?limit=20&q=nothing-like-it'), site, owner, {}));
   ok('a name nobody has finds nothing, and says so with an empty list (not an error)', none.status === 200 && none.body.data.length === 0);
   const sneaky = await res(await S.handleSalesDeals(req('/sales/deals?limit=20&q=' + encodeURIComponent('a),stage.eq.won,(b')), site, owner, {}));

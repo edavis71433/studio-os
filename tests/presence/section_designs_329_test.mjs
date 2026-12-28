@@ -282,8 +282,12 @@ for (const slug of TEMPLATES) {
 {
   const ROOT = new URL('../../', import.meta.url);
   const EXTRA = [{ ...DESIGNS.overlap, title: 'The photo on the other side.', side: 'right' }, { ...DESIGNS.menu, title: 'A short list', tiers: DESIGNS.menu.tiers.slice(0, 3) }];
+  // builder item 867: headings that don't sit where the look puts them, for the short line Editorial draws by each
+  const words = { type: 'richtext', body: 'A few words under it.' };
+  const TURNED = [{ type: 'reviews', title: 'Centred by the section', source: 'Google', rating: 4.9, count: 128 }, { ...words, title: 'Centred by its setting', look: { align: 'center' } },
+    { ...words, title: 'Set to the right', style: { align: 'right' } }, { type: 'appointment', title: 'Turned back to the left', url: 'https://example.com/book', button: 'See times', style: { align: 'left' } }, { ...words, title: 'As the look has it' }];
   for (const slug of ['business-classic', 'editorial', 'slate']) {
-    const files = await renderSnapshot(page(slug, [...ALL, ...EXTRA]), SITE);
+    const files = await renderSnapshot(page(slug, [...ALL, ...EXTRA, ...TURNED]), SITE);
     const { key } = cssOf(files);
     const html = String(files['designs/index.html']).replace(`<link rel="stylesheet" href="/${key}">`, () => `<style>${files[key]}</style>`).replace(/<script src="\/assets\/site-[0-9a-f]+\.js" defer><\/script>\n?/, '');
     ok(`[${slug}] the browser page carries the designs and their styles, nothing loaded from elsewhere`, html.includes('v-overlap') && html.includes('.block-pricing.v-plans .pp-on{') && !html.includes('/assets/site-'));

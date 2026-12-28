@@ -31,7 +31,7 @@ export async function handleAiGet(site: SiteRow, cors: Record<string, string>) {
     studioZone(site.id).catch(() => ''),   // builder item 735: at 4 PM on Dec 31 in Burbank the next check was "Feb 1"
     readReservedJson(site.id, RESERVED_NAMES.aiQuestions),
     svc(`presence_ai_checks?site_id=eq.${site.id}&select=month,checked_at,engines,asked,named,results&order=month.desc&limit=6`).catch(() => null),
-    aiInputsFor(site).catch(() => null),
+    aiInputsFor(site).catch(() => undefined),   // couldn't be read just now: not "no name or town"
   ]);
   const stored = normalizeQuestions(qs).questions;
   const texts = stored.length ? stored.map((q) => q.text) : (inputs?.questions || []);
@@ -43,7 +43,7 @@ export async function handleAiGet(site: SiteRow, cors: Record<string, string>) {
     defaults: !stored.length,
     max: AI_QUESTIONS_MAX,
     ready: !!(checksQ && checksQ.ok),
-    can_check: !!inputs,   // a name and a town to ask about
+    can_check: inputs !== null,   // a name and a town to ask about
     watch: {
       enabled: setting?.ai_checks === true,
       last_result: setting?.ai_result || null,

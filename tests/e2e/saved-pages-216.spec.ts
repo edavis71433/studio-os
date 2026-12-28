@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { MAX_LAYOUT_MEDIA } from '../../supabase/functions/presence/lib/site_limits.ts';
 
 // Builder list item 216 (Nov 12 review, file 01, findings 2 and 3; Figma 377:1623, 379:1650, 380:1677).
 // · Add a page is one dialog: a name, and a picture of every ready-made page grouped by what the
@@ -46,7 +47,7 @@ const API = {
 };
 type Write = { method: string; path: string; body: any };
 type Seen = { reads: string[]; writes: Write[] };
-async function mount(page: Page, opts: { studio?: boolean; saved?: unknown[]; pages?: unknown[] } = {}): Promise<Seen> {
+async function mount(page: Page, opts: { studio?: boolean; saved?: unknown[]; pages?: unknown[]; left?: Record<string, number> } = {}): Promise<Seen> {
   let settings: Record<string, unknown> = { blocks: BLOCKS, section_meta: META, pages: opts.pages || [{ slug: 'menu-page', title: 'Lunch', blocks: [{ type: 'richtext', title: 'Lunch', body: 'Soup' }] }] };
   await installApp(page, { api: { ...API, '/portal/context': ctx(!!opts.studio), '/settings': { data: settings }, '/agency/pages': { data: opts.saved || SAVED, available: true, can_manage: true } } });
   const seen: Seen = { reads: [], writes: [] };
@@ -60,9 +61,9 @@ async function mount(page: Page, opts: { studio?: boolean; saved?: unknown[]; pa
     if (path === '/pages/from-saved') {
       const pages = [...(settings.pages as unknown[]), { slug: body.slug, title: body.title, blocks: [{ type: 'title', title: 'Marlow’s Kitchen services' }] }];
       settings = { ...settings, pages };
-      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { slug: body.slug, title: body.title, pages, nav: null, sections: 1, photos: 3, photos_failed: 0, recorded: true } }) });
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { slug: body.slug, title: body.title, pages, nav: null, sections: 1, photos: 3, photos_failed: 0, ...opts.left, recorded: true } }) });
     }
-    if (path === '/agency/pages') return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'new', ...body } }) });
+    if (path === '/agency/pages') return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'new', ...body, ...opts.left } }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ok: true, ...body } }) });
   });
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML }));
@@ -212,6 +213,22 @@ test.describe('Add a page with pictures by purpose (item 216)', () => {
     await expect(dlg).toBeHidden();
     expect(lastWrite(seen, '/agency/pages')!.body).toEqual({ site_id: 's1', slug: 'menu-page', name: 'Lunch menu', purpose: 'show' });
     await expect(page.getByText('Saved to your studio. Add it to any client’s site from Add a page.')).toBeVisible();
+  });
+
+  // builder item 1193: a page with more photos than a copy takes said nothing, saved or added
+  test('photos that stayed behind are said when a page is saved and when it is added', async ({ page }) => {
+    await mount(page, { studio: true, left: { photos_over: 4, photos_failed: 1 }, saved: [{ ...SAVED[0], summary: { ...SAVED[0].summary, photos_over: 4 } }] });
+    await openCard(page);
+    await page.locator('#pagesCard .pc-row').filter({ has: page.locator('.pp-name', { hasText: /^Lunch$/ }) }).locator('.pp-menu').click();
+    await page.getByRole('button', { name: '★ Save to your studio…' }).click();
+    await page.getByRole('dialog', { name: 'Save to your studio' }).getByRole('button', { name: 'Save to studio' }).click();
+    const left = `A saved page keeps the first ${MAX_LAYOUT_MEDIA} photos and files, so 4 stayed behind. 1 photo couldn’t be copied.`;
+    await expect(page.getByText(`Saved to your studio. Add it to any client’s site from Add a page. ${left}`)).toBeVisible();
+    const dlg = await openAdd(page);
+    await card(page, 'Salon services').click();
+    await expect(dlg.getByRole('complementary', { name: 'What comes across' })).toContainText(`Not here: 4 photos past the first ${MAX_LAYOUT_MEDIA}`);
+    await dlg.getByRole('button', { name: 'Add Salon services to this site' }).click();
+    await expect(page.getByText(`“Salon services” added from your studio. Change its words for this business, then publish. ${left}`)).toBeVisible();
   });
 
   test('a client sees neither studio part', async ({ page }) => {

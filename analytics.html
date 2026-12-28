@@ -459,8 +459,8 @@ const ico=(k,tone)=>`<span class="ico ${tone||''}"><svg viewBox="0 0 24 24" aria
 // opens one plain line under the name saying what the number counts; a press anywhere else,
 // or Escape, closes it. One open at a time (the listeners are at the end of this script).
 const EXPLAIN={
-  pipeline:'Every open deal added up, at the value you gave it: everything not yet won or marked not a fit.',
-  won:'Deals moved to Won since the 1st of this month, at their expected value, the same number Home and Pipeline show. A monthly or yearly plan counts its first full year, on the day it’s accepted. Money actually paid is Money in.',
+  pipeline:'Every open deal added up, at the value you gave it, or its invoices when you gave it none: everything not yet won or marked not a fit.',
+  won:'Deals moved to Won since the 1st of this month, at their expected value (its invoices, for a deal without one), the same number Home and Pipeline show. A monthly or yearly plan counts its first full year, on the day it’s accepted. Money actually paid is Money in.',
   enquiries:'Messages sent through the website’s forms in these dates, with spam left out. “Not yet answered” counts the ones still marked new.',
   support:'Support requests open or in progress right now, and how long the oldest one has waited.',
   visits:'Our counter’s count for these dates. A person counts once a day: someone who comes back on three days is three visits. Page views count every page opened.',
@@ -475,7 +475,7 @@ const EXPLAIN={
   revenue:'Money in: invoices paid and retainer payments this month, by the day they were paid. It is not Won this month, which counts deals on the day they are won, before they are paid, so the two can move in different directions. The chip compares with last month; the line is the last 12 months.',
   winrate:'Of the deals closed in the last 12 months, the share you won. Not a fit counts as not won.',
   days:'The middle number of days from a deal being added to it being won, across your six latest wins. The chip compares with the six before.',
-  expected:'Each open deal’s value times its stage’s chance of closing, added up.',
+  expected:'Each open deal’s value times its stage’s chance of closing, added up. A deal with no value counts at its invoices.',
   overdue:'Invoices past their due date and not paid yet.',
 };
 let QX_N=0;
@@ -650,11 +650,11 @@ function salesBand(d){
   // invoices — HIDDEN entirely when the read isn't available (null)
   if(s.invoices){
     const iv=s.invoices;
-    const any=iv.paid_count||iv.sent_count||iv.overdue_count;
+    const any=iv.paid_count||iv.sent_count||iv.overdue_count||iv.processing_count,way=iv.processing_cents||0;   // sales item 450: a payment on its way, said when there is one
     const body=any?donut(
-      [{v:iv.paid_cents,c:'var(--good)'},{v:iv.sent_cents,c:'var(--c2)'},{v:iv.overdue_cents,c:'var(--bad)'}],
+      [{v:iv.paid_cents,c:'var(--good)'},{v:iv.sent_cents,c:'var(--c2)'},{v:iv.overdue_cents,c:'var(--bad)'},{v:way,c:'var(--info)'}],
       money(iv.outstanding_cents),'outstanding',
-      [{c:'var(--good)',text:`Paid · ${money(iv.paid_cents)}`},{c:'var(--c2)',text:`Sent · ${money(iv.sent_cents)}`},{c:'var(--bad)',text:`Overdue · ${money(iv.overdue_cents)}`}]
+      [{c:'var(--good)',text:`Paid · ${money(iv.paid_cents)}`},{c:'var(--c2)',text:`Sent · ${money(iv.sent_cents)}`},{c:'var(--bad)',text:`Overdue · ${money(iv.overdue_cents)}`}].concat(way?[{c:'var(--info)',text:`On its way · ${money(way)}`}]:[])
     )+`<p class="chartnote">Outstanding · ${money(iv.outstanding_cents)}</p>`:emptyState('No invoices yet','Invoices you send from a deal will total up here.');
     h+=card('','Invoices',based(periodLabel(),s.truncated_invoices),body,[inClient()?'/crm.html?tab=billing':'/invoices.html','View invoices']);   // sales item 366: it opened Pipeline; a client's own are on their record
   }

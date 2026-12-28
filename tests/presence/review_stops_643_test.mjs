@@ -22,9 +22,9 @@ const DOUBLED = /[.!?]”\./;
   const b = layoutLineBlockers(site([page('prices', 'prices', 'Prices and plans'), page('book_a_visit', 'book-a-visit', 'Book a visit')]));
   const by = (f) => b.find((x) => x.field === f)?.message || '';
   ok('A1: "About paying" keeps the line’s own stop inside the quote, with none after it',
-    by('page:prices.blocks.3').endsWith('still has a line from its layout: “List the ways you take payment.” Write your own words there, or delete the line.'), by('page:prices.blocks.3'));
+    by('page:prices.blocks.3').endsWith('still has 2 lines from its layout: “List the ways you take payment.” and “Say when prices were last set, or how you quote.” Write your own words there, or delete the lines.'), by('page:prices.blocks.3'));
   ok('A2: a line with no stop of its own still gets one after the quote',
-    by('page:prices.blocks.2').endsWith('still has a line from its layout: “One thing you charge for”. Write your own words there, or delete the line.'), by('page:prices.blocks.2'));
+    by('page:prices.blocks.1').endsWith('still has a line from its layout: “What is included”. Write your own words there, or delete the line.'), by('page:prices.blocks.1'));
   const all = listReadyPages().flatMap((p) => layoutLineBlockers(site([{ slug: 'x', title: p.name, blocks: p.blocks }])).map((x) => x.message));
   ok('A3: no refusal on any ready-made page ends a quoted line with two stops', all.length > 0 && !all.some((m) => DOUBLED.test(m)), JSON.stringify(all.filter((m) => DOUBLED.test(m))));
   ok('A4: every refusal still reads as whole sentences, ending with one full stop', all.every((m) => /[^.]\.$/.test(m)), JSON.stringify(all.filter((m) => !/[^.]\.$/.test(m))));
