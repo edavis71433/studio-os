@@ -4,7 +4,7 @@
 // the same key makes no second pay link. Import it before the code under test.
 //   studio({ … })                          the studio, one customer and one deal, from new; it gives back their ids
 //   fault({ method, has, body, how, … })   the next request like that goes wrong. how: 'refused' (503, nothing done),
-//                                          'never' (it never got there), 'lost' (done, and the answer never came),
+//                                          'never' (it never got there), 'unreached' (the same, in fetch's own words), 'lost' (done, and the answer never came),
 //                                          'late' (done, and the answer was a 504)
 //   everyWay({ seed, steps, check })       the same run over and over, each time with one other request of the first step going
 //                                          wrong in one of those ways, and then the later steps with nothing wrong: what check() says
@@ -16,9 +16,12 @@ import { pinClock } from './clock.mjs';
 for (const [k, v] of Object.entries({ RESEND_KEY: 're_test_key', RESEND_API_URL: 'https://resend.test/emails', SITE_URL: 'https://app.example', APPROVAL_SECRET: 'approval-secret-lost', STRIPE_SECRET: 'sk_test_made_up' })) Deno.env.set(k, v);
 for (const k of ['AGENCY_SITE_ID', 'OPS_ALERT_EMAIL']) Deno.env.delete(k);
 export const db = installFakePostgrest({
+  users: { 'jwt-owner': { id: '77777777-0000-4000-8000-000000000001', email: 'owner@studio.example' } },
   unique: {
+    presence_deleted_customers: [{ cols: ['studio_site_id', 'client_id'], where: (r) => !r.restored_at && !r.closed_at }],
+    presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => String(r.name).startsWith('__') && !r.deleted_at }],   // one row for each of a site's settings (0138)
     presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']], presence_deal_events: [['id']], presence_agency_clients: [['site_id']],
-    presence_invoices: [{ cols: ['recurring_id', 'recurring_on'], where: (r) => !!r.recurring_id }, { cols: ['mint_key'], where: (r) => !!r.mint_key }],
+    presence_invoices: [{ cols: ['recurring_id', 'recurring_on'], where: (r) => !!r.recurring_id }, { cols: ['mint_key'], where: (r) => !!r.mint_key && r.status !== 'void' && !r.deleted_at }],
   },
 });
 const RealDate = Date, DAY = 86_400_000;
@@ -41,6 +44,9 @@ export const fault = (f) => { faults.push({ method: 'GET', how: 'refused', times
 export const calm = () => { faults = []; };
 /** What the email service answers from now on: null takes everything; { status, message } refuses. */
 export const mailAnswers = (x) => { mailSays = x; };
+/** What Stripe answers to a question the world has no answer for: (path, params) => body, or nothing. */
+let stripeSays = null;
+export const stripeAnswers = (f) => { stripeSays = f; };
 export async function cutOff(where, job) {
   const reached = new Promise((hitIt) => { stopAt = { method: 'GET', ...where, hitIt }; });
   await quiet(() => Promise.race([job(), reached]));
@@ -51,6 +57,7 @@ const like = (f, method, full, sent) => f.method === method && (f.has instanceof
 
 const OPEN = { link_gen: 0, late_fee_cents: 0, late_fee_waived_at: null, processing_since: null, payment_for: null, send_on_due: false, lines: null, paid_at: null, paid_method: '', deleted_at: null, client_says_paid: null, stripe_url: null, stripe_payment_link_id: null, first_sent_at: null, mint_key: null, recurring_id: null, recurring_on: null, due_date: null, customer_client_id: null };
 const HAS_UPDATED = new Set(['presence_invoices', 'presence_recurring_invoices', 'presence_deals', 'presence_contacts', 'presence_contracts', 'presence_proposals', 'presence_estimates']);
+const NO_CREATED = new Set(['presence_deleted_customers', 'presence_ops_state']);   // tables without a created_at
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url), method = (init.method || 'GET').toUpperCase(), sent = typeof init.body === 'string' ? init.body : '';
@@ -61,6 +68,7 @@ globalThis.fetch = async (url, init = {}) => {
   const i = faults.findIndex((f) => like(f, method, full, sent));
   if (i >= 0) { const f = faults[i]; if (f.skip) f.skip--; else { how = f.how; if (--f.times <= 0) faults.splice(i, 1); } }
   if (how === 'never') throw new TypeError('connection refused');
+  if (how === 'unreached') throw new TypeError(`error sending request for url (${u.origin}/): client error (Connect): tcp connect error: Connection refused (os error 61)`);
   if (how === 'refused') return reply(503, { message: 'busy' });
   const r = await answer(u, method, init, sent, url);
   if (how === 'lost') throw new TypeError('connection closed before the answer');
@@ -85,7 +93,7 @@ async function answer(u, method, init, sent, url) {
       const l = links.get(key); return reply(200, { id: l.id, url: l.url });
     }
     if (method === 'POST' && path.startsWith('payment_links/')) { for (const l of links.values()) if (l.id === path.split('/')[1]) l.on = p.active !== 'false'; return reply(200, { id: path.split('/')[1] }); }
-    return reply(200, { object: 'list', data: [] });
+    return reply(200, stripeSays?.(path, method === 'GET' ? Object.fromEntries(u.searchParams) : p) || { object: 'list', data: [] });
   }
   if (u.pathname.startsWith('/rest/v1/rpc/rate_hit')) return reply(200, true);
   if (!/^\/(rest|auth)\/v1\//.test(u.pathname)) return reply(200, {});
@@ -93,7 +101,7 @@ async function answer(u, method, init, sent, url) {
   const table = u.pathname.replace('/rest/v1/', '');
   let ask = init;
   if (method === 'POST' && sent && !table.startsWith('rpc/')) {
-    const b = JSON.parse(sent), stamp = (r) => ({ ...(table === 'presence_invoices' ? OPEN : {}), created_at: iso(now), ...(HAS_UPDATED.has(table) ? { updated_at: iso(now) } : {}), ...r });
+    const b = JSON.parse(sent), stamp = (r) => ({ ...(table === 'presence_invoices' ? OPEN : {}), ...(NO_CREATED.has(table) ? {} : { created_at: iso(now) }), ...(HAS_UPDATED.has(table) ? { updated_at: iso(now) } : {}), ...r });
     ask = { ...init, body: JSON.stringify(Array.isArray(b) ? b.map(stamp) : stamp(b)) };
   }
   // the stand-in moves a changed row's updated_at on by a clock of its own. Here it is the pinned moment, or for an invoice, which
@@ -111,7 +119,7 @@ let made = 0;
 export function studio(more = () => ({}), t = null) {
   if (t !== null) at(t);
   const k = ++made, x = { SITE: id('a', k), CLIENT: id('b', k), DEAL: id('c', k), PERSON: id('d', k), INV: id('e', k), INV2: id('e', k + 500_000), DOC: id('9', k), REC: id('f', k), WHERE: id('7', k) };
-  mail.length = 0; links.clear(); keys.clear(); faults = []; stopAt = null; mailSays = null;
+  mail.length = 0; links.clear(); keys.clear(); faults = []; stopAt = null; mailSays = null; stripeSays = null;
   const ago = (d) => iso(now - d * DAY);
   const empty = Object.fromEntries(['presence_agencies', 'presence_agency_clients', 'presence_agency_members', 'presence_appointments', 'presence_approvals', 'presence_contacts', 'presence_contracts', 'presence_customer_agency', 'presence_customer_endings', 'presence_deal_events', 'presence_deal_tasks', 'presence_deals', 'presence_deleted_customers', 'presence_entitlements', 'presence_estimates',
     'presence_expenses', 'presence_form_submissions', 'presence_invoices', 'presence_media', 'presence_money_returns', 'presence_person_events', 'presence_plan_notices', 'presence_project_events', 'presence_project_messages', 'presence_projects', 'presence_proposals', 'presence_publishes', 'presence_recurring_invoices', 'presence_sales_templates', 'presence_service_links', 'presence_support_requests', 'presence_tasks', 'presence_updates', 'email_outbox', 'suppressed_emails'].map((t2) => [t2, []]));
@@ -145,18 +153,18 @@ export const req = (body, method = 'POST', url = 'https://fn.test/functions/v1/p
 /** What a press answers. A read that failed is answered 502 at the front door (index.ts); here it is caught the same way. */
 export const press = async (fn) => {
   try { const r = await quiet(fn); return { status: r.status, body: await r.json().catch(() => null) }; }
-  catch (e) { return e?.name === 'ReadFailed' ? { status: 502, body: { error: 'read_failed', message: e.message } } : { status: 500, body: { error: 'threw', message: String(e?.message || e) } }; }
+  catch (e) { return e?.name === 'ReadFailed' ? { status: 502, body: { error: 'read_failed', message: e.say || 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' } } : { status: 500, body: { error: 'threw', message: String(e?.message || e) } }; }
 };
 
-/** The first step is run once to count its requests, then again for each of them and each way it can go wrong; the steps after it
- *  run with nothing wrong. `check(x, went)` answers '' when all is well, or what is wrong. `went` is false on the run without a
+/** The first step (or the one `on` names) is run once to count its requests, then again for each of them and each way it can go wrong;
+ *  the other steps run with nothing wrong. `check(x, went)` answers '' when all is well, or what is wrong. `went` is false on the run without a
  *  fault. Reads are only tried refused and never answered: for them an answer that is lost is the same. */
-export async function everyWay({ seed, steps, check, only = null, ways = ['refused', 'never', 'lost', 'late'] }) {
+export async function everyWay({ seed, steps, check, only = null, ways = ['refused', 'never', 'lost', 'late'], on = 0 }) {
   const play = async (which, how) => {
     n = -1; hit = ''; target = which; kind = how;
     at(steps[0][0]);
     const x = seed();
-    for (const [i, [t, f]] of steps.entries()) { at(t); n = i ? -1 : 0; await quiet(() => Promise.resolve().then(() => f(x)).catch(() => {})); n = -1; }
+    for (const [i, [t, f]] of steps.entries()) { at(t); n = i === on ? 0 : -1; await quiet(() => Promise.resolve().then(() => f(x)).catch(() => {})); n = -1; }
     return check(x, which >= 0);
   };
   asked = []; const plain = await play(-1, 'ok'), list = asked; asked = null;

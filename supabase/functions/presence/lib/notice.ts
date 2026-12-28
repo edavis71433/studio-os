@@ -65,25 +65,48 @@ function pushNotice(n: NoticeInput): void {
   })().catch(() => { /* push is best-effort */ });
 }
 
+type Answer = Awaited<ReturnType<typeof svc>> | null;
+/** Did the database answer at all? A timeout, a dropped connection or a 5xx may have done the work and only lost the answer. Pure. */
+const answered = (r: Answer): r is NonNullable<Answer> => !!r && r.status < 500;
+/** Whose row holds a notice's key: its id, '' for nobody, null when it can't be read. The headers keep it out of a run's shared reads (lib/db.ts). */
+async function holderOf(n: NoticeInput): Promise<string | null> {
+  const r = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(n.clientId)}&kind=eq.${encodeURIComponent(n.kind)}&period=eq.${encodeURIComponent(n.period)}&select=id&limit=1`, { headers: { Prefer: 'return=representation' } }).catch(() => null);
+  return r?.ok && Array.isArray(r.json) ? String((r.json as Array<{ id?: unknown }>)[0]?.id || '') : null;
+}
+
 /** Raise (or no-op if already present for this client/kind/period) a notice.
- *  'created' only when a NEW row was inserted — the exact send-once gate. */
+ *  'created' only when a NEW row was inserted — the exact send-once gate.
+ *
+ *  Sales item 478: a row that was saved while the database's answer got lost counted as 'failed', so its reminder didn't
+ *  go; the next run found the row, took it for one that had gone, and the customer never heard. The row carries an id of
+ *  its own now. When the write isn't answered we look who holds the key: our id means it is there and it is ours. */
 export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome> {
   try {
     const status = n.status === 'dismissed' ? 'dismissed' : 'active';
-    const ins = await svc('presence_plan_notices?on_conflict=client_id,kind,period', {
+    const id = crypto.randomUUID(), till = Date.now() + 12_000;   // a database that hangs isn't waited for four times over
+    const write = (): Promise<Answer> => svc('presence_plan_notices?on_conflict=client_id,kind,period', {
       method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
       body: JSON.stringify({
-        site_id: n.siteId, client_id: n.clientId, kind: n.kind, period: n.period,
+        id, site_id: n.siteId, client_id: n.clientId, kind: n.kind, period: n.period,
         headline: cutAtWord(n.headline, 200), body: n.body.slice(0, 1000), status,
       }),
-    });
-    if (!ins.ok || !Array.isArray(ins.json)) {
+    }).catch(() => null);
+    let ins = await write(), holder: string | null = null;
+    if (!answered(ins)) {
+      holder = await holderOf(n);
+      if (!holder && Date.now() < till) {   // not there, or nobody can say: written once more, on the same key
+        ins = await write();
+        holder = answered(ins) && ins.json?.length ? id : answered(ins) && !ins.ok ? '' : await holderOf(n);
+        if (holder === null) ins = null;   // somebody's row may be there, and nobody can say whose
+      }
+    }
+    if (!holder && (!ins?.ok || !Array.isArray(ins.json))) {
       // a 4xx/5xx (e.g. a kind the CHECK doesn't know yet — migration pending) is
       // a FAILURE, not a duplicate: the operator was not told.
-      console.error(`[notice] failed to raise ${n.kind} for ${n.clientId}: status ${ins.status} (non-fatal)`);
+      console.error(`[notice] failed to raise ${n.kind} for ${n.clientId}: status ${ins?.status ?? 'none, no answer'} (non-fatal)`);
       return 'failed';
     }
-    const created = ins.json.length > 0;
+    const created = holder ? holder === id : ins!.json.length > 0;
     // A NEW notice also pushes to the owner's device (best-effort, gated on VAPID
     // keys). Only on first creation so a re-raise never re-pushes. WHETHER to
     // push is its own explicit decision — `status` only defaults it (see the
@@ -106,11 +129,24 @@ export async function raiseNotice(n: NoticeInput): Promise<boolean> {
   return (await raiseNoticeDetailed(n)) === 'created';
 }
 
+/** Take a once-only mark off, for an email that surely didn't go, so a later run may send it. False when the mark may still be
+ *  there: then nothing tries that email again, and whoever says so must not promise it (sales item 478). */
+export async function unclaim(clientId: string, kind: string, period: string): Promise<boolean> {
+  const off = (): Promise<Answer> => svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.${encodeURIComponent(kind)}&period=eq.${encodeURIComponent(period)}`, { method: 'DELETE' }).catch(() => null);
+  return !!(await off())?.ok || !!(await off())?.ok;
+}
+
+/** Asked once more when nobody answered (sales item 458): a line whose reason has gone would stand on Home for good. Not of a
+ *  database that only hangs. */
+async function takeDown(scope: string): Promise<void> {
+  const off = (): Promise<Answer> => svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null), since = Date.now();
+  if (!(await off())?.ok && Date.now() - since < 5_000) await off();
+}
 /** Clear an active notice of a kind for a client (e.g. once a publish recovers).
  *  Optional `period` narrows to one event. Best-effort. */
 export async function clearNotice(clientId: string, kind: string, period?: string): Promise<void> {
   const scope = `client_id=eq.${encodeURIComponent(clientId)}&kind=eq.${encodeURIComponent(kind)}&status=eq.active${period ? `&period=eq.${encodeURIComponent(period)}` : ''}`;
-  await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {});
+  await takeDown(scope);
 }
 
 /** A publish that worked settles the lines of those that didn't, but not a waiting post's (`post-on:`, lib/post_settle.ts):
@@ -144,15 +180,15 @@ export async function clearPublishFailed(clientId: string): Promise<void> {
  *  appended OUTSIDE the encoding, so it is the ONLY wildcard that can ever reach
  *  PostgREST. Best-effort, exactly like clearNotice. */
 const likeLiteral = (s: string): string => s.replace(/[\\%_]/g, '\\$&');
-export async function clearNoticePrefix(clientId: string, kind: string, prefix: string): Promise<void> {
+export async function clearNoticePrefix(clientId: string, kind: string, prefix: string, keep = ''): Promise<void> {
   const safe = filterSafe(prefix);
   if (safe === null) {
     // Refuse, loudly, rather than clear more than we were asked to.
     console.error(`[notice] refusing clearNoticePrefix for ${kind}: unsafe period prefix ${JSON.stringify(prefix)}`);
     return;
   }
-  const scope = `client_id=eq.${encodeURIComponent(clientId)}&kind=eq.${encodeURIComponent(kind)}&status=eq.active&period=like.${encodeURIComponent(likeLiteral(safe))}*`;
-  await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {});
+  const scope = `client_id=eq.${encodeURIComponent(clientId)}&kind=eq.${encodeURIComponent(kind)}&status=eq.active&period=like.${encodeURIComponent(likeLiteral(safe))}*${keep ? `&period=neq.${encodeURIComponent(keep)}` : ''}`;   // `keep`: the one line that stays
+  await takeDown(scope);
 }
 
 // ═══ RECURRENCE-SAFE PERIODS (the once-per-lifetime trap, closed) ════════════
@@ -305,11 +341,13 @@ export async function raiseNoticeAgain(n: NoticeInput): Promise<boolean> {
   const first = await raiseNoticeDetailed(n);
   if (first !== 'exists') return first === 'created';
   try {
-    const up = await svc(`presence_plan_notices?client_id=eq.${n.clientId}&kind=eq.${n.kind}&period=eq.${encodeURIComponent(n.period)}&select=id`, {
+    const tell = (): Promise<Answer> => svc(`presence_plan_notices?client_id=eq.${n.clientId}&kind=eq.${n.kind}&period=eq.${encodeURIComponent(n.period)}&select=id`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ headline: cutAtWord(n.headline, 200), body: n.body.slice(0, 1000), status: 'active', created_at: new Date().toISOString() }),
-    });
-    if (!up.ok || !Array.isArray(up.json) || !up.json[0]) { console.error(`[notice] failed to tell ${n.kind} again for ${n.clientId}: status ${up.status} (non-fatal)`); return false; }
+    }).catch(() => null);
+    let up = await tell();
+    if (!answered(up)) up = await tell();   // sales item 478: the same words on the same row, so a second go changes nothing
+    if (!up?.ok || !Array.isArray(up.json) || !up.json[0]) { console.error(`[notice] failed to tell ${n.kind} again for ${n.clientId}: status ${up?.status ?? 'none, no answer'} (non-fatal)`); return false; }
     pushNotice(n);
     return true;
   } catch (e) { console.error(`[notice] failed to tell ${n.kind} again for ${n.clientId}: ${String((e as Error)?.message || e)} (non-fatal)`); return false; }

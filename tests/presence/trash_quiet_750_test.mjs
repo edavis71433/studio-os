@@ -250,7 +250,10 @@ for (const job of JOBS) {
     if (k.already) T().presence_agency_clients.find((x) => x.site_id === gone.ws).trashed_at = '2026-09-03T18:00:00+00:00';
     if (k.none) for (const [t, key] of [['presence_sites', 'id'], ['presence_agency_clients', 'site_id'], ['presence_identity', 'site_id']]) T()[t] = T()[t].filter((x) => x[key] !== gone.ws);
     for (const c of [used, gone]) { job.due(c); T().presence_contacts.find((p) => p.email === c.email).client_id = c.cid; }
+    // Delete asks about open money first now (sales item 469), so what is open here was billed after it, or before the app asked
+    const money = T().presence_invoices; T().presence_invoices = [];
     const press = await front(() => handleCustomerDelete(req('POST', `/sales/customers/${gone.cid}/delete`, k.none ? {} : { site: k.site || 'trash' }), site, owner, gone.cid, {}));
+    T().presence_invoices = money;
     if (k.restored) { clock('2026-09-20T18:00:00Z'); await front(() => handleCustomerRestore(site, owner, gone.cid, {})); }
     clock(k.closed ? '2026-09-10T18:00:00Z' : '2026-10-10T18:00:00Z'); await quiet(() => runCustomerTrashSweep());
     clock(k.closed ? '2026-11-03T18:00:00Z' : NOW); await quiet(() => runSiteTrashPurge()); await settled();
@@ -278,7 +281,7 @@ for (const job of JOBS) {
   for (const k of STORIES) for (const job of WORK) {
     const { used, gone, whole, press } = await story(k, job);
     await quiet(job.run); await settled(() => hears(used) && (!k.hears || hears(gone)));
-    const lines = T().presence_plan_notices.filter((n) => n.client_id === STUDIO_CLIENT && n.status === 'active' && /off your contact list/.test(n.body));
+    const lines = T().presence_plan_notices.filter((n) => n.client_id === STUDIO_CLIENT && n.status === 'active' && /off your contact list|[Yy]ou deleted .+ as a customer/.test(n.body));
     ok(`${k.name}: ${job.name}: ${k.hears ? 'they hear as before' : k.told ? 'nothing goes to them, and the studio is told why' : 'nothing goes to them and nothing is marked'}, and one in use hears`,
       whole && hears(used) && hears(gone) === !!k.hears && (!!k.hears || !!k.told || !job.marked?.(gone)) && lines.length === (k.told ? 1 : 0), JSON.stringify({ whole, lines: lines.map((n) => n.headline), mails: out.mails.map((m) => [m.to, m.subject]), press }));
   }
@@ -288,7 +291,7 @@ for (const job of JOBS) {
     settings(home, { invoice_reminders: true, invoice_remind_after_days: 2 });
     for (const site_id of [home, STUDIO]) {
       if (site_id === STUDIO) settings(STUDIO, { invoice_reminders: true, invoice_remind_after_days: 2 });
-      const person = add('presence_contacts', { id: uid(), site_id, name: 'Dana', email: `dana-of-${site_id.slice(0, 4)}@deleted.example`, phone: '', deleted_at: null, client_id: gone.cid });
+      const person = add('presence_contacts', { id: uid(), site_id, name: 'Dana', email: `dana-of-${site_id.slice(0, 4)}@deleted.example`, phone: '', deleted_at: site_id === STUDIO ? ago(92) : null, client_id: gone.cid });   // Delete took them off its own contact list
       const theirs = add('presence_deals', { id: uid(), site_id, title: 'Menu', stage: 'won', contact_id: person.id, converted_client_id: gone.cid, deleted_at: null, created_at: ago(30), updated_at: ago(20) });
       invoice(gone, theirs, { site_id, due_date: day(0) });
       // and one that isn't made into anyone yet: only its person says whose it is
@@ -338,7 +341,10 @@ for (const job of JOBS) {
     { name: 'a customer the studio deleted, their website let go from the Trash', deleted: true, says: DELETED },
     { name: '…deleted, their website still in the Trash', trashed: true, deleted: true, says: TRASH },
     { name: '…deleted, on a new job not made into anyone yet', deleted: true, open: true, says: DELETED },
-    { name: 'a customer the studio deleted, their website kept on Sites', deleted: true, kept: true, off_list: true, says: REMOVED },
+    // sales item 481: Bring back on that one person in Recently deleted, and a new deal with them
+    { name: '…deleted, their person brought back alone, on a new job not made into anyone yet', deleted: true, alone: true, open: true, says: GOES, goes: true },
+    { name: '…deleted, their person brought back alone, on the job made into them', deleted: true, alone: true, says: DELETED },
+    { name: 'a customer the studio deleted, their website kept on Sites', deleted: true, kept: true, off_list: true, says: DELETED },
     { name: 'a customer the studio deleted and brought back', deleted: true, kept: true, again: true, says: GOES, goes: true },
     { name: '…brought back, and nothing links them to the studio any more but what they owe', deleted: true, again: 'only owes', says: GOES, goes: true },
     { name: 'a customer the studio deleted, their website put away on Sites', deleted: true, kept: true, away: true, says: DELETED },
@@ -408,6 +414,7 @@ for (const job of JOBS) {
     their.client_id = k.person ? client({ name: 'Trashed Bakery', trashed: true }).cid : c.cid;
     if (k.email === '') their.email = '';
     if (k.off_list) their.deleted_at = ago(5);
+    if (k.deleted && !k.again && !k.alone) their.deleted_at = ago(92);   // as Delete does with everybody of theirs
     if (k.off_list && k.again) T().presence_contacts.push({ ...their, id: uid(), deleted_at: null, created_at: ago(1) });
     if (k.nobody) d.contact_id = null;
     if (k.deposit) add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, proposal_id: null, title: 'Agreement', body: 'A deposit is due at signing.', status: k.unsigned ? (k.unsigned === true ? 'sent' : k.unsigned) : 'signed', signer_name: k.unsigned ? null : 'Ana Bell', signed_at: k.unsigned ? null : ago(38), sent_at: ago(39), version: 1, terms_snapshot: null, created_at: ago(39), deleted_at: null });
@@ -438,7 +445,8 @@ for (const job of JOBS) {
   // two invoices on one leaving list: a promise is made only for as many as it holds for
   for (const k of [
     { name: 'one to come, one with its last reminder gone', other: {}, says: /still waiting to be paid, \$1,000\. Reminders go to them on their own for 1 of these\./, goes: 1 },
-    { name: 'one whose last reminder has gone, one they say they paid', other: { client_says_paid: { method: 'zelle', on: day(-1), at: ago(1) } }, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\./, goes: 0 },
+    { name: 'one whose last reminder has gone, one they say they paid', other: { client_says_paid: { method: 'zelle', on: day(-1), at: ago(1) } }, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\.$/, goes: 0 },
+    { name: 'one whose last reminder has gone, one with nobody to write to', other: {}, nobody: true, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\. For 1 of them there’s no email address on the deal\.$/, goes: 0 },
     // sales item 460: the job leaves such a part alone, so the page can't promise a reminder about it
     { name: 'one whose last reminder has gone, a part with a pay link that was never emailed', other: { send_on_due: true, first_sent_at: null, link_gen: 0, due_date: day(-3) }, says: /still waiting to be paid, \$1,000\. No reminder goes to them about these unless you press Remind now\./, goes: 0 },
   ]) {
@@ -450,7 +458,7 @@ for (const job of JOBS) {
     T().presence_contacts.find((p) => p.id === d.contact_id).client_id = c.cid;
     const old = invoice(c, d, { due_date: day(-30), created_at: ago(70), first_sent_at: ago(70), client_says_paid: null });
     add('presence_plan_notices', { id: uid(), client_id: STUDIO_CLIENT, site_id: STUDIO, kind: 'deal_followup', period: `invremind:${old.id}:after`, headline: '', body: '', status: 'dismissed', created_at: ago(28) });
-    invoice(c, d, { due_date: day(3), client_says_paid: null, ...k.other });
+    invoice(c, k.nobody ? deal(c, { contact_id: null }) : d, { due_date: day(3), client_says_paid: null, ...k.other });
     add('presence_customer_endings', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, last_day: day(10), portal_until: null, steps: {}, started_at: ago(1), started_by: 'owner@studio.test', done_at: null, stopped_at: null });
     const route = `/sales/customers/${c.cid}/ending`, list = await front(() => handleCustomerEnding(req('GET', route), route, 'GET', site, owner, {}));
     const words = String(list.body?.data?.steps?.find((s) => s.key === 'invoice')?.words || '');

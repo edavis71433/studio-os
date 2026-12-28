@@ -286,7 +286,7 @@ try {
   {
     const read = (p) => Deno.readTextFileSync(new URL(`../../${p}`, import.meta.url));
     const bridge = read('supabase/functions/presence/lib/service_bridge.ts');
-    const operatorSends = [...bridge.matchAll(/sendEmail\(to, [^\n]*\{ critical: true[^}]*\}\)/g)].map((x) => x[0]);
+    const operatorSends = [...bridge.matchAll(/sendEmail\(to, [^\n]*\{ critical: true[^\n]*/g)].map((x) => x[0]);
     ok('operator: the two operator sends in service_bridge.ts carry neither siteId nor replyTo', operatorSends.length === 2 && operatorSends.every((s) => !/siteId|replyTo/.test(s)), JSON.stringify(operatorSends));
   }
 } finally {

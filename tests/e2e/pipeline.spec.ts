@@ -1096,7 +1096,7 @@ test.describe('agreement form — the studio’s standard contract (ask 4)', () 
   test('a SAVED agreement template wins over the built-in default', async ({ page }) => {
     const saved = { data: [{ id: 'tpl-1', kind: 'contract', name: 'My agreement', title: 'My agreement', line_items: [], updated_at: past(1) }] };
     await installApp(page, { api: { ...API, '/sales/templates': saved } });
-    await page.route('**/functions/v1/presence/sales/templates?with_body=contract', (route) =>
+    await page.route('**/functions/v1/presence/sales/templates?with_body=contract*', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'tpl-1', name: 'My agreement', title: 'My agreement', body: 'MY OWN WORDING for {{client_company}} — {{deal_value}}.' }] }) }));
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await page.locator('#addCon').click();

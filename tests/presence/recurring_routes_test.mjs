@@ -432,7 +432,7 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
     globalThis.fetch = async (u, i = {}) => { if (on && i.method === 'POST' && String(u).includes('/email_outbox')) throw new TypeError('no answer'); if (on && String(u).includes('api.resend.com')) { keys.push(new Headers(i.headers).get('Idempotency-Key') || ''); throw new TypeError('no answer'); } return was(u, i); };
     await run(); const first = [stays(), notices('deal_followup').length]; later(); await run(); const told = notices('deal_followup').map((n) => [n.period, n.headline, n.body]);
     ok('11: nobody can tell whether it went: that date stays, and nobody is told anything yet', first[0] && first[1] === 0 && mail.length === 0, JSON.stringify(first) + say());
-    ok('11: …the second time it is said once in Needs you, and the words are about the email', stays() && told.length === 1 && told[0][0] === `recurlink:${DEAL}:${S1}:${day(-1)}` && /hasn’t gone out to Blue Finch Café/.test(told[0][1]) && /email/.test(told[0][2]) && !/payment link/.test(told[0][2]), JSON.stringify(told) + say());
+    ok('11: …the second time it is said once in Needs you, and the words are about the email', stays() && told.length === 1 && told[0][0] === `recurlink:${DEAL}:${S1}:${day(-1)}` && /^We can’t tell yet if .* reached Blue Finch Café$/.test(told[0][1]) && /email/.test(told[0][2]) && !/payment link/.test(told[0][2]), JSON.stringify(told) + say());
     on = false; later(); await run(); globalThis.fetch = was;
     ok('11: …then it works: it goes once, under the same key as the tries before it, and the line goes', once() && keys.length === 3 && !!keys[0] && new Set(keys).size === 1 && !notices('deal_followup').length, say() + JSON.stringify(notices('deal_followup')));
   }

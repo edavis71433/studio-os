@@ -474,7 +474,7 @@ export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html'
 // lead_followup's period is `lead:<id>` (commercial.ts leadFollowupNoticeKey), so
 // its href selects that enquiry in the Inbox's Enquiries view — the reply is one
 // click away instead of two. Every other kind keeps its kind-only landing.
-export const noticeHrefFor = (n: { kind: string; period?: string | null; deal_id?: string | null }): string => {
+export const noticeHrefFor = (n: { kind: string; period?: string | null; deal_id?: string | null; headline?: string | null }): string => {
   const base = noticeHref(n.kind);
   // approval_overdue's period is approval:<project>:<approval> (lib/approvals.ts) → open that project's record
   const project = n.kind === 'approval_overdue' ? projectIdOfApprovalPeriod(n.period) : null;
@@ -485,7 +485,7 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null; deal_id
   // sales review item 22: "Agreement signed — ready to start building" opens that deal at
   // its Start building; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
   const deal = n.kind === 'deal_signed' ? /^(signed|accepted):([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
-  if (deal) return `/pipeline.html?deal=${deal[2]}${deal[1] === 'signed' ? '#convert' : ''}`;
+  if (deal) return `/pipeline.html?deal=${deal[2]}${deal[1] !== 'signed' ? '' : /^Agreement signed — (?!ready to )/.test(String(n.headline || '')) ? '&dtab=billing' : '#convert'}`;   // sales item 541: the deposit waits, so not at Start building
   // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
   const step = n.kind === 'deal_task_due' ? /^nextstep:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (step) return `/pipeline.html?deal=${step[1]}`;
@@ -503,12 +503,12 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null; deal_id
   // sales item 128: a retainer's lines (approved, payment didn't go through, ended,
   // approved twice, cancelled by the client) all start retainer:<deal id>:, so they
   // open that deal's Billing, where the retainer and its charges are
-  const retainer = (n.kind === 'invoice_paid' || n.kind === 'retainer_status') ? /^retainer:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  const retainer = (n.kind === 'invoice_paid' || n.kind === 'retainer_status' || n.kind === 'deal_followup') ? /^retainer:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (retainer) return `/pipeline.html?deal=${retainer[1]}&dtab=billing`;
   // sales items 126, 127: a refund's or a dispute's line (refund, refundfailed, dispute,
   // disputewon, disputelost:<deal id>:<Stripe id>) opens that deal's Billing, where the
   // invoice reads Refunded or Disputed, with the proof and the way to answer in Stripe
-  const back = (n.kind === 'invoice_paid' || n.kind === 'invoice_void_paid') ? /^(refund|refundfailed|dispute|disputewon|disputelost):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  const back = (n.kind === 'invoice_paid' || n.kind === 'invoice_void_paid') ? /^(refund|refundfailed|dispute|disputewon|disputelost|plannotmade|nodeposit):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (back) return `/pipeline.html?deal=${back[2]}&dtab=billing`;
   // round eight (review 07 #1): money a client spent on the studio's Name.com account (buy, renew or
   // move:<client site>:<domain>:<when>) opens that client's Domain card

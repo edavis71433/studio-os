@@ -13,13 +13,15 @@ Deno.env.set('APPROVAL_SECRET', 'sign-secret-for-tests-0123456789abcdef');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');   // so a phone is tried: a test phone's keys never encrypt, which counts on its row
 Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_deal_events: [['id']] } });
 db.honourSelect = true;   // a read gets only the columns it names, as the real one answers: a time left out of a select is the fault here
 const mails = []; const inner = globalThis.fetch;
+let refuse = null;   // a read the database gives no answer to
 const js = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (u, i = {}) => { const url = String(typeof u === 'string' ? u : u.url);
   if (url.includes('api.resend.com')) { const b = i.body ? JSON.parse(String(i.body)) : {}; mails.push({ to: [].concat(b.to || []).join(','), subject: String(b.subject || ''), html: String(b.html || '') }); return js({ id: 'em' }); }
   if (url.includes('/rest/v1/rpc/rate_hit')) return js(true);
+  if (refuse && (i.method || 'GET') === 'GET' && refuse.test(url)) return js({ message: 'no answer' }, 500);
   if (!url.includes('/rest/v1/') && !url.includes('/auth/v1/')) return js({});
   return inner(u, i); };
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
@@ -86,6 +88,25 @@ const told = () => mails.filter((m) => /^Signed — /.test(m.subject));
   ok('…and neither says to press Start building on a project already started', !/Start building/.test(n[0].body + told()[1].html) && /already started their project, and this adds to it/.test(told()[1].html), told()[1]?.html.slice(-400));
   n[0].status = 'dismissed'; const again = await sign(C2);
   ok('the same signature sent again tells nobody', again.body?.already === true && row('signed')[0].status === 'dismissed' && told().length === 2, JSON.stringify(again.body)); }
+
+// ═══ signed while the deposit waits (sales item 541) ═══
+const deposit = (o = {}) => ({ id: id('6', 1), site_id: SITE, deal_id: DEAL, number: 7, title: 'Deposit', purpose: 'deposit', status: 'open', amount_cents: 30000, processing_since: null, due_date: null, payment_for: null, recurring_id: null, stripe_url: 'https://pay.example/x', first_sent_at: ago(80), link_gen: 1, created_by: 'x', send_on_due: null, created_at: ago(80), deleted_at: null, ...o });
+{ seed({ props: [prop(P1, 'accepted', 60000, 90)], cons: [con(C1, 'sent', 80)], invoices: [deposit()] });
+  await sign(C1); const [n, m] = [row('signed')[0], told()[0]];
+  ok('the studio’s email says Start building comes once the deposit is paid, as its notice does', !!m && m.html.includes('Once their deposit is paid, press Start building on the deal: their project starts') && !/whenever you’re ready/.test(m.html + n.body) && n.headline === 'Agreement signed — Bakery site' && n.body.includes('Once their deposit is paid, press Start building on their deal:'), JSON.stringify([n, m?.html.slice(-500)])); }
+{ seed({ props: [prop(P1, 'accepted', 60000, 90)], cons: [con(C1, 'sent', 80)], invoices: [deposit()] });
+  refuse = /presence_invoices\?.*purpose=eq\.deposit/; const r = await sign(C1); refuse = null; const [n, m] = [row('signed')[0], told()[0]], says = 'We couldn’t check whether a deposit is still to pay, so look at their invoices first. Then press Start building on ';
+  ok('a deposit that can’t be read isn’t “none”: the notice and the email say it couldn’t be checked, and the deal stays where it is', r.status === 200 && n.headline === 'Agreement signed — Bakery site' && n.body.includes(says + 'their deal:') && m?.html.includes(says + 'the deal:') && db.tables.presence_deals[0].stage === 'contract', JSON.stringify([r.status, n, m?.html.slice(-500), db.tables.presence_deals[0].stage])); }
+{ const member = { id: id('8', 2), agency_id: id('8', 1), email: 'owner@studio.test', user_id: OWNER, role: 'owner', status: 'active', home_site_id: SITE }, who = { kind: 'client', userId: OWNER, email: 'owner@studio.test', tenantId: null, role: 'owner', jwt: 'jwt', requestId: 't' };
+  const home = () => quiet(async () => (await A.handleAgency(new Request('https://fn.test/functions/v1/presence/agency/needs-you?fresh=1', { method: 'GET', headers: { 'x-dds-user-jwt': 'jwt-owner' } }), '/agency/needs-you', 'GET', member, who, {})).json());
+  const at = (event, h, headline) => ({ id: event, site_id: SITE, client_id: CLIENT, kind: 'deal_signed', period: `${event}:${DEAL}`, headline, body: 'x', status: 'active', created_at: ago(h) });
+  const signed = { ...con(C1, 'signed', 80), body: 'A 50% deposit is due when you sign.' };
+  seed({ props: [prop(P1, 'accepted', 60000, 90)], cons: [signed], invoices: [deposit()], notices: [at('accepted', 89, 'Proposal accepted — Bakery site')] });
+  let b = await home(); await taps();
+  ok('Home: the deposit’s own row doesn’t keep “Proposal accepted, send the agreement” alive once that agreement is out', row('accepted')[0].status !== 'active' && b.data?.partial === false, JSON.stringify([row('accepted')[0].status, JSON.stringify(b).slice(0, 700)]));
+  seed({ props: [prop(P1, 'accepted', 60000, 90)], cons: [signed], invoices: [deposit()], notices: [at('signed', 79, 'Agreement signed — ready to start building Bakery site')] });
+  refuse = /presence_contracts\?/; b = await home(); refuse = null; await taps(); const said = JSON.stringify(b);
+  ok('Home: with the deals’ next steps unread, a signature opens the deal and never says to start building', said.includes('signed the agreement') && said.includes('Open deal') && !/start building/i.test(said), said.slice(0, 900)); }
 
 // ═══ the row stays: only what happened after it settles it ═══
 { const at = (event, h, x = {}) => ({ id: `${event}${h}`, site_id: SITE, client_id: CLIENT, kind: 'deal_signed', period: `${event}:${DEAL}`, headline: event === 'signed' ? 'Agreement signed — ready to start building Bakery site' : 'They accepted another proposal — Bakery site', body: 'x', status: 'active', tier: 'needs_you', created_at: h === null ? null : ago(h), ...x });

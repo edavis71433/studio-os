@@ -14,6 +14,8 @@
 // as a link instead, said in photos-and-files/LINKS.txt.
 import { json } from '../../_shared/http.ts';
 import { mustRows, svc, svcPages } from '../lib/db.ts';
+import { askTwice } from '../lib/their_answer.ts';
+import type { EmailBrand } from '../lib/email_brand.ts';
 import { toCsv, zipStore } from '../lib/zip_csv.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { invoiceNo } from '../lib/documents.ts';
@@ -30,13 +32,13 @@ const SB_SERVICE = () => Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPAB
 export const NOTIFY_GAP_MS = 120_000;
 
 /** The studio that looks after this business, by its link, and its name. */
-async function studioOf(site: SiteRow): Promise<{ siteId: string | null; name: string }> {
-  const link = rows(await svc(`presence_service_links?customer_site_id=eq.${site.id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`).catch(() => null))[0];
+async function studioOf(site: SiteRow): Promise<{ siteId: string | null; name: string; brand?: EmailBrand; unread: boolean }> {
+  const read = await askTwice(`presence_service_links?customer_site_id=eq.${site.id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`), link = rows(read)[0];
   const siteId = link?.agency_site_id ? String(link.agency_site_id) : null;
-  if (!siteId) return { siteId: null, name: 'your studio' };
+  if (!siteId) return { siteId: null, name: 'your studio', unread: !read?.ok };
   const { loadEmailBrand } = await import('../lib/email_brand.ts');
-  const b = await loadEmailBrand(siteId).catch(() => null);
-  return { siteId, name: (b && b.name) || 'your studio' };
+  const ask = () => loadEmailBrand(siteId).catch(() => null); let b = await ask(); if (!b || b.unread) b = await ask();
+  return { siteId, name: (b && b.name) || 'your studio', brand: b || undefined, unread: false };   // a name that can’t be read holds nothing back (builder item 972): it says “your studio”
 }
 const extOf = (path: string, mime: string) => {
   const m = /\.([a-z0-9]{2,5})$/i.exec(path); if (m) return '.' + m[1].toLowerCase();
@@ -214,26 +216,29 @@ async function liveVersion(siteId: string): Promise<{ content: unknown; media_ma
 /** The studio tells the business's owner that the pack is waiting in their portal. */
 async function notify(site: SiteRow, principal: Principal, studio: boolean, cors: Record<string, string>): Promise<Response> {
   if (!studio) return json({ error: 'forbidden', message: 'Only your studio can send this.' }, 403, cors);
-  const owner = rows(await svc(`clients?id=eq.${encodeURIComponent(String(site.client_id || ''))}&select=name,email,contact_email&limit=1`).catch(() => null))[0];
-  const to = String(owner?.contact_email || owner?.email || '').trim();
+  const { clientPlaces } = await import('../lib/client_reach.ts');
+  const at = await clientPlaces(site.client_id), owner = at.client;   // sales item 475: a record that couldn't be read is not one with no email
+  const to = String(owner?.contact_email || owner?.email || at.contact?.email || at.person?.email || '').trim();
+  if (!to && at.unread) return json({ error: 'read_failed', message: 'That didn’t send just now. Try again.' }, 502, cors);
   if (!to) return json({ error: 'no_email', message: 'This business has no email address on file, so there is no one to send it to.' }, 422, cors);
   // the leaving list asks with an id and a client alone, so what the website is is read here: ours, or on its own host
   const own_host = await svc(`presence_sites?id=eq.${site.id}&select=id,edition,custom_domain&limit=1`).then((r) => { const s = mustRows(r, 'their website')[0]; return s?.edition === 'monitor' ? ownHostOf(s) : null; }).catch(() => undefined);
   if (own_host === undefined) return json({ error: 'read_failed', message: 'That didn’t send just now. Try again.' }, 502, cors);
+  const who = await studioOf(site);   // sales item 475: whose client this is, and so where the button leads, is known, or it doesn't go
+  if (who.unread) return json({ error: 'read_failed', message: 'That didn’t send just now. Try again.' }, 502, cors);
   // once in two minutes at most: a second press is never a second email
-  const now = Date.now();
-  let refused = false;
+  // sales item 475: `sent_at` is what the leaving list calls Emailed, so it is written once the email has gone. Before that only
+  // `tried_at` is, and the day of an earlier one stays
+  const now = Date.now(), who_ = principal.email || principal.userId || 'system';
+  let refused = '';
   const kept = await updateReservedJson(site.id, RESERVED_NAMES.handoverPack, (cur: any) => {
-    const last = Date.parse(String(cur?.sent_at || ''));
-    if (Number.isFinite(last) && now - last < NOTIFY_GAP_MS) { refused = true; return cur; }
-    return { sent_at: new Date(now).toISOString(), sent_to: to, by: principal.email || principal.userId || null };
-  }, principal.email || principal.userId || 'system');
-  if (refused) return json({ error: 'double_tap', message: 'That email went a moment ago.' }, 409, cors);
+    const since = (t: unknown) => now - (Date.parse(String(t || '')) || 0) < NOTIFY_GAP_MS;
+    refused = since(cur?.sent_at) ? 'That email went a moment ago.' : since(cur?.tried_at) ? 'That email is being sent. Give it two minutes, then look again.' : '';
+    return refused ? cur : { ...(cur || {}), tried_at: new Date(now).toISOString() };
+  }, who_);
+  if (refused) return json({ error: 'double_tap', message: refused }, 409, cors);
   if (!kept) return json({ error: 'write_failed', message: 'That didn’t send just now. Try again.' }, 502, cors);
-  const who = await studioOf(site);
   const { sendEmail } = await import('../commerce/account.ts');
-  const { loadEmailBrand } = await import('../lib/email_brand.ts');
-  const brand = who.siteId ? await loadEmailBrand(who.siteId).catch(() => undefined) : undefined;
   const base = (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
   const portal = who.siteId ? `${base}/portal.html?studio=${encodeURIComponent(who.siteId)}` : `${base}/client.html`;
   const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
@@ -242,12 +247,14 @@ async function notify(site: SiteRow, principal: Principal, studio: boolean, cors
   const what = own_host === null ? 'Everything you need to run your website on your own is ready in one download: your website as plain files' : 'Everything we keep for you is ready in one download';
   const domain = own_host === null || domainAt(own_host) ? ' your domain and the records that keep your email working,' : '';
   const sent = await sendEmail(to, 'Your hand-over pack is ready',
-    `<p>${first ? `Hi ${esc(first)},` : 'Hello,'}</p><p>${what}${own_host === null ? ',' : ':'} your photos and files,${domain} your customers' enquiries, bookings and reviews, and your invoices from ${esc(who.name)}.</p>${own_host ? `<p>Your website stays where it is, at <strong>${esc(own_host)}</strong>, with its own host, so its pages aren’t in the download.</p>` : ''}<p>Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p><p class="cta"><a href="${esc(portal)}" style="display:inline-block;background:${brand?.accent || '#5b3fa0'};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
-    brand, { critical: true, siteId: who.siteId || undefined });
+    `<p>${first ? `Hi ${esc(first)},` : 'Hello,'}</p><p>${what}${own_host === null ? ',' : ':'} your photos and files,${domain} your customers' enquiries, bookings and reviews, and your invoices from ${esc(who.name)}.</p>${own_host ? `<p>Your website stays where it is, at <strong>${esc(own_host)}</strong>, with its own host, so its pages aren’t in the download.</p>` : ''}<p>Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p><p class="cta"><a href="${esc(portal)}" style="display:inline-block;background:${who.brand?.accent || '#5b3fa0'};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
+    who.brand, { critical: true, siteId: who.siteId || undefined });
   if (!sent) {
     // the email didn't leave: the next press may try again at once
-    await updateReservedJson(site.id, RESERVED_NAMES.handoverPack, () => ({ sent_at: null }), 'system').catch(() => null);
+    await updateReservedJson(site.id, RESERVED_NAMES.handoverPack, (cur: any) => ({ ...(cur || {}), tried_at: null }), 'system').catch(() => null);
     return json({ error: 'send_failed', message: 'The email didn’t go out just now. Try again.' }, 502, cors);
   }
+  const note = () => updateReservedJson(site.id, RESERVED_NAMES.handoverPack, () => ({ sent_at: new Date(now).toISOString(), sent_to: to, by: principal.email || principal.userId || null }), who_).catch(() => null);
+  if (!await note()) await note();
   return json({ data: { sent: true, to } }, 200, cors);
 }

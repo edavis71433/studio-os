@@ -107,6 +107,7 @@ const noDeal = (deal: null | undefined, cors: Record<string, string>) => deal ==
 async function cantBill(siteId: string, dealId: string, noEmail: string, then: string, cors: Record<string, string>): Promise<Response | null> {
   const to = await billedTo(siteId, dealId);
   if (to.kind === 'unread') return cantRead(cors);
+  if (to.deleted) return json({ error: 'removed', message: `You deleted ${to.name || to.email || 'this customer'}, and nothing goes by itself to somebody you deleted. To bill them again, ${await back(siteId, to, `then ${then} it`)}` }, 422, cors);   // sales item 469
   if (to.kind === 'removed') return json({ error: 'removed', message: `${to.name || to.email || 'Your client'} is off your contact list, and nothing goes by itself to somebody you took off it. First ${await back(siteId, to, `then ${then} it`)}` }, 422, cors);
   return to.email ? null : json({ error: 'no_email', message: noEmail }, 422, cors);
 }
@@ -172,7 +173,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   // now is neither that nor "no email": this date stays, and the next run asks again
   const to = await billedTo(s.site_id, s.deal_id);
   if (to.kind === 'unread') return { result: 'failed' };
-  if (to.kind === 'removed') return pause('removed', await back(s.site_id, to, 'resume it on the deal'));
+  if (to.kind === 'removed') return pause(to.deleted ? 'deleted' : 'removed', await back(s.site_id, to, 'resume it on the deal'));
   if (!to.email) return pause('no_email');
   const { who } = await contactOf(s.site_id, deal, to.name);
 
@@ -206,7 +207,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
 
   // no link to send it with, or no word of its email: this date stays and the next run tries again. One miss often mends
   // itself; from the second on (the invoice was already here) the studio is told, once for this date
-  const notOut = async (id: string, why: 'link' | 'email'): Promise<SendOutcome> => {
+  const notOut = async (id: string, why: 'link' | 'email' | 'unsure'): Promise<SendOutcome> => {
     if (again && ctx.clientId) { const copy = notOutCopy(String(inv.title), who, why); await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: linkPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body }).catch(() => {}); }
     return { result: 'failed', invoice_id: id };
   };
@@ -239,7 +240,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     emailed = await emailInvoice(s.site_id, s.deal_id, String(inv.title), String(inv.stripe_url), Number(inv.amount_cents), inv.id, `This is your ${kind} invoice for ${s.title}.${due}`, said);
     // it was written a moment ago by somebody else, who writes it down here too; or the invoice changed meanwhile: this date stays
     if (said.changed || wroteJustNow(came)) return { result: 'skipped', invoice_id: inv.id };
-    if (!emailed && (!came.state || whatCame(came) !== 'nobody')) return notOut(inv.id, 'email');   // nobody can tell whether it went, or it may go later
+    if (!emailed && (!came.state || whatCame(came) !== 'nobody')) return notOut(inv.id, came.state ? 'unsure' : 'email');   // nobody can tell whether it went, or it may go later
     const stamped = emailed && await stampFirstSent(inv.id, s.site_id, came.before || new Date().toISOString());   // sales item 118: reminders count from the day it went out
     // "invoice sent" is written only when the email went. When it didn't, the
     // schedule still moves on (the invoice and its link exist), but the studio is
@@ -308,7 +309,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
         const { who } = await contactOf(s.site_id, deal, to.name);
         const rate = s.taxed === true ? await studioTaxRate(String(s.site_id)) : null;
         if (rate && !rate.ok) continue;   // the next tick says it, with the right total
-        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who, no_rate: !!rate?.ok && !rate.rate, off: off ? `${to.name || to.email || 'Your client'} is off your contact list, so it will pause instead. If it should go, ${await back(s.site_id, to, 'it goes out as planned')}` : '' });
+        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who, no_rate: !!rate?.ok && !rate.rate, off: off ? `${to.deleted ? `You deleted ${to.name || to.email || 'this customer'}` : `${to.name || to.email || 'Your client'} is off your contact list`}, so it will pause instead. If it should go, ${await back(s.site_id, to, 'it goes out as planned')}` : '' });
         if (raised) {
           const say = { headline: copy.headline.slice(0, 200), body: copy.body.slice(0, 1000) };
           if (raised.headline !== say.headline) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.invoice_upcoming&period=eq.${encodeURIComponent(period)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify(say) });

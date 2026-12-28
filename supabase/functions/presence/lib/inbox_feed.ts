@@ -447,7 +447,7 @@ export function noticeBucket(kind: string, period: string): { subject: string; r
   if (parts[0] === 'deal' && kind !== 'deal_followup') return null;
   const subject = `${kind}|${parts[0]}:${parts[1]}`;
   if (parts.length === 2) return { subject, rank: -1 };
-  const m = parts.length === 3 ? BUCKET_RE.exec(parts[2]) : null;
+  const m = parts.length === 3 || (parts[0] === 'support' && parts.length === 4) ? BUCKET_RE.exec(parts[2]) : null;   // four: closed and opened again within that week (supportAgingPeriod)
   if (!m) return null;
   return { subject, rank: m[1] !== undefined ? Number(m[1]) : Number(m[2] + m[3] + m[4]) };
 }

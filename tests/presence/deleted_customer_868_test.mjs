@@ -55,7 +55,7 @@ const C = await import('../../supabase/functions/presence/routes/customers.ts');
 const E = await import('../../supabase/functions/presence/routes/customer_ending.ts');
 const { handleAgency } = await import('../../supabase/functions/presence/agency/routes.ts');
 const { handleStudioCustomers } = await import('../../supabase/functions/presence/routes/client_delivery.ts');
-const { ensureProjectForDeal } = await import('../../supabase/functions/presence/lib/service_bridge.ts');
+const { ensureProjectForDeal } = await import('../../supabase/functions/presence/lib/deal_handoff.ts');
 
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };

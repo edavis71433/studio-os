@@ -22,6 +22,8 @@ import { svc } from '../lib/db.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { raiseNotice, clearNotice } from '../lib/notice.ts';
+import { askTwice, saveTheirs, tellOnce, untoldAnswer } from '../lib/their_answer.ts';   // sales item 458
+import { idFrom } from '../lib/one_time_id.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItems, proposalTotals, computeProposalTotals, type ProposalMeta } from '../lib/sales_lifecycle.ts';
 import { pricingSays } from '../lib/amount.ts';
@@ -157,7 +159,8 @@ export async function handleEstimateDecide(req: Request, id: string, cors: Recor
   if (!tok || tok.t !== 'estimate' || tok.id !== id) return json({ error: 'invalid_link', message: 'This link isn’t valid or has expired.' }, 403, cors);
   const e = rows(await svc(`presence_estimates?id=eq.${id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=${EST_COLS}&limit=1`))[0];
   if (!e) return json({ error: 'not_found', message: 'This estimate is no longer available.' }, 404, cors);
-  if (e.status === decision) return json({ data: { status: e.status }, already: true }, 200, cors);   // a second tap
+  const already = () => json({ data: { status: decision }, already: true }, 200, cors);   // a second tap
+  if (e.status === decision) return await untoldAnswer(tok.site_id, String(e.deal_id), 'estimate_decided', { estimate_id: id, decision }, e.decided_at) && await estimateDecided(req, tok.site_id, e, false, cors) || already();   // sales item 458
   // sales item 221: a deleted deal's estimate can't be approved (it filled the gone deal's value and
   // raised a Needs you line for a deal nobody could open)
   const gone = await dealGoneState(tok.site_id, e.deal_id);
@@ -178,10 +181,16 @@ export async function handleEstimateDecide(req: Request, id: string, cors: Recor
   const yesName = decision === 'approved' ? clean(b.name, 120) : '';
   if (decision === 'approved' && !yesName) return json({ error: 'name_needed', message: 'Type your full name to approve.' }, 422, cors);
   const note = clean(b.note, 500);
-  const fromWas = String(e.status);
-  const up = await svc(`presence_estimates?id=eq.${id}&site_id=eq.${tok.site_id}&status=${decision === 'approved' ? 'in.(sent,declined)' : 'eq.sent'}&select=id,deal_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: decision, decided_at: nowIso(), decided_note: note, ...(yesName ? { decided_name: yesName } : {}) }) });
-  if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That didn’t go through — reload the page and try again.' }, 409, cors);
+  const one = `presence_estimates?id=eq.${id}&site_id=eq.${tok.site_id}`, answer = { status: decision, decided_at: nowIso(), decided_note: note, ...(yesName ? { decided_name: yesName } : {}) };
+  const up = await saveTheirs(() => svc(`${one}&status=${decision === 'approved' ? 'in.(sent,declined)' : 'eq.sent'}&select=id,deal_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(answer) }), `${one}&status=eq.${decision}&decided_at=eq.${encodeURIComponent(answer.decided_at)}&select=id,deal_id&limit=1`);
+  if (!up?.[0]) return json({ error: 'conflict', message: 'That didn’t go through — reload the page and try again.' }, 409, cors);
+  return await estimateDecided(req, tok.site_id, { ...e, ...answer }, e.status === 'declined', cors) || already();
+}
+/** Everything their answer to an estimate sets going, once, as for a proposal (sales item 458). `e` is the estimate as it was
+ *  saved. Null when another press did it. */
+async function estimateDecided(req: Request, siteId: string, e: any, afterNo: boolean, cors: Record<string, string>): Promise<Response | null> {
+  const tok = { site_id: siteId }, id = String(e.id), decision = e.status as 'approved' | 'declined', fromWas = afterNo ? 'declined' : 'sent';
+  const yesName = decision === 'approved' ? String(e.decided_name || '') : '', note = String(e.decided_note || '');
   const dealId = String(e.deal_id);
   const total = totalOf(e);
   // The price flows forward, as an accepted proposal's does: an approved estimate
@@ -194,11 +203,12 @@ export async function handleEstimateDecide(req: Request, id: string, cors: Recor
       if (rows(bf)[0]) backfilled = Math.min(1_000_000_00, total);
     } catch { /* the answer stands */ }
   }
-  await dealEvent(tok.site_id, dealId, 'estimate_decided', ANSWER_SYS, { detail: { estimate_id: id, decision, total_cents: total, ...(yesName ? { name: yesName } : {}), ...(fromWas === 'declined' ? { after_not_now: true } : {}), ...(note ? { note } : {}), ...(backfilled ? { value_backfilled_cents: backfilled } : {}) } });
+  const mine = await tellOnce({ id: await idFrom(`estimate_decided:${id}:${Date.parse(String(e.decided_at))}`), deal_id: dealId, site_id: tok.site_id, kind: 'estimate_decided', actor: ANSWER_SYS.userId || 'system', actor_kind: ANSWER_SYS.kind, detail: { estimate_id: id, decision, total_cents: total, ...(yesName ? { name: yesName } : {}), ...(fromWas === 'declined' ? { after_not_now: true } : {}), ...(note ? { note } : {}), ...(backfilled ? { value_backfilled_cents: backfilled } : {}) } });
+  if (!mine) return null;
   if (yesName) await keepEvidence(tok.site_id, dealId, 'estimate', id, yesName, req);   // sales item 184
   try {
-    const st = rows(await svc(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`))[0];
-    const title = String(rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title&limit=1`))[0]?.title || 'a deal');
+    const st = rows(await askTwice(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`) || {})[0];
+    const title = String(rows(await askTwice(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title&limit=1`) || {})[0]?.title || 'a deal');
     if (st?.client_id) {
       const said = note ? `: “${note.slice(0, 200)}”` : '';
       if (decision === 'approved') {

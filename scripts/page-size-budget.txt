@@ -59,6 +59,8 @@ sales-record-time   3300  customer-time.js
 sales-record-owner  1600  new-owner.js
 # sales-record-handover: the hand-over pack's box (sales 93), moved out of the record, fetched as its More menu opens.
 sales-record-handover  2392  handover-pack.js
+# sales-pipeline-template: the words of a deal's document before they are kept as a template (sales 544), fetched on the press.
+sales-pipeline-template  2776  template-box.js
 # sales-lists, Dec 22 2026: why each prospect's website needs work and the day it was checked, and the note about a draft
 # (sales 253, 255); sales tax on Invoices (builder 839).
 sales-lists        101594  customers.html contacts.html prospects.html todos.html invoices.html documents.html

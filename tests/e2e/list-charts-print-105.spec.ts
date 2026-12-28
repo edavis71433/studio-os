@@ -107,6 +107,19 @@ test.describe('Pipeline: charts on the list (item 105)', () => {
     await expect(page.locator('#charts .dc-foot')).toHaveText('From the 8 deals in this view.');
   });
 
+  test('a customer’s deal counts as won there, wherever its agreement stood, and prints as won (sales item 543)', async ({ page }) => {
+    await installApp(page, { api: { ...API, '/sales/deals': { data: [...DEALS, deal(9, 'Fern & Finch — site', 'contract', 0, 'Google', { converted_client_id: 'c9', agreement_signed: true })] } } });
+    await page.goto('/pipeline.html');
+    await page.locator('#viewList').click();
+    await expect(page.locator('#list .card')).toHaveCount(9);
+    await tool(page, 'charts');
+    await expect(rowsOf(page, 0).filter({ hasText: 'Agreement out' })).toHaveText(/^Agreement out\s*1 deal\s*\$1,400$/);
+    await expect(rowsOf(page, 0).last()).toHaveText(/^Won\s*2 deals\s*\$4,800$/);
+    await catchPrint(page);
+    await tool(page, 'print');
+    await expect.poll(async () => (await printed(page))?.rows.find((r) => /Fern/.test(r[0]))?.[2]).toBe('Won');
+  });
+
   test('a phone or an iPad stacks the two charts; a computer sets them side by side', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/pipeline.html');

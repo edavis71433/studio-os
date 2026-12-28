@@ -31,6 +31,17 @@ export async function deletedForGood(more = ''): Promise<Set<string>> {
   return new Set(gone.filter((r) => ![r.studio_site_id, ''].some((s) => here.has(`${s}|${r.client_id}`))).map((r) => `${r.studio_site_id}|${r.client_id}`));
 }
 
+/** The customers a studio deleted and hasn't brought back or added again, whatever became of their website: each as "the
+ *  studio's site|the client", with the day and the name they were deleted under (sales item 469). A link that is live says
+ *  they are a customer again, or that the delete is still at work. */
+export async function deletedCustomers(clients: unknown[]): Promise<Map<string, { at: string; name: string }>> {
+  const key = (studio: unknown, client: unknown) => `${studio}|${client}`;
+  const gone = await rowsOf('presence_deleted_customers', 'client_id', ids(clients), 'id,studio_site_id,client_id,name,deleted_at&restored_at=is.null').catch((e) => { if (e?.status === 404) return []; throw e; });   // no such table: nobody can be deleted
+  if (!gone.length) return new Map();
+  const here = new Set((await rowsOf('presence_service_links', 'customer_client_id', ids(gone.map((r) => r.client_id)), 'id,agency_site_id,customer_client_id&status=eq.active')).map((l) => key(l.agency_site_id, l.customer_client_id)));
+  return new Map(gone.filter((r) => !here.has(key(r.studio_site_id, r.client_id))).sort((a, b) => Date.parse(a.deleted_at) - Date.parse(b.deleted_at)).map((r) => [key(r.studio_site_id, r.client_id), { at: String(r.deleted_at || ''), name: String(r.name || '').trim() }]));
+}
+
 export async function theTrash(): Promise<Trash | null> {
   try {
     const listed = await readAll('presence_agency_clients?status=eq.trashed&select=site_id', { order: 'site_id.asc', tiebreak: null });
@@ -45,7 +56,9 @@ export async function theTrash(): Promise<Trash | null> {
     const quiet = (studio: unknown, client: unknown) => out.clients.has(String(client)) || deleted.has(`${studio}|${client}`);
     // their deals: the ones made into them, and those not made into anyone yet, which only their person ties to them. One
     // made into another customer is that customer's, whoever its person is with (as lib/customer_invoices.ts has it)
-    const people = ids((await rowsOf('presence_contacts', 'client_id', gone, 'id,site_id,client_id')).filter((r) => quiet(r.site_id, r.client_id)).map((r) => r.id));
+    // Sales item 481: somebody brought back alone from Recently deleted is on the contact list again, so what the studio sends them
+    // now is reminded about, though the customer they were with stays deleted
+    const people = ids((await rowsOf('presence_contacts', 'client_id', gone, 'id,site_id,client_id,deleted_at')).filter((r) => out.clients.has(String(r.client_id)) || (r.deleted_at && quiet(r.site_id, r.client_id))).map((r) => r.id));
     const open = (await rowsOf('presence_deals', 'contact_id', people, 'id,converted_client_id')).filter((d) => !d.converted_client_id);
     out.deals = new Set(ids([...(await rowsOf('presence_deals', 'converted_client_id', gone, 'id,site_id,converted_client_id')).filter((d) => quiet(d.site_id, d.converted_client_id)), ...open].map((r) => r.id)));
     out.projects = new Set(ids((await rowsOf('presence_service_links', 'customer_client_id', gone, 'id,project_id,agency_site_id,customer_client_id')).filter((l) => quiet(l.agency_site_id, l.customer_client_id)).map((r) => r.project_id)));

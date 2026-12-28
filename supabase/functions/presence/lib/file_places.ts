@@ -72,7 +72,7 @@ async function find(siteId: string, id: string): Promise<Found[]> {
   const [emails, settings, proposals, costs, mailed, projectMsgs, supportMsgs, services, posts, pages] = await Promise.all([
     ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=sent_at.desc.nullsfirst&limit=500`, 'emails').then((r) => r.filter((b) => says(b.body, `media:${id}`))),
     ask(`presence_sales_templates?site_id=eq.${siteId}&body=ilike.*${id}*&deleted_at=is.null&select=id,name,body,updated_at&limit=100`, 'saved settings').then((r) => r.filter((t) => says(t.body, id))),
-    ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,title,status,page,updated_at,deleted_at&order=sent_at.desc.nullsfirst&limit=500`, 'proposals'),
+    ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,deal_id,title,status,page,updated_at,deleted_at&order=sent_at.desc.nullsfirst&limit=500`, 'proposals'),
     ask(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${id}&select=id,label,deal_id,deleted_at&limit=500`, 'costs'),
     ask(`presence_sent_emails?site_id=eq.${siteId}&files=cs.${enc(JSON.stringify([{ media_id: id }]))}&select=id,subject,files&order=created_at.desc&limit=500`, 'files sent with an email').then((r) => r.filter((m) => says(JSON.stringify(m.files), id))),
     ask(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,project_id,deleted_at${first}`, 'project messages'),
@@ -115,11 +115,14 @@ async function find(siteId: string, id: string): Promise<Found[]> {
       ...(known && !known.sent ? { move: write((to) => swap(t.body, id, to)) } : {}) });
   }
 
+  // sales item 540: a proposal on a deleted deal is on no list, so the sentence says where its deal is
+  const dealIds = [...new Set(proposals.map((p) => p.deal_id).filter(Boolean))];
+  const goneDeals = new Set(dealIds.length ? (await ask(`presence_deals?site_id=eq.${siteId}&id=in.(${dealIds.join(',')})&deleted_at=not.is.null&select=id&limit=500`, 'deals')).map((d) => d.id) : []);
   for (const p of proposals) {
     const draft = p.status === 'draft';
     add({
       key: `proposal ${p.id}`, surface: 'proposal', at: p.id, sent: !draft, holds: draft || p.status === 'sent' || p.status === 'accepted', hidden: !!p.deleted_at,
-      label: `${named('the cover of the proposal', p.title)} (${draft ? 'draft' : PROPOSAL_WORDS[p.status] || 'already sent'})`,
+      label: `${named('the cover of the proposal', p.title)} (${draft ? 'draft' : PROPOSAL_WORDS[p.status] || 'already sent'}${goneDeals.has(p.deal_id) ? ', and its deal is in Recently deleted' : ''})`,
       ...(draft ? { move: (to: string) => ({ path: `presence_proposals?id=eq.${p.id}&site_id=eq.${siteId}&status=eq.draft&updated_at=eq.${enc(String(p.updated_at))}`, patch: { page: { ...p.page, cover: { ...p.page?.cover, photo_id: to } } } }) } : {}),
     });
   }

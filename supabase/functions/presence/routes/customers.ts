@@ -36,7 +36,7 @@ import { provisionForSignup } from '../commerce/provision.ts';
 import { linkCustomerSite } from '../lib/service_bridge.ts';
 import { bringBack, deletedInPart, openDeletion, peopleNote, putBack, worksElsewhere } from '../lib/deleted_customer.ts';   // builder item 868
 import { tableMissing } from '../lib/table_missing.ts';
-import { can, isActiveClient, studioMember } from '../agency/auth.ts';
+import { can, studioMember } from '../agency/auth.ts';
 import type { AgencyMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
@@ -90,7 +90,8 @@ export async function withCustomer<P extends { id?: string }>(studioSiteId: stri
 }
 /** Their workspace (one per client record), when they have one. */
 async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null; offline_at?: string | null; uptime_fail_streak?: number | null } | null> {
-  return one(await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`));   // offline_at, uptime_fail_streak: item 458's one live rule
+  // sales item 473: one that couldn't be read isn't "no website": Delete kept it online without asking, and Invite made them a second one
+  return mustRows(await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`), 'their website')[0] || null;   // offline_at, uptime_fail_streak: item 458's one live rule
 }
 type Watched = { id: string; edition: string; custom_domain?: string | null };
 /** Pure: where their website lives on its own host, from the two places an address is kept (lib/portal_address.ts):
@@ -490,6 +491,10 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   // sales item 262: a customer whose portal is promised open for their hand-over pack waits until then
   const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, await (await import('../lib/studio_clock.ts')).studioDay(site.id));
   if (waits) return json({ error: 'portal_open', message: waits }, 409, cors);
+  // sales item 469: money that still runs is settled first, as before deleting a deal. A read that fails deletes nobody
+  const named = one(await svc(`clients?id=eq.${clientId}&select=name&limit=1`).catch(() => null));
+  const running = await (await import('./sales.ts')).customerMoneyRunning(site.id, clientId, clean(named?.name, 200));
+  if (running) return json({ error: 'money_running', message: running }, 409, cors);
   const [ws, before] = await Promise.all([
     siteOfClient(clientId),
     openDeletion(site.id, clientId).catch(() => null),   // unread: the clash below still says where they are
@@ -498,8 +503,8 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   // the website to the Trash: only one this studio looks after, and only by someone who manages clients
   let am: AgencyMember | null = null;
   if (ws && choice === 'trash') {
-    am = await studioMember(principal).catch(() => null);
-    if (!am || !(await isActiveClient(am.agency_id, ws.id))) return json({ error: 'not_on_sites', message: 'Their website isn’t on your Sites list, so it can’t go to your Trash. Choose to keep it.' }, 409, cors);
+    am = await studioMember(principal, { stopOnFail: true });   // sales item 473: a list that couldn't be read isn't "not on it"
+    if (!am || !mustRows(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&status=eq.active&select=site_id&limit=1`), 'your Sites list').length) return json({ error: 'not_on_sites', message: 'Their website isn’t on your Sites list, so it can’t go to your Trash. Choose to keep it.' }, 409, cors);
     if (!can(am.role, 'manage_clients')) return json({ error: 'forbidden', message: 'Only someone who looks after your clients’ sites can move one to the Trash. Choose to keep it.' }, 403, cors);
   }
   // builder item 868: on Customers and in Recently deleted at once (tied to the studio again before that brought them back
@@ -519,43 +524,48 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   const at = nowIso();
   // the record first: it claims the deletion (one open per customer) and it is what Restore reads
   const name = clean(client?.name, 200) || clean(people[0]?.name, 200) || 'Customer';
+  const recId = crypto.randomUUID();   // ours, so it can be taken back when the answer to the save is lost (sales item 473)
   const rec = await svc('presence_deleted_customers', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
-    studio_site_id: site.id, client_id: clientId, name, email: clean(people[0]?.email, 200),
+    id: recId, studio_site_id: site.id, client_id: clientId, name, email: clean(people[0]?.email, 200),
     site_id: ws?.id || null, site_to_trash: !!(ws && choice === 'trash'),
     ended_links: links.map((l) => l.id), deleted_projects: liveProjects, deleted_contacts: people.map((p) => String(p.id)),
     deleted_by: clean(principal.email, 200), deleted_at: at,
-  }) });
+  }) }).catch(() => null);
   // builder item 868: the clash first, by its own code: the error for "already there" names the table's index, and that read as "that table isn't there"
-  if (!rec.ok && (rec.status === 409 || isUniqueViolation(rec))) return json({ error: 'already_deleted', message: 'They’re already in Recently deleted.' }, 409, cors);
-  if (tableMissing(rec)) return json({ error: 'unavailable', message: 'Deleting customers needs one database step first.' }, 503, cors);
-  const recId = one(rec)?.id ? String(one(rec).id) : '';
-  if (!recId) return json({ error: 'write_failed', message: 'We couldn’t delete them just now. Please try again.' }, 502, cors);
+  if (rec && !rec.ok && (rec.status === 409 || isUniqueViolation(rec))) return json({ error: 'already_deleted', message: 'They’re already in Recently deleted.' }, 409, cors);
+  if (rec && tableMissing(rec)) return json({ error: 'unavailable', message: 'Deleting customers needs one database step first.' }, 503, cors);
+  const partly = 'We couldn’t finish deleting them just now, and part of it is done. If they’re still on Customers, press Delete customer again in a few minutes. If not, Recently deleted brings them back.';
+  const forget = async () => !!(await svc(`presence_deleted_customers?id=eq.${recId}`, { method: 'DELETE' }).catch(() => null))?.ok;
+  const nothing = 'We couldn’t delete them just now. Nothing changed. Please try again.';
+  if (!rec?.ok || !one(rec)?.id) return json({ error: 'write_failed', message: (await forget()) ? nothing : partly }, 502, cors);   // saved or not: nothing else was done yet
+  /** Put everything back and say so. builder item 868: the record goes only when everything is back, so nobody is on neither list.
+   *  When that fails too, the record stays, and the same press finishes it later (deletedInPart). */
   const giveUp = async (status: number, error: string, message: string) => {
-    // builder item 868: the record goes only when everything is back, so nobody is on neither list
-    if ((await putBack({ links: links.map((l) => l.id), projects: liveProjects, contacts: people.map((p) => String(p.id)) }, site.id)).ok) await svc(`presence_deleted_customers?id=eq.${recId}`, { method: 'DELETE' }).catch(() => null);
-    return json({ error, message }, status, cors);
+    const back = await putBack({ links: links.map((l) => l.id), projects: liveProjects, contacts: people.map((p) => String(p.id)) }, site.id).catch(() => null);
+    return back?.ok && await forget() ? json({ error, message }, status, cors) : json({ error: 'write_failed', message: partly }, 502, cors);
   };
+  const undone = () => giveUp(502, 'write_failed', nothing);
+  // sales item 473: each of these can lose its answer, or the connection. Whatever isn't surely done puts everything back:
+  // a step that threw left them on Customers and in Recently deleted at once
+  const saved = async (path: string, body: Record<string, unknown>) => !!(await svc(path, { method: 'PATCH', body: JSON.stringify(body) }).catch(() => null))?.ok;
+  if (!(await saved(`presence_service_links?id=in.(${links.map((l) => l.id).join(',')})&status=eq.active`, { status: 'ended' }))) return undone();
+  // sales item 346: these two were "best effort" and Delete said deleted whatever they did
+  const setAside = async (table: string, ids: string[]) => !ids.length || saved(`${table}?id=in.(${ids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null`, { deleted_at: at });
+  const [projectsOk, peopleOk] = await Promise.all([setAside('presence_projects', liveProjects), setAside('presence_contacts', people.map((p) => String(p.id)))]);
+  if (!projectsOk || !peopleOk) return undone();
+  // their website last: it goes offline and its owner is told, which nothing takes back. It went first, so a step that failed
+  // after it left the website offline with the customer still there
   let siteOut: Record<string, unknown> | null = ws ? { site_id: ws.id, kept: choice !== 'trash' } : null;
   if (ws && choice === 'trash' && am) {
-    const { trashClientSite } = await import('../agency/sites.ts');
-    const own = { id: site.id };
-    const moved = await trashClientSite(ws.id, am, principal, own);
-    if (!moved.ok) return giveUp(moved.status, moved.error, moved.message);
+    const { trashClientSite, restoreClientSite } = await import('../agency/sites.ts');
+    const own = { id: site.id }, mover = am;
+    const moved = await trashClientSite(ws.id, mover, principal, own).catch(() => null);
+    if (moved && !moved.ok) return giveUp(moved.status, moved.error, moved.message);
+    if (!moved) {   // it stopped somewhere in between
+      await restoreClientSite(ws.id, mover, principal, own).catch(() => null);
+      return giveUp(502, 'write_failed', 'We couldn’t delete them just now, so they’re still your customer. Check on Sites that their website is still online.');
+    }
     siteOut = { ...moved.data, kept: false };
-  }
-  const siteBack = async () => { if (ws && choice === 'trash' && am) { const { restoreClientSite } = await import('../agency/sites.ts'); await restoreClientSite(ws.id, am, principal, { id: site.id }).catch(() => null); } };
-  const endLinks = await svc(`presence_service_links?id=in.(${links.map((l) => l.id).join(',')})&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'ended' }) });
-  if (!endLinks.ok) {
-    await siteBack();
-    return giveUp(502, 'write_failed', 'We couldn’t delete them just now. Please try again.');
-  }
-  // sales item 346: these two were "best effort" and Delete said deleted whatever they did; now a
-  // failed one puts everything back, as a failed link step does
-  const setAside = async (table: string, ids: string[]) => !ids.length || !!(await svc(`${table}?id=in.(${ids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', body: JSON.stringify({ deleted_at: at }) }).catch(() => null))?.ok;
-  const [projectsOk, peopleOk] = await Promise.all([setAside('presence_projects', liveProjects), setAside('presence_contacts', people.map((p) => String(p.id)))]);
-  if (!projectsOk || !peopleOk) {
-    await siteBack();
-    return giveUp(502, 'write_failed', 'We couldn’t delete them just now. Nothing changed. Please try again.');
   }
   return json({ data: { deleted: true, client_id: clientId, name, site: siteOut, days: CUSTOMER_KEEP_DAYS, restore_until: new Date(Date.parse(at) + CUSTOMER_KEEP_DAYS * DAY_MS).toISOString() } }, 200, cors);
 }

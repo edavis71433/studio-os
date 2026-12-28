@@ -264,7 +264,7 @@ async function main() {
     world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT)] });
     trip = (m, p) => m === 'PATCH' && p.startsWith('/rest/v1/presence_deals?') && p.includes('expected_value_cents=eq.0');
     r = await decide(PROP, await tok('proposal', PROP));
-    ok('a fill that fails can’t sink the accept: 200, accepted, moved on, and nothing claims a value', r.status === 200 && row('presence_proposals', PROP).status === 'accepted' && row('presence_deals', DEAL).stage === 'proposal' && row('presence_deals', DEAL).expected_value_cents === 0 && !('value_backfilled_cents' in (evs(DEAL, 'proposal_decided')[0]?.detail || {})) && trip === null, short(r));
+    ok('a fill that fails once is done on the second go (sales item 458): 200, accepted, moved on, with its value', r.status === 200 && row('presence_proposals', PROP).status === 'accepted' && row('presence_deals', DEAL).stage === 'proposal' && row('presence_deals', DEAL).expected_value_cents === 291600 && evs(DEAL, 'proposal_decided')[0]?.detail.value_backfilled_cents === 291600 && trip === null, short(r));
 
     // another studio's proposal pointing at this studio's deal: accepting it touches nothing here
     world({ presence_deals: [dealRow(DEAL, SITE_A), dealRow(DEAL_B, SITE_B)], presence_proposals: [propRow(PROP_B, DEAL, SITE_B, 'sent', LINES_DT)] });
@@ -363,11 +363,11 @@ async function main() {
     r = await sendCon(CON);
     ok('another studio’s deposit row that names this deal blocks nothing: this studio’s own deposit is minted', r.status === 200 && r.body?.deposit?.minted === true && invs(DEAL).filter((i) => i.site_id === SITE_A).length === 1 && row('presence_invoices', id(81)).status === 'paid', short(r));
 
-    // best-effort: a mint that fails never blocks the send
+    // sales item 456: whether there is a deposit already can't be read, so nothing goes (it went, asking for nothing, and nobody was told)
     world({ presence_deals: [dealRow(DEAL, SITE_A, { stage: 'contract', expected_value_cents: 380000 })], presence_contracts: [conRow(CON, DEAL, SITE_A, 'draft', BODY_DEPOSIT)] });
     trip = (m, p) => m === 'GET' && p.startsWith('/rest/v1/presence_invoices?') && p.includes('purpose=eq.deposit');
     r = await sendCon(CON);
-    ok('a mint that fails midway never blocks the send: 200, sent, emailed, nothing minted', r.status === 200 && row('presence_contracts', CON).status === 'sent' && r.body?.emailed === true && r.body.deposit?.minted === false && !invs(DEAL).length && trip === null, short(r));
+    ok('a deposit question with no answer stops the send: still a draft, nothing emailed, and the studio is told so', r.status === 503 && row('presence_contracts', CON).status === 'draft' && /so nothing was sent/.test(r.body?.message || '') && !invs(DEAL).length && trip === null, short(r));
 
     // a RESEND makes sure the deposit exists, once
     world({ presence_deals: [dealRow(DEAL, SITE_A, { stage: 'contract', expected_value_cents: 380000 })], presence_contracts: [conRow(CON, DEAL, SITE_A, 'sent', BODY_DEPOSIT)] });

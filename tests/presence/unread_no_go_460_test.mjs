@@ -143,5 +143,30 @@ for (const [name, emails, fee, words, tables, t = T] of CASES) {
   }
   studio(one(out('2027-01-14')), T); const fine = await run();
   ok('E nothing wrong: the job is clean', says(fine) === 0 && !('failures' in fine), fine);
+  // the rest of what waited without a word: the Trash, a deposit's agreement, what was sent before, the studio's name, a line that
+  // can't be written, a plan's part, and "Send it?"
+  const part = (x) => invoice(x, { due_date: '2027-01-21', send_on_due: true }), draft = (x) => invoice(x, { due_date: '2027-01-21' });
+  const signed = agreement({ status: 'signed', signed_at: iso(T - 12 * DAY) }), late = out('2027-01-14');
+  for (const [what, of, f, more = {}] of [
+    ['who is in the Trash', one(late), { has: 'presence_agency_clients?status=eq.trashed' }],
+    ['a deposit’s agreement', one(deposit, signed), { has: 'presence_contracts?' }], ['a deposit’s agreement, with only the late fee on', one(deposit, signed, { invoice_reminders: false }), { has: 'presence_contracts?' }],
+    ['what was sent before', one(late, () => ({}), { late_fee_mode: 'off' }), { has: 'kind=eq.deal_followup&period=in.' }], ['the studio’s name', one(late, () => ({}), { late_fee_mode: 'off' }), { has: 'presence_identity?' }],
+    ['the reminder’s line, which can’t be written,', one(late, () => ({}), { late_fee_mode: 'off' }), { method: 'POST', has: 'presence_plan_notices' }],
+    ['the parts that go by themselves', one(part), { has: 'send_on_due=eq.true' }], ['who a part goes to', one(part), { has: 'presence_contacts?' }], ['a part’s mark, which can’t be written,', one(part), { method: 'POST', has: 'presence_plan_notices' }],
+    ['the invoices that weren’t sent', one(draft), { has: /link_gen=eq\.0.*select=[a-z_,]*payment_for,send_on_due&/ }], ['“Send it?”, which can’t be written,', one(draft), { method: 'POST', has: 'presence_plan_notices' }],
+  ]) {
+    studio(of, T); fault({ ...f, times: 999 }); const held = await run(), then = mail.length;
+    calm(); at(T + H / 4); const after = await run(); at(T + H / 2); const later = await run();
+    ok(`E ${what} can’t be read or saved: the job says so, nothing goes, and it is made good within the quarter hour`, says(held) === 1 && then === 0 && says(later) === 0 && (mail.length === 1 || lines(/:draft:/).length === 1), [held, then, after, later, mail.map((m) => m.subject), lines(/./).map((l) => l.period)]);
+  }
+  // and nothing harmless is counted, or the health check would ring for it: records that wait for good reason, ten days long
+  const waits = [];
+  for (const [what, of] of [
+    ['a deposit they haven’t signed for', one(deposit, agreement({}))], ['an agreement taken back', one(deposit, agreement({ status: 'voided' }))], ['somebody off the contact list', one(late, off)], ['no email anywhere', one(late, (x) => ({ presence_contacts: [person(x, { email: '' })] }))],
+    ['a deal in Recently deleted', one(late, (x) => ({ presence_deals: [deal(x, { deleted_at: iso(T - DAY) })] }))], ['a customer in the Trash', one(late, trashed)], ['they say they paid', one(out('2027-01-14', { client_says_paid: { at: iso(T - DAY), count: 1 } }))],
+    ['a part with no email to go to', one(part, (x) => ({ presence_contacts: [person(x, { email: '' })] }))], ['a part whose link the studio made', one((x) => ({ ...part(x), stripe_url: 'https://pay.example/five', stripe_payment_link_id: 'plink_five' }))], ['a part to somebody off the list', one(part, off)],
+    ['an invoice that waits to be sent', one(draft)], ['everything switched off', one(late, () => ({}), { invoice_reminders: false, late_fee_mode: 'off' })], ['a late one with everything on', one(late)],
+  ]) { studio(of, T); for (let d = 0; d < 10; d++) { at(T + d * DAY); const r = await run(); if (says(r) || 'failures' in r) waits.push([what, d, r]); } }
+  ok('E thirteen records that wait for a good reason, ten days long: none is counted as unanswered', !waits.length, waits);
 }
 done();

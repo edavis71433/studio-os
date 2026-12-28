@@ -274,5 +274,6 @@ export async function studioOwnSiteIds(agencyId: string): Promise<Set<string>> {
 export async function agencySiteIds(agencyId: string, includeArchived = false): Promise<string[]> {
   const st = includeArchived ? '' : '&status=eq.active';
   const r = await svc(`presence_agency_clients?agency_id=eq.${agencyId}${st}&select=site_id&limit=1000`);
+  if (!r.ok) throw new ReadFailed('your clients', r.status);   // sales item 473: a refused answer fell over here, as an error of ours
   return (r.json ?? []).map((x: { site_id: string }) => x.site_id);
 }

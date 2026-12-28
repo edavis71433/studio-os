@@ -757,6 +757,8 @@ const STAGES=['lead','qualified','proposal','contract','won','lost'];
 // calm, human stage labels (the raw enum never reaches the owner's eyes)
 const STAGE_LABEL={lead:'New lead',qualified:'Qualified',proposal:'Proposal sent',contract:'Agreement out',won:'Won',lost:'Not a fit'};
 const stageLabel=(s)=>STAGE_LABEL[s]||s;
+// sales item 543: a customer's deal is won, wherever its agreement stood
+const wonOr=(d)=>d.converted_client_id&&d.stage!=='lost'?'won':d.stage;
 // The badge reads as an OUTCOME where one exists: a converted deal is "Won ✓"
 // (calm green), a lost one is a muted "Not a fit" — active stages keep their labels.
 const stageBadge=(s,signed)=>{
@@ -1678,7 +1680,7 @@ function paintCharts(){
   host.hidden=!CHARTS||!k||!DEALS.length;
   if(host.hidden){host.innerHTML='';return;}
   const list=dealsInView(),n=list.length;
-  const stages=STAGES.map(st=>{const ds=list.filter(d=>d.stage===st);return{label:stageLabel(st),n:ds.length,extra:money0(ds.reduce((a,d)=>a+worthOf(d),0))};});
+  const stages=STAGES.map(st=>{const ds=list.filter(d=>wonOr(d)===st);return{label:stageLabel(st),n:ds.length,extra:money0(ds.reduce((a,d)=>a+worthOf(d),0))};});
   const seen={};list.forEach(d=>{const v=FOUND_VIA.includes(d.found_via)?d.found_via:'';seen[v]=(seen[v]||0)+1;});
   const from=FOUND_VIA.filter(v=>seen[v]).map(v=>({label:v,n:seen[v]})).sort((a,b)=>b.n-a.n);
   if(seen[''])from.push({label:'Not recorded',n:seen[''],none:true});
@@ -1722,7 +1724,7 @@ async function dealsSheet(id,done){
     title:'Pipeline · '+printName(),
     sub:[n+' deal'+(n===1?'':'s'),money0(sum),q?'matching “'+q+'”':'',named?'':NO_NAMES,'printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
     cols:[{label:'Deal'},{label:'Contact'},{label:'Stage'},{label:'Value',num:true},{label:'Close date'},{label:'Next step'}],
-    rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(d.stage),worthOf(d)?money0(worthOf(d)):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
+    rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(wonOr(d)),worthOf(d)?money0(worthOf(d)):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
   };
 }
 const NO_NAMES='the contacts’ names couldn’t load';
@@ -2925,7 +2927,7 @@ async function openDeal(id,opts){
     // item 47: recurring invoices — a fresh bill on a schedule that the client
     // pays themselves (the retainer above charges their card for them)
     const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
-    const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='removed'?'they’re off your contact list':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':'you paused it';
+    const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='removed'?'they’re off your contact list':r==='deleted'?'you deleted this customer':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':'you paused it';
     const notStarted=(s)=>s.status==='paused'&&s.paused_reason==='not_started';   // sales item 279: saved, waiting for their yes
     const RECS=(data.recurring||[]);
     const recRows=RECS.map(s=>{
@@ -3197,7 +3199,7 @@ async function openDeal(id,opts){
     };
     const renderDrawerPath=()=>{
       const host=$('pathHost'); if(!host)return;
-      const stage=(d.converted_client_id&&d.stage!=='lost')?'won':String(d.stage);
+      const stage=String(wonOr(d));
       const curIdx=PATH_STEPS.indexOf(stage);
       // the four sales steps: one shared bar (deal-path.js, builder item 102), the same as the record's
       const steps=ddsDealPath.steps({stage,next:BOARD_NEXT,label:stageLabel,guideOpen:GUIDE_OPEN});
@@ -3352,8 +3354,10 @@ async function openDeal(id,opts){
     // address it goes to, as the proposal editor's Send does. One press on a row's Send once emailed it.
     const askSend=(what,more)=>(window.ddsSendAsk?ddsSendAsk({name:c&&c.name,email:c&&c.email,what,more}):ddsConfirm('Send this to them?',null,'Send'));
     const sendEstimateById=async(eid)=>{const r=await api('/sales/estimates/'+eid+'/send','POST',{});if(r.url&&!r.emailed)LINKS[eid]=r.url;toast(r.emailed?('Estimate sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')):(NO_EMAIL?noEmailWhy('Estimate','link'):'Estimate prepared — it wasn’t emailed, so copy the link and send it yourself.'));copyToClip(r.url);openDeal(id);};   // item 47
-    const sendProposalById=async(pid)=>{const r=await api('/sales/proposals/'+pid+'/send','POST',{});if(r.url&&!r.emailed)LINKS[pid]=r.url;toast(r.emailed?('Proposal sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')):(NO_EMAIL?noEmailWhy('Proposal','link'):'Proposal prepared — it wasn’t emailed, so copy the link and send it yourself.'));copyToClip(r.url);openDeal(id);};
-    const sendContractById=async(cid)=>{const r=await api('/sales/contracts/'+cid+'/send','POST',{});if(r.url&&!r.emailed)LINKS[cid]=r.url;
+    // sales item 544: what the server won't do without a yes ("it names another client"), asked here and then done
+    const orAsk=async(path,body)=>{try{return await api(path,'POST',body);}catch(e){const q=e.body&&e.body.ask;if(!q)throw e;if(!(await ddsConfirm(q)))throw new Error(q.not);return api(path,'POST',{...body,names_ok:true});}};
+    const sendProposalById=async(pid)=>{const r=await orAsk('/sales/proposals/'+pid+'/send',{});if(r.url&&!r.emailed)LINKS[pid]=r.url;toast(r.emailed?('Proposal sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')):(NO_EMAIL?noEmailWhy('Proposal','link'):'Proposal prepared — it wasn’t emailed, so copy the link and send it yourself.'));copyToClip(r.url);openDeal(id);};
+    const sendContractById=async(cid)=>{const r=await orAsk('/sales/contracts/'+cid+'/send',{});if(r.url&&!r.emailed)LINKS[cid]=r.url;
       // The sign→pay moment only works if a deposit is WAITING when they sign.
       // The send now mints it server-side (r.deposit) when the agreement prints
       // one and none exists — say so; only fall back to the "request it" tip
@@ -3415,7 +3419,7 @@ async function openDeal(id,opts){
       if(!(await askSend('both')))return keptBack(k);
       sb.disabled=true;
       try{
-        const r=await api('/sales/deals/'+id+'/send','POST',{proposal_id:sb.dataset.prop,contract_id:sb.dataset.con});
+        const r=await orAsk('/sales/deals/'+id+'/send',{proposal_id:sb.dataset.prop,contract_id:sb.dataset.con});
         if(r.url&&!r.emailed){LINKS[sb.dataset.prop]=r.url;LINKS[sb.dataset.con]=r.url;}
         const dep=(r.data&&r.data.deposit)||{};
         const depNote=dep.minted?(dep.fresh?' A fresh '+money(dep.amount_cents)+' deposit request, from the new price, is ready. They can pay the moment they sign.':' A '+money(dep.amount_cents)+' deposit request is ready — they can pay the moment they sign.'):'';
@@ -3592,12 +3596,12 @@ async function openDeal(id,opts){
       var TPL_ID=null;
       host.querySelectorAll('[data-tpl-fill]').forEach(b=>b.addEventListener('click',()=>{
         const t=propTpls.find(x=>String(x.id)===b.getAttribute('data-tpl-fill'));if(!t)return;
-        const sp=splitPropLI(t.line_items||[]);
+        const sp=splitPropLI(t.line_items||[]),mine=docPlaceholderValues(dealForDocs(d,data.proposals),c,bizN,undefined,docTz(data));
         host.querySelectorAll('.prop-line').forEach((r,i)=>{if(i>0)r.remove();});
         const first=host.querySelector('.prop-line');
         sp.items.forEach((it,i)=>{let row=first;if(i>0){$('plMore').click();const all=host.querySelectorAll('.prop-line');row=all[all.length-1];}
           const sel=row.querySelector('.pl-pick');if(sel)sel.value='__custom__';row.querySelector('.pl-custom').style.display='';
-          row.querySelector('.pl-label').value=it.label||'';row.querySelector('.pl-price').value=((it.unit_cents||0)/100);const q=row.querySelector('.pl-qty');if(q)q.value=qtyQ(it.qty)||1;delete row.dataset.seeded;});
+          row.querySelector('.pl-label').value=fillDocPlaceholders(it.label,mine);row.querySelector('.pl-price').value=((it.unit_cents||0)/100);const q=row.querySelector('.pl-qty');if(q)q.value=qtyQ(it.qty)||1;delete row.dataset.seeded;});
         const dm=sp.meta.discount;$('plDiscMode').value=dm?dm.mode:'';$('plDiscVal').style.display=dm?'':'none';$('plDiscVal').value=dm?(dm.mode==='percent'?dm.value:((dm.value||0)/100)):'';
         $('plTaxPct').value=sp.meta.tax_pct!=null?sp.meta.tax_pct:'';
         PP_AUTO=Array.isArray(sp.meta.schedule)&&sp.meta.schedule.some(p=>p&&p.auto===true);   // sales item 238
@@ -3641,7 +3645,7 @@ async function openDeal(id,opts){
       const savePropProposal=async()=>{if(!amountsRight())return null;const items=collectItems();if(!items.length){toast('Add at least one line item.',true);return null;}if(items.some(i=>qtyQ(i.qty)===null||i.qty<0)){toast('A quantity can be a whole number, a half or a quarter, like 2, 2.5 or 0.25.',true);return null;}const pr=collectPricing();const body={line_items:items,discount:pr.discount,tax_pct:pr.tax_pct};
         if(!est){if(PARTS&&partsSum()!==100){toast('The parts add up to '+partsSum()+'%. Make them 100%.',true);return null;}body.schedule=collectSchedule();if(TPL_ID&&!rev&&!edit)body.template_id=TPL_ID;}   // sales item 106
         // sales item 183: Edit changes the draft in place (PATCH); Revise makes the next version, of an estimate too
-        const path=edit?(est?'/sales/estimates/'+edit:'/sales/proposals/'+edit):rev?(est?'/sales/estimates/'+rev+'/revise':'/sales/proposals/'+rev+'/revise'):est?('/sales/deals/'+id+'/estimates'):('/sales/deals/'+id+'/proposals');const r=await api(path,edit?'PATCH':'POST',body);clearPropDrafts();return r.data&&r.data.id;};
+        const path=edit?(est?'/sales/estimates/'+edit:'/sales/proposals/'+edit):rev?(est?'/sales/estimates/'+rev+'/revise':'/sales/proposals/'+rev+'/revise'):est?('/sales/deals/'+id+'/estimates'):('/sales/deals/'+id+'/proposals');const r=await(edit?api(path,'PATCH',body):orAsk(path,body));clearPropDrafts();return r.data&&r.data.id;};
       const busyProp=(x)=>{$('plSave').disabled=x;$('plSaveSend').disabled=x;};
       $('plSave').onclick=async()=>{busyProp(true);try{const pid=await savePropProposal();if(!pid){busyProp(false);return;}toast(edit?'Changes saved. Send it when you’re ready.':est?(rev?'New version saved as a draft — send it when you’re ready.':'Estimate saved as a draft — send it when you’re ready.'):rev?'Revision saved as a draft — send it when you’re ready.':'Proposal saved as a draft — send it when you’re ready.');openDeal(id);}catch(e){toast(nice(e),true);busyProp(false);}};
       // item 95 (B7): when the save worked and only the email failed, the draft is on the deal now with
@@ -3684,7 +3688,9 @@ async function openDeal(id,opts){
       openPropEditor({reviseOf:p.id,versionLabel:'v'+(((+p.version)||1)+1),prefill:{items:S.items,discount:S.meta.discount||null,tax_pct:(S.meta.tax_pct!=null?S.meta.tax_pct:null),title:p.title,schedule:S.meta.schedule||null}});
       const pf=$('propForm'); if(pf&&pf.scrollIntoView)pf.scrollIntoView({behavior:'smooth',block:'nearest'});
     });
-    const addCon=$('addCon'); if(addCon) addCon.onclick=()=>{
+    let USE_CON='';   // sales item 544: the saved agreement whose words are to be changed first
+    const addCon=$('addCon'); if(addCon) addCon.onclick=async()=>{
+      const from=USE_CON;USE_CON='';
       // Write the draft record; return its id so "Save & send" can email it next.
       let AG=data.to_agree||null,DEP=data.deposit_next;   // sales item 373: what is ticked, and its deposit, as the server worked them out
       const saveCon=async(v)=>{if(!v.body)throw new Error('Add the agreement text.');const r=await api('/sales/deals/'+id+'/contracts','POST',{title:v.title,body:v.body,...(AG?{covers:AG.ids}:{})});return r.data&&r.data.id;};
@@ -3761,14 +3767,17 @@ async function openDeal(id,opts){
           toast((k==='accepted'?'The agreement from their accepted proposal'+(W.MANY?'s':''):W.labelOf(k)+' agreement')+' loaded — every word is still editable');
         };
       }
+      if(from&&bodyEl.value&&await ddsConfirm({title:'Replace the words in the box?',text:'You typed an agreement here before and didn’t save it.',yes:'Replace them',no:'Keep mine'}))bodyEl.value='';
       if(bodyEl&&!bodyEl.value){
         if(titleEl&&!titleEl.value)titleEl.value=agreementTitle(c);
         bodyEl.style.minHeight='260px'; // a full-page agreement — let it breathe
         (async()=>{
           const vals=await valsFor(); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
           if(bodyEl.value)return;
-          if(conTpls.length&&!ACC){   // 2 — his own saved wording beats ours (sales item 277: but not what they accepted)
-            try{const r=await api('/sales/templates?with_body=contract');const t=(r.data||[])[0];
+          if(from||conTpls.length&&!ACC){   // 2 — his own saved wording beats ours (sales item 277: but not what they accepted)
+            try{const r=await api('/sales/templates?with_body=contract&deal='+id+(from&&'&id='+from));const t=(r.data||[])[0];
+              // it names another client: never started from by itself, only to be changed
+              if(r.named){const p=document.createElement('p');p.className='mut';p.id='conNamed';p.setAttribute('role','status');p.textContent='“'+r.named.template+'” names '+andList(r.named.names)+(from?'. Change that before you save.':', so this starts from a standard agreement.');form.insertBefore(p,form.firstChild);}
               if(t&&t.body&&!bodyEl.value){bodyEl.value=fillDocPlaceholders(W.withParts(t.body),vals);SEEDED=bodyEl.value;return;}
             }catch(e){/* fall through to the standard agreement */}
           }
@@ -3783,10 +3792,12 @@ async function openDeal(id,opts){
       }
     };
     // saved templates: one-tap draft-from-template + save-as-template
-    $('detailInner').querySelectorAll('[data-use-ptpl]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/sales/deals/'+id+'/proposals','POST',{template_id:b.dataset.usePtpl});toast('Proposal drafted from your template');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
-    $('detailInner').querySelectorAll('[data-use-ctpl]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/sales/deals/'+id+'/contracts','POST',{template_id:b.dataset.useCtpl});toast('Agreement drafted from your template');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
-    $('detailInner').querySelectorAll('[data-tpl-prop]').forEach(b=>b.onclick=()=>miniForm($('propForm'),[{name:'name',label:'Template name',placeholder:'e.g. Standard website package'}],async(v)=>{if(!v.name){toast('Give the template a name.',true);return;}await api('/sales/templates','POST',{kind:'proposal',name:v.name,from_proposal_id:b.dataset.tplProp});toast('Saved — it’ll appear on every deal.');openDeal(id);}));
-    $('detailInner').querySelectorAll('[data-tpl-con]').forEach(b=>b.onclick=()=>miniForm($('conForm'),[{name:'name',label:'Template name',placeholder:'e.g. Standard service agreement'}],async(v)=>{if(!v.name){toast('Give the template a name.',true);return;}await api('/sales/templates','POST',{kind:'contract',name:v.name,from_contract_id:b.dataset.tplCon});toast('Saved — it’ll appear on every deal.');openDeal(id);}));
+    $('detailInner').querySelectorAll('[data-use-ptpl]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await orAsk('/sales/deals/'+id+'/proposals',{template_id:b.dataset.usePtpl});toast('Proposal drafted from your template');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
+    $('detailInner').querySelectorAll('[data-use-ctpl]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/sales/deals/'+id+'/contracts','POST',{template_id:b.dataset.useCtpl});toast('Agreement drafted from your template');openDeal(id);}catch(e){b.disabled=false;const q=e.body&&e.body.ask;if(!q)toast(nice(e),true);else if(await ddsConfirm(q)){USE_CON=b.dataset.useCtpl;$('addCon').click();openAt('conForm');}}});
+    // sales item 544: its words are shown first, with this client's taken out (template-box.js, fetched on the press)
+    const tplBox=(b,kind,doc)=>b.onclick=async()=>{b.disabled=true;try{if(!window.ddsTemplateBox)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='/template-box.js';s.onload=ok;s.onerror=()=>{s.remove();no(new Error('That didn’t open. Try again.'));};document.head.appendChild(s);});await ddsTemplateBox({api,kind,id:doc,toast,done:()=>openDeal(id)});}catch(e){toast(nice(e),true);}b.disabled=false;};
+    $('detailInner').querySelectorAll('[data-tpl-prop]').forEach(b=>tplBox(b,'proposal',b.dataset.tplProp));
+    $('detailInner').querySelectorAll('[data-tpl-con]').forEach(b=>tplBox(b,'contract',b.dataset.tplCon));
     // a saved template can be retired right where it's offered (deals already drafted from it are untouched)
     $('detailInner').querySelectorAll('[data-del-tpl]').forEach(b=>b.onclick=async()=>{if(!(await ddsConfirm('Remove this saved template? Proposals and agreements already drafted from it are untouched.',null,'Remove template',{danger:true})))return;b.disabled=true;try{await api('/sales/templates/'+b.dataset.delTpl,'DELETE');toast('Template removed');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // A mistaken DRAFT can be taken off the deal — only ever a draft (these

@@ -189,7 +189,9 @@ export async function emailClientAsk(agencySiteId: string, projectId: string, ki
   try {
     if (!projectId || !rowId) return false;
     const table = STILL_ASKED[kind].split('?')[0];
-    if (!(await mark(`${table}?id=eq.${rowId}&project_id=eq.${projectId}&site_id=eq.${agencySiteId}`, OWED)).ok) return false;
+    // sales item 480: this note is all that puts it in a first email, so one that didn't save is written once more
+    const owe = () => mark(`${table}?id=eq.${rowId}&project_id=eq.${projectId}&site_id=eq.${agencySiteId}`, OWED).then((r) => r.ok, () => false);
+    if (!(await owe()) && !(await owe())) return false;
     return (await sendOwed(agencySiteId, projectId)).told.includes(rowId);
   } catch { return false; }
 }
@@ -321,7 +323,8 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
     let list: AskRow[] = [];
     let none = false;
     for (let page = 0; page < 5; page++) {
-      const q = await svc(`${path}&limit=200&offset=${page * 200}`).catch(() => ({ ok: false, json: null }));
+      const q = await svc(`${path}&limit=200&offset=${page * 200}`).catch(() => ({ ok: false, status: 0, json: null }));
+      if (!q.ok && q.status !== 400 && q.status !== 404) out.failures++;   // sales item 457: tried again in 15 minutes, not tomorrow
       if (!q.ok) { none = page === 0; break; }   // pre-0305 (no asked_at on the table yet): a clean no-op for that kind
       const got = rows(q) as AskRow[];
       list.push(...got);

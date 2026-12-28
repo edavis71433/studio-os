@@ -317,7 +317,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   seed({ proposals: [planned], invoices: [depositPaid({ amount_cents: 120000, title: 'Deposit', status: 'open', paid_at: null })] });
   const made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
   const line = db.tables.presence_plan_notices.find((n) => /^plannotmade:/.test(n.period));
-  ok('349 (04 #12): a deposit that isn’t part 1: no parts made, and a Needs you line says so (was silent)', made === 0 && !!line && /later parts weren’t made/.test(line.headline) && /Set up the plan on the deal/.test(line.body), JSON.stringify({ made, line }));
+  ok('349 (04 #12): a deposit that isn’t part 1: no parts made, and a Needs you line says so (was silent)', made === 0 && !!line && /later parts weren’t made/.test(line.headline) && /Make each of them with \+ Invoice on the deal/.test(line.body), JSON.stringify({ made, line }));
   seed({ proposals: [{ ...planned, created_at: '2026-12-01T18:00:00Z' }], invoices: [{ ...depositPaid(), id: INV2, number: 3, title: 'Part 2 of 2', purpose: 'service', amount_cents: 90000, created_at: '2026-10-01T18:00:00Z' }] });
   const made2 = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
   ok('349 (04 #12): an earlier job’s “Part 2 of 2” on the same deal doesn’t stop this plan’s parts (was none made)', made2 === 2, `made ${made2}`);
@@ -479,7 +479,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('341 (L06 #9): a new amount without its lines, on an invoice whose lines add up to the old one, is refused in words (was saved, lines for $1,500 under $900)', v.ok === false && /don’t add up to that amount/.test(v.message || ''), JSON.stringify(v));
   ok('341 (L06 #9): …lines and amount changed together still save', ICH.validateInvoiceEdit({ amount_cents: 90000, lines: [{ label: 'Design', qty: 1, amount_cents: 90000 }] }, inv, 0, '2026-12-13').ok === true);
   ok('341 (L03 #11): the fee’s own line says the studio’s day it was added', LC.feeAddedOn?.([{ label: 'Website', amount_cents: 1 }, { label: 'Late fee (added 2026-12-13)', amount_cents: 7500 }]) === '2026-12-13' && LC.feeAddedOn?.([{ label: 'Website' }]) === null);
-  ok('341 (L03 #11): …and that day’s overdue reminder waits for the next, in every run (was only the run that added it)', /else if \(feeAddedOn\(\(inv as \{ lines\?: unknown \}\)\.lines\) === local\.ymd\) feeToldToday\.add\(String\(inv\.id\)\);/.test(read('supabase/functions/presence/commerce/lifecycle.ts')));
+  ok('341 (L03 #11): …and that day’s overdue reminder waits for the next, in every run (was only the run that added it)', /if \(.*feeAddedOn\(\(inv as \{ lines\?: unknown \}\)\.lines\) === local\.ymd\) feeToldToday\.add\(String\(inv\.id\)\);/.test(read('supabase/functions/presence/commerce/lifecycle.ts')));
   const ih = read('invoices.html'), ch = read('crm.html');
   ok('341 (04 opt5): Change leaves the late fee’s line out and sends it back as it was, on Invoices and on the record; the form says Waive takes it off', /EDITING\.feeLine=all&&fee>0\?/.test(ih) && /if\(EDITING\.feeLine\)body\.lines=body\.lines\.concat\(\[EDITING\.feeLine\]\);/.test(ih) && /Waive the late fee takes it off/.test(ih) && /const l=feeLine\?l0\.concat\(\[feeLine\]\):l0;/.test(ch) && /Waive the late fee takes it off/.test(ch));
 }

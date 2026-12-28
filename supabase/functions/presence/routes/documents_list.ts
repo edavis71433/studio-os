@@ -167,10 +167,15 @@ export function remindCopy(kind: DocKind, o: { title?: unknown; studio?: string 
 async function emailReminder(siteId: string, dealId: string, kind: DocKind, url: string | null, d: Record<string, unknown>, nth: number): Promise<'sent' | 'no_email' | 'failed' | 'unsure'> {
   if (!url || !UUID_RE.test(dealId)) return 'failed';
   try {
-    const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`))[0];
-    const email = deal?.contact_id ? String(rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=email&limit=1`))[0]?.email || '') : '';
+    // sales item 480: a question that got no answer is never "no email": nothing goes, and the reminder isn't used up
+    const { askTwice } = await import('../lib/their_answer.ts');
+    const deal = await askTwice(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`), who = rows(deal)[0]?.contact_id;
+    const person = who ? await askTwice(`presence_contacts?id=eq.${who}&site_id=eq.${siteId}&select=email&limit=1`) : deal;
+    if (!deal?.ok || !person?.ok) return 'failed';
+    const email = who ? String(rows(person)[0]?.email || '') : '';
     if (!email) return 'no_email';
     const [brand, tz] = await Promise.all([loadEmailBrand(siteId), studioZone(siteId)]);
+    if (brand.unread) return 'failed';
     const copy = remindCopy(kind, { title: d.title, studio: brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : null, sentAt: d.sent_at, expiresAt: d.expires_at, nth, tz, nowMs: Date.now() });
     const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${copy.label}</a>`;
     const reply = '<p style="color:#6b6478;font-size:14px;margin-top:14px">Have a question? Just reply to this email.</p>';
@@ -274,17 +279,22 @@ export async function handleDocumentRemind(req: Request, site: SiteRow, principa
   const kind = (['proposal', 'estimate', 'contract'] as const).find((k) => k === b.kind);
   const id = String(b.id || '');
   if (!kind || !UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
-  const d = rows(await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[kind]}&limit=1`))[0];
+  // sales item 480: a question that got no answer is asked once more, and is never "it isn't here", nor "that deal is open"
+  const { askTwice, saveTheirs } = await import('../lib/their_answer.ts');
+  const unchecked = () => json({ error: 'unavailable', message: 'We couldn’t check this document just now. Nothing was sent. Try again.' }, 503, cors);
+  const dq = await askTwice(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[kind]}&limit=1`), d = rows(dq)[0];
+  if (!dq?.ok) return unchecked();
   if (!d) return json({ error: 'not_found', message: 'That document isn’t here.' }, 404, cors);
   const dealId = String(d.deal_id || '');
   // sales item 217: a deal closed as Not a fit has nothing to remind them of
-  const dealRow = rows(await svc(`presence_deals?id=eq.${d.deal_id}&site_id=eq.${site.id}&select=stage&limit=1`))[0];
+  const deals = UUID_RE.test(dealId) ? await askTwice(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&select=stage&limit=1`) : dq, dealRow = UUID_RE.test(dealId) ? rows(deals)[0] : null;
+  if (!deals?.ok) return unchecked();
   if (dealRow?.stage === 'lost') return json({ error: 'closed', message: 'This deal is closed as Not a fit, so there’s nothing to remind them of. Reopen the deal first.' }, 409, cors);
   // sales item 218: one a newer or a signed one replaced is not what their link shows
   let replaced: ReplacedBy | null = replacedBy(kind, d, []);
   if (!replaced && kind !== 'estimate' && d.status === 'sent' && UUID_RE.test(dealId)) {
     const sib = await svc(`${TABLE[kind]}?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[kind]}&limit=50`);
-    if (!sib.ok) return json({ error: 'unavailable', message: 'We couldn’t check this document just now. Nothing was sent. Try again.' }, 503, cors);
+    if (!sib.ok) return unchecked();
     replaced = replacedBy(kind, d, rows(sib));
   }
   if (replaced) return json({ error: 'replaced', replaced_by: replaced, message: REPLACED_WORDS[replaced] }, 409, cors);
@@ -300,10 +310,11 @@ export async function handleDocumentRemind(req: Request, site: SiteRow, principa
   }
   // the guard: only the press that moves the count on sends. A second tab's press finds the
   // count already at what it would make it (lt), so it matches nothing and sends nothing.
-  const at = nowIso();
-  const stamp = await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&remind_count=lt.${n + 1}${n === 0 ? '&reminded_at=is.null' : ''}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ reminded_at: at, remind_count: n + 1 }) });
-  if (!stamp.ok) return json({ error: 'conflict', message: 'That didn’t go through just now. Nothing was sent. Try again.' }, 409, cors);
-  if (!rows(stamp)[0]) return json({ error: 'already_reminded', message: 'A reminder just went from another window, so nothing more was sent.' }, 409, cors);
+  const at = nowIso(), mine = `${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&remind_count=eq.${n + 1}`;
+  // saved, and only the answer lost: the row holds this press's own moment (lib/their_answer.ts)
+  const stamp = await saveTheirs(() => svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&remind_count=lt.${n + 1}${n === 0 ? '&reminded_at=is.null' : ''}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ reminded_at: at, remind_count: n + 1 }) }), `${mine}&reminded_at=eq.${encodeURIComponent(at)}&select=id&limit=1`);
+  if (!stamp) return json({ error: 'conflict', message: 'That didn’t go through just now. Nothing was sent. Try again.' }, 409, cors);
+  if (!stamp[0]) return json({ error: 'already_reminded', message: 'A reminder just went from another window, so nothing more was sent.' }, 409, cors);
   let sent: 'sent' | 'no_email' | 'failed' | 'unsure' = 'failed';
   try {
     const url = kind === 'estimate' ? await estimateLink(site.id, id) : await flowLink(site.id, dealId, kind === 'proposal' ? id : null);   // sales item 320: a proposal's reminder opens it
@@ -311,7 +322,8 @@ export async function handleDocumentRemind(req: Request, site: SiteRow, principa
   } catch { sent = 'failed'; }
   if (sent === 'no_email' || sent === 'failed') {
     // nothing reached them, so this reminder isn't spent: put the count and the day back
-    await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&remind_count=eq.${n + 1}`, { method: 'PATCH', body: JSON.stringify({ reminded_at: d.reminded_at || null, remind_count: stored }) }).catch(() => {});
+    const back = () => svc(mine, { method: 'PATCH', body: JSON.stringify({ reminded_at: d.reminded_at || null, remind_count: stored }) }).then((r) => r.ok, () => false);
+    if (!(await back()) && !(await back())) return json({ error: 'not_sent', message: 'The reminder didn’t go, and we couldn’t take our own note of it back, so this may say you reminded them. Write to them yourself, or try again next week.' }, 409, cors);
     return json(sent === 'no_email'
       ? { error: 'not_sent', message: 'There’s no email for them on this deal, so nothing was sent. Add one to the deal, then press Remind.' }
       : { error: 'not_sent', message: 'The reminder couldn’t be sent just now, so nothing went and it isn’t used up. Try again in a few minutes.' }, 409, cors);

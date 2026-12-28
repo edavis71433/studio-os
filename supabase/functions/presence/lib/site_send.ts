@@ -87,13 +87,27 @@ const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.
  *  away. `own`: words of ours, which go as soon as somebody types there; the browser's stay until the box is right.
  *  It moves to the box once every reason of the press is written, and at once: Safari stops a glide when words land above
  *  it, and on some pages it stops every glide after they have landed.
- *  150: the bar a phone's page can keep at its foot (64, and 34 more on an iPhone) and two lines of words above it.
+ *  Where the box goes: its top 48 (its own name) below the room every page leaves for a header that stays at the top
+ *  (scroll-padding-top, lib/site_shell.ts, which scrollIntoView adds by itself); higher when it is so tall that its words
+ *  would not fit, with its foot still below the header. The words are looked up when it looks (e.why): Next in a form in
+ *  steps asks a box twice, and the second time writes them anew. Nothing moves when box and words stand well already.
+ *  98: the bar a phone's page can keep at its foot (64, and 34 more on an iPhone). On a touch screen a box that is typed in
+ *  has the upper 45 in 100 only: the keyboard comes, and the page is told of it afterwards. So it looks once more when the
+ *  keyboard is there, for a box at the page's end (only then can the page be moved further) and for a dialog, which nothing
+ *  moves: it gets the room above the keyboard, and its own place back when the keyboard goes. After that one look the page
+ *  is the visitor's.
+ *  A keyboard makes what can be seen lower and not narrower; a page made larger (by two fingers, or Safari's Page Zoom,
+ *  which Safari also calls a scale) changes both, so it is the shape that tells.
  *  `cls` is the look of the words: the sender's, or the booking form's in the site's own styles. */
-const whyJs = (cls: string): string => `var NO=0,ON=0;
-function unsay(e){if(!e.why)return;e.why.remove();e.why=0;e.removeAttribute('aria-invalid');if(e.was)e.setAttribute('aria-describedby',e.was);else e.removeAttribute('aria-describedby');}
-function why(e,t,own){unsay(e);e.own=own;var g=e.closest('fieldset'),b=g&&g.querySelector('legend')||e.closest(e.type==='checkbox'?'label':'.nl-row')||e,s=el('span','${cls}',t);s.id='${cls}-'+(++NO);if(document.activeElement===e)s.setAttribute('role','alert');b.parentNode.insertBefore(s,b.nextSibling);
-e.why=s;e.was=e.getAttribute('aria-describedby');e.setAttribute('aria-describedby',(e.was?e.was+' ':'')+s.id);e.setAttribute('aria-invalid','true');
-if(ON)return;ON=1;e.focus({preventScroll:true});setTimeout(function(){ON=0;var r=b.getBoundingClientRect();if(r.top<90||r.bottom>innerHeight-150)b.scrollIntoView({block:'center',behavior:'instant'});},0);}`;
+const whyJs = (cls: string): string => `var NO=0,ON=0,DB='aria-describedby';
+function unsay(e){if(!e.why)return;e.why.remove();e.why=0;e.removeAttribute('aria-invalid');if(e.was)e.setAttribute(DB,e.was);else e.removeAttribute(DB);}
+function why(e,t,own){unsay(e);e.own=own;var g=e.closest('fieldset'),b=g&&g.querySelector('legend')||e.closest(e.type==='checkbox'?'label':'.nl-row')||e,s=el('span','${cls}',t);s.id='${cls}-'+(++NO);if(document.activeElement===e)s.setAttribute('role','alert');b.after(s);
+e.why=s;e.was=e.getAttribute(DB);e.setAttribute(DB,(e.was?e.was+' ':'')+s.id);e.setAttribute('aria-invalid','true');
+if(ON)return;ON=1;e.focus({preventScroll:true});var V=window.visualViewport||{},K,p=b.closest('dialog');
+setTimeout(V.onresize=function(){var D=document.documentElement,H=D.clientHeight,m=V.height-60,q=K,P=!p&&parseFloat(getComputedStyle(D).scrollPaddingTop)||0,t=P+48,r,w;ON=0;K=V.height/V.width<H/D.clientWidth*.8;if(K===q)return;
+if(p)p.style.cssText=K?'margin-top:8px;max-height:'+m+'px':'';if(q||!(s=e.why))return;
+r=b.getBoundingClientRect().top;w=s.getBoundingClientRect().bottom;H=K?m:matchMedia('(pointer:coarse)').matches&&/^[^cfrs]/.test(e.type)?H*.45:H-98;
+if((r<t-34||w>H)&&document.activeElement===e){b.style.scrollMarginTop=Math.min(48,Math.max(H-w+r,t-4-b.offsetHeight)-P)+'px';b.scrollIntoView({behavior:'instant'});}});}`;
 /** The page's sender: one per page, for every form that posts to the site's address. */
 export function senderTag(endpoint: string, photos = true): string {
   return `${STYLE}<script>${senderJs(endpoint, photos).replace(/<\//g, '<\\/')}</script>`;
@@ -107,7 +121,7 @@ export const SENDER_CSS = STYLE.replace(/^<style>|<\/style>$/g, '');
  *  asks for photos or files; a page with none doesn't carry the lines that send them (builder item 1183). */
 export function senderJs(endpoint: string, photos = true): string {
   const js = `(function(){
-if(!window.fetch||!window.FormData||!document.addEventListener)return;
+if(!window.fetch||!window.FormData)return;
 var EP=${JSON.stringify(endpoint).replace(/</g, '\\u003c')},WAIT=${SEND_WAIT_MS},B=document.body;
 var TKURL=EP.replace(/\\/submit$/,'/ticket'),TK='',TKAT=0,TKP=null;
 function ticket(){if(TK&&Date.now()-TKAT<${TICKET_FRESH_MS})return Promise.resolve(TK);if(TKP)return TKP;
@@ -115,25 +129,25 @@ TKP=fetch(TKURL,{headers:{accept:'application/json'}}).then(function(r){if(!r.ok
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+${TICKET_SETTLE_MS}-Date.now()));});}
 var SAY={gone:'Your message didn’t send. What you wrote is still here, so you can try again in a minute.',busy:'A lot of messages were sent from here just now. Wait a minute, then send it again.',closed:'This form isn’t taking messages right now.'};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
-function txt(p,s){p.appendChild(document.createTextNode(s));}
+function txt(p,s){p.append(s);}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
 txt(p,' You can also ');if(tel){txt(p,'call ');var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
-function busy(f,on){var b=btnOf(f);if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b.tagName==='INPUT'?b.value:b.textContent);b.disabled=true;if(b.tagName==='INPUT')b.value='Sending…';else b.textContent='Sending…';}}
-else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null){if(b.tagName==='INPUT')b.value=l;else b.textContent=l;}b.disabled=false;}}}
+function busy(f,on){var b=btnOf(f),k=b&&b.tagName==='INPUT'?'value':'textContent';if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b[k]);b.disabled=true;b[k]='Sending…';}}
+else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null)b[k]=l;b.disabled=false;}}}
 ${photos ? `function tooBig(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++){var fs=ins[i].files||[];for(var j=0;j<fs.length;j++)if(fs[j].size>${FILE_MAX_MB}*1048576)return {input:ins[i],name:fs[j].name};}return null;}
 ` : ''}${whyJs('ps-why')}
 function bad(f){var es=f.elements,n=0,two=(f.getAttribute('data-one-of')||'').split(' '),none=two[0]&&!two.some(function(x){return es[x]&&es[x].value.trim();});for(var i=0;i<es.length;i++){var e=es[i];
 if(none&&e.name===two[0]){why(e,'Leave an email or a phone number, so we can reply.',n=1);continue;}if(!e.willValidate)continue;
-var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;var s=e.closest?e.closest('.ff-step'):null;if(s&&s.hidden)continue;
+var w=e.closest('[data-field]');if(w&&w.hidden)continue;var s=e.closest('.ff-step');if(s&&s.hidden)continue;
 if(!e.checkValidity())n=1;}return n;}
 function fail(f,kind,msg,field){busy(f,false);var p=note(f),e=field&&f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.offsetParent){p.textContent='';why(e,msg,1);return;}
 p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);}
 ${photos ? `function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
 ` : ''}function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
-f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
+f.before(box);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
 if(bad(f))return;
 ${photos ? `var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.',big.input.name);return;}

@@ -377,7 +377,8 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
   const d = of(await list(), kind);
   gate.lost = 'presence_plan_notices';
   const s = await send(d?.key, d?.body), sentThen = mail.out.length, again = await press(kind);
-  ok(`B27 ${kind}: a mark whose answer was lost is taken back, so it can still go`, s.error === 'write_failed' && sentThen === 0 && again.status === 200 && mail.out.length === 1, JSON.stringify([s.status, s.error, sentThen, again.status, again.error]));
+  // sales item 478: the mark's own number says it is this press's, so the press goes on (it used to be taken back, for a second press)
+  ok(`B27 ${kind}: a mark whose answer was lost is found again, so this press sends it, once`, s.status === 200 && sentThen === 1 && again.status === -1 && mail.out.length === 1, JSON.stringify([s.status, s.error, sentThen, again.status, again.error]));
 }
 // …and only its own: a mark another press wrote a moment before, under the same key, is that press's proof that it went
 for (const [kind, table, period] of [['invoice', 'deal_followup', `invremind:${IA}:now:2026-11-20`], ['proposal', 'deal_followup', `expiry:${PB}`], ['enquiry', 'lead_followup', `enqfollow:${EL}:hand`]]) {
@@ -386,7 +387,7 @@ for (const [kind, table, period] of [['invoice', 'deal_followup', `invremind:${I
   gate.lost = 'presence_plan_notices';
   gate.before = (m, t) => { if (!theirs && m === 'POST' && t === 'presence_plan_notices') db.tables.presence_plan_notices.push(theirs = { id: uuid('7'), site_id: STUDIO, client_id: STUDIO_CLIENT, kind: table, period, status: 'dismissed', headline: 'Reminder sent', body: 'Sent from Drafts for your OK, press 1.', created_at: NOW }); };
   const s = await send(d?.key, d?.body); gate.before = null;
-  ok(`B29 ${kind}: another press’s mark is never taken off, even when this one’s answer was lost`, !!theirs && s.status === 502 && mail.out.length === 0 && db.tables.presence_plan_notices.includes(theirs), JSON.stringify([s.status, s.error, db.tables.presence_plan_notices.map((n) => n.period)]));
+  ok(`B29 ${kind}: another press’s mark is never taken off, even when this one’s answer was lost`, !!theirs && s.status === 409 && s.error === 'already_sent' && mail.out.length === 0 && db.tables.presence_plan_notices.includes(theirs), JSON.stringify([s.status, s.error, db.tables.presence_plan_notices.map((n) => n.period)]));
 }
 {
   start();

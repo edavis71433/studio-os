@@ -175,7 +175,7 @@ async function invoiceCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     const legs = marks.map((m) => ({ m, leg: new RegExp(`^invremind:${id}(?::(.*))?$`).exec(String(m.period || '')) })).filter((x) => x.leg).map((x) => ({ leg: x.leg![1] || '', at: String(x.m.created_at || ''), unsure: unsure(x.m), body: String(x.m.body || '') }));
     const reminders = legs.filter((l) => /^(before|due|after|again|latefee|now:[\d-]+|)$/.test(l.leg));
     // the day the app adds its late fee, when that is about to happen: that email changes the pay link
-    const feeOn = Array.from({ length: FEE_SOON_DAYS + 1 }, (_, n) => dayOf(new Date(day.nowMs + n * DAY_MS).toISOString(), day.tz)).find((d) => lateFeeDue({ ...v, first_sent_at: moved(v, day.tz) || v.first_sent_at }, c.fee, d, day.tz) > 0) || null;
+    const feeOn = legs.some((l) => l.leg === 'latefee:off') ? null : Array.from({ length: FEE_SOON_DAYS + 1 }, (_, n) => dayOf(new Date(day.nowMs + n * DAY_MS).toISOString(), day.tz)).find((d) => lateFeeDue({ ...v, first_sent_at: moved(v, day.tz) || v.first_sent_at }, c.fee, d, day.tz) > 0) || null;
     const f = invoiceCase(v as never, {
       reminders: reminders.filter((l) => !NOT_REACHED.test(l.body)), claimed: reminders.map((l) => l.leg),
       parts_cents: mineParts.reduce((n, x) => n + Math.max(0, Math.round(Number(x.amount_cents) || 0)), 0), part_paid_at: newest(mineParts.map((x) => x.paid_at)),

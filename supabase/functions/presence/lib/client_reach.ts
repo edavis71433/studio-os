@@ -23,6 +23,7 @@ export interface ClientPlaces {
   client: { name?: string | null; email?: string | null; contact_email?: string | null; contact_id?: string | null } | null;
   contact: { name?: string | null; email?: string | null } | null;   // the sign-in contact the client row points at
   person: { name?: string | null; email?: string | null } | null;    // the linked person in the studio's contacts
+  unread?: true;   // sales item 474: one of the places couldn't be read, so no address here is not "no email on their record"
 }
 /** Pure: the client's address and name from the four places, the client row's own first. */
 export function pickClientEmail(p: ClientPlaces | null | undefined): { email: string | null; name: string | null } {
@@ -37,31 +38,44 @@ export function allClientEmails(p: ClientPlaces | null | undefined): string[] {
   return [...new Set([p.client.email, p.client.contact_email, p.contact?.email, p.person?.email].map(lower).filter(Boolean))];
 }
 
+/** A question asked once more when nobody answered it. Null when nobody did then either. */
+const ask = async (path: string): Promise<{ json?: unknown } | null> => {
+  for (let go = 0; go < 2; go++) { const r = await svc(path).catch(() => null); if (r?.ok && Array.isArray(r.json)) return r; }
+  return null;
+};
+type Linked = { name?: string | null; email?: string | null };
 /** The linked person: their main contact, else the first of theirs with an address. Null when there is none, or it can't be told. */
-export async function linkedPerson(clientId: string): Promise<{ name?: string | null; email?: string | null } | null> {
+export async function linkedPerson(clientId: string): Promise<Linked | null> { return (await readPerson(clientId)) ?? null; }
+/** The same, and undefined when it can't be told (sales item 474). */
+async function readPerson(clientId: string): Promise<Linked | null | undefined> {
+  const q = await ask(`presence_contacts?client_id=eq.${encodeURIComponent(clientId)}&deleted_at=is.null&email=neq.&select=site_id,name,email&order=created_at.asc&limit=50`);
+  if (!q) return undefined;
+  const all = rowsOf<{ site_id: string } & Linked>(q);
+  if (all.length < 2) return all[0] || null;
   try {
-    const all = rowsOf<{ site_id: string; name?: string | null; email?: string | null }>(await svc(`presence_contacts?client_id=eq.${encodeURIComponent(clientId)}&deleted_at=is.null&email=neq.&select=site_id,name,email&order=created_at.asc&limit=50`));
-    if (all.length < 2) return all[0] || null;
     const own = await (await import('./own_person.ts')).ownPersonOf(String(all[0].site_id), clientId);
     // one who is only on the job that made them is not among their people, or no longer is (their website was sold)
     return own && String(own.client_id || '') === clientId && lower(own.email) ? { name: own.name, email: own.email } : all[0];
-  } catch { return null; }
+  } catch { return undefined; }
 }
-/** The four places, read. Null client when there is no such record. */
+/** The four places, read. Null client when there is no such record, and `unread` when nobody can say. */
 export async function clientPlaces(clientId: string | null | undefined): Promise<ClientPlaces> {
   const id = String(clientId || '');
   if (!id) return { client: null, contact: null, person: null };
-  const client = rowsOf<NonNullable<ClientPlaces['client']>>(await svc(`clients?id=eq.${encodeURIComponent(id)}&select=name,email,contact_email,contact_id&limit=1`).catch(() => null))[0] || null;
-  if (!client) return { client: null, contact: null, person: null };
+  const it = await ask(`clients?id=eq.${encodeURIComponent(id)}&select=name,email,contact_email,contact_id&limit=1`);
+  const client = rowsOf<NonNullable<ClientPlaces['client']>>(it)[0] || null;
+  if (!client) return { client: null, contact: null, person: null, ...(it ? {} : { unread: true as const }) };
   const [contact, person] = await Promise.all([
-    client.contact_id ? svc(`contacts?id=eq.${encodeURIComponent(String(client.contact_id))}&select=name,email&limit=1`).then((q) => rowsOf<NonNullable<ClientPlaces['contact']>>(q)[0] || null).catch(() => null) : Promise.resolve(null),
-    linkedPerson(id),
+    client.contact_id ? ask(`contacts?id=eq.${encodeURIComponent(String(client.contact_id))}&select=name,email&limit=1`) : { json: [] },
+    readPerson(id),
   ]);
-  return { client, contact, person };
+  return { client, contact: rowsOf<NonNullable<ClientPlaces['contact']>>(contact)[0] || null, person: person || null, ...(contact && person !== undefined ? {} : { unread: true as const }) };
 }
-/** The client's address and name, from wherever their record keeps it. */
-export async function clientReach(clientId: string | null | undefined): Promise<{ email: string | null; name: string | null }> {
-  return pickClientEmail(await clientPlaces(clientId));
+/** The client's address and name, from wherever their record keeps it. `unread` (sales item 474): none was found, and one of
+ *  the places couldn't be read, so nobody can say that there is none. What waits for an address waits for the next round. */
+export async function clientReach(clientId: string | null | undefined): Promise<{ email: string | null; name: string | null; unread?: true }> {
+  const p = await clientPlaces(clientId), at = pickClientEmail(p);
+  return p.unread && !at.email ? { ...at, unread: true } : at;
 }
 
 /** The studio site that looks after a client site: the active service link first, else
@@ -70,15 +84,22 @@ export async function clientReach(clientId: string | null | undefined): Promise<
  *  owner's oldest seat, which can be anyone's business they help at. Null when nobody looks after it, or
  *  it can't be told. Never throws. */
 export async function studioSiteFor(siteId: string | null | undefined): Promise<string | null> {
+  return (await studioOf(siteId)).site;
+}
+/** The same, and whether nobody could say (sales items 474, 475): what goes to a client in the studio's name waits then. */
+export async function studioOf(siteId: string | null | undefined): Promise<{ site: string | null; unread: boolean }> {
   const id = String(siteId || '');
-  if (!id) return null;
+  if (!id) return { site: null, unread: false };
   try {
-    const link = rowsOf<{ agency_site_id?: string }>(await svc(`presence_service_links?customer_site_id=eq.${id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`))[0];
-    if (link?.agency_site_id) return String(link.agency_site_id);
-    const listed = rowsOf<{ agency_id?: string }>(await svc(`presence_agency_clients?site_id=eq.${id}&status=eq.active&select=agency_id&limit=1`))[0];
-    if (!listed?.agency_id) return null;
+    const link = await ask(`presence_service_links?customer_site_id=eq.${id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`);
+    const linked = rowsOf<{ agency_site_id?: string }>(link)[0]?.agency_site_id;
+    if (linked) return { site: String(linked), unread: false };
+    const list = await ask(`presence_agency_clients?site_id=eq.${id}&status=eq.active&select=agency_id&limit=1`);
+    const listed = rowsOf<{ agency_id?: string }>(list)[0];
+    if (!listed?.agency_id) return { site: null, unread: !link || !list };
     const { studioOwnSite } = await import('./studio_home.ts');
     const own = await studioOwnSite(String(listed.agency_id));
-    return own.ok && own.certain && own.site && own.site.id !== id ? own.site.id : null;
-  } catch { return null; }
+    const site = own.ok && own.certain && own.site && own.site.id !== id ? own.site.id : null;
+    return { site, unread: !site && (!link || !own.ok) };
+  } catch { return { site: null, unread: true }; }
 }

@@ -160,14 +160,19 @@ const TERMINAL_OK = [
   { kind: 'domain_expiry', marker: 'gone:', why: 'gone:<the moment> (builder item 945) — one row for one press of Disconnect by the client: it says what happened then, and another press has its own moment' },
   { kind: 'invoice_void_paid', marker: 'payamount:', why: 'payamount:<invoice>:<Stripe payment id> — a payment is for one amount and is told once; another payment has its own id' },
   // round nine (sales items 342, 349)
+  { kind: 'client_said_paid', marker: 'saidPaidPeriod(', why: 'saidpaid:<invoice>:<the moment they pressed> (sales items 226 and 458) — each claim is a line of its own, so a second one is never silent' },
   { kind: 'deal_followup', marker: 'onceKey', why: 'recemail:<hash of the words>:<five-minute bucket> (sales item 342) — a silent ledger row that lets one email from a record go once; the same words to the same person in a later bucket is a new key, and a send that fails deletes its row so a try again goes' },
   { kind: 'invoice_void_paid', marker: 'straysub:', why: 'straysub:<Stripe subscription or checkout id> (PR 704 review, S4) — a subscription paid with nothing to set up is raised once per Stripe id; another one has its own id' },
   { kind: 'invoice_void_paid', marker: 'plannotmade:', why: 'plannotmade:<deal>:<the proposal it planned> (sales item 349) — signing makes a plan\'s later parts once; when it makes none the studio is told once for that proposal, and a new proposal on the deal has its own key' },
+  { kind: 'deal_followup', marker: ':renewfail:', why: 'retainer:<deal>:renewfail:<the charge’s day> (sales item 472) — one yearly charge whose note didn’t reach the client; the next charge has its own day' },
+  { kind: 'deal_followup', marker: 'feeOldLinkPrefix(', why: 'invremind:<invoice>:latefee:was:<Stripe link> (sales item 479) — a silent mark that names the link a late fee puts out of use; an invoice gets one late fee, and each link has its own id' },
+  { kind: 'invoice_void_paid', marker: 'nodeposit:', why: 'nodeposit:<deal>:<agreement> (sales item 456) — an agreement went out and the deposit it asks for couldn\'t be made; told again on the same row (raiseNoticeAgain, below), and a deposit that is there to pay, or taking the agreement back, takes it down' },
   { kind: 'invoice_void_paid', marker: 'paidtwice:', why: 'paidtwice:<invoice>:<Stripe payment id> — each extra payment on an invoice is told once; another extra payment has its own id' },
   // sales item 417 (lib/goes_by_itself.ts): what doesn't go by itself, and an email that went under a claim and was refused
   { kind: 'deal_followup', marker: 'removedPeriod(', why: 'removed:<deal>:<contact>:<the moment they were taken off> — "Reminders to … have stopped", once for each time somebody is taken off the contact list; brought back and taken off again is another moment, so a new key' },
   { kind: 'deal_followup', marker: 'goingPeriod(', why: 'invremind:<id>:byitself:going (sales item 460) — a silent mark on the ledger, never shown: this part\'s pay link was made by the job. A part goes by itself once, and a refused one gives the mark back' },
   { kind: 'deal_followup', marker: 'heldPartPeriod(', why: 'invremind:<id>:byitself:off — one line per payment part held back because its person is off the contact list; a part goes once, and going, being sent by hand or voided takes the line down' },
+  { kind: 'deal_followup', marker: 'feeOffPeriod(', why: 'invremind:<id>:latefee:off (sales item 469) — an invoice’s late fee is left out once, because its customer was deleted, and never comes by itself after that; paying or voiding takes the line down' },
   { kind: 'lead_followup', marker: 'c.failed', why: 'lead:<enquiry>:followup<1|2>failed — each follow-up goes once; its one line comes down when it goes, or when the enquiry is answered or marked' },
   { kind: 'deal_followup', marker: 'c.failed', why: 'remindfail:<proposal or estimate> — the note that it has a week left goes once; its one line comes down when it goes, or when the document is decided or withdrawn' },
 ];
@@ -189,7 +194,8 @@ for (const t of TERMINAL_OK) {
 
 // sales item 371: raiseNoticeAgain tells every time it is called, so it may only be called where a guarded status flip
 // lets one request through. A new call site needs that guard, and a line here saying which one it is.
-const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' },
+const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back, and for a signature only by the press that writes its line in the history (sales item 456)' },
+  { file: 'sales.ts', marker: '`nodeposit:', why: 'ensureDepositForContractSend, a person\'s own press of Send or Copy link that couldn\'t make the deposit; two at once clash on the deposit\'s key' },   // sales item 456
   { file: 'broadcast.ts', marker: 'updateHeldPeriod(', why: 'holdBroadcast, only when the write from sending to draft returned the row' }];   // builder item 905
 {
   const again = FILES.flatMap(({ path: file, src }) => [...src.matchAll(/raiseNoticeAgain\(\{/g)].map((m) => ({ file, call: src.slice(m.index, m.index + 300) })));

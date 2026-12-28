@@ -44,6 +44,8 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { svc } from '../lib/db.ts';
 import { raiseNoticeDetailed, clearNotice } from '../lib/notice.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { askTwice, tellOnce } from '../lib/their_answer.ts';   // sales item 458
+import { idFrom } from '../lib/one_time_id.ts';
 import { monthIn, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';   // sales item 152
 import { retrieveCharge, listChargeRefunds, retrieveDispute, listChargeDisputes, retrievePaymentIntent, invoiceForPaymentIntent, stripeConfigured } from './stripe.ts';
 
@@ -205,33 +207,36 @@ async function matchCharge(charge: any): Promise<Match> {
 }
 
 // ═══ who to name, who to tell ═════════════════════════════════════════════════
-interface People { studioClientId: string; who: string; first: string; email: string; dealTitle: string }
+interface People { studioClientId: string; who: string; first: string; email: string; dealTitle: string; unread?: boolean }
+/** Sales item 458: `unread` when a question got no answer, twice. Their email was then taken for missing: nobody wrote to them, and
+ *  the studio read "There’s no email for them". Nothing is told then; Stripe's next message, or the daily check, does it. */
 async function peopleFor(m: Match): Promise<People> {
   const out: People = { studioClientId: '', who: '', first: '', email: '', dealTitle: '' };
+  const ask = async (path: string): Promise<any> => { const r = await askTwice(path); if (!r?.ok) throw new Error('unread'); return rows(r)[0]; };
   try {
-    out.studioClientId = String(rows(await svc(`presence_sites?id=eq.${encodeURIComponent(m.siteId)}&select=client_id&limit=1`))[0]?.client_id || '');
+    out.studioClientId = String((await ask(`presence_sites?id=eq.${encodeURIComponent(m.siteId)}&select=client_id&limit=1`))?.client_id || '');
     if (m.dealId && UUID_RE.test(m.dealId)) {
-      const deal = rows(await svc(`presence_deals?id=eq.${m.dealId}&site_id=eq.${encodeURIComponent(m.siteId)}&select=title,contact_id,converted_client_id&limit=1`))[0];
+      const deal = await ask(`presence_deals?id=eq.${m.dealId}&site_id=eq.${encodeURIComponent(m.siteId)}&select=title,contact_id,converted_client_id&limit=1`);
       out.dealTitle = String(deal?.title || '').slice(0, 120);
       if (deal?.contact_id) {
-        const c = rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${encodeURIComponent(m.siteId)}&select=name,email&limit=1`))[0];
+        const c = await ask(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${encodeURIComponent(m.siteId)}&select=name,email&limit=1`);
         out.who = String(c?.name || '').slice(0, 80);
         out.first = out.who;
         out.email = String(c?.email || '').trim();
       }
       if (!out.email && deal?.converted_client_id) {
-        const c = rows(await svc(`clients?id=eq.${deal.converted_client_id}&select=name,email&limit=1`))[0];
+        const c = await ask(`clients?id=eq.${deal.converted_client_id}&select=name,email&limit=1`);
         out.email = String(c?.email || '').trim();
         if (!out.who) out.who = String(c?.name || '').slice(0, 80);
       }
       if (!out.who) out.who = out.dealTitle;
     }
     if (!out.email && m.inv?.customer_client_id && UUID_RE.test(String(m.inv.customer_client_id))) {
-      const c = rows(await svc(`clients?id=eq.${m.inv.customer_client_id}&select=name,email&limit=1`))[0];
+      const c = await ask(`clients?id=eq.${m.inv.customer_client_id}&select=name,email&limit=1`);
       out.email = String(c?.email || '').trim();
       if (!out.who) out.who = String(c?.name || '').slice(0, 80);
     }
-  } catch { /* the lines still go, less specific */ }
+  } catch { out.unread = true; }
   return out;
 }
 const whatOf = (m: Match, p: People): string => m.applies === 'retainer'
@@ -301,13 +306,14 @@ export function disputeClosedCopy(p: { what: string; who: string; amount: number
 }
 
 /** The client's email about their refund: what, how much, where it goes, how long. */
-async function emailRefund(m: Match, p: People, refund: { amount: number; full: boolean }, bank: boolean, paidCents: number): Promise<'sent' | 'queued' | false> {
+async function emailRefund(m: Match, p: People, refund: { amount: number; full: boolean }, bank: boolean, paidCents: number, once: string): Promise<'sent' | 'queued' | 'later' | false> {
   if (!p.email) return false;
   try {
     const [{ sendEmail }, { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts }, { firstNameOf }, { clientWorkName }] = await Promise.all([
       import('./account.ts'), import('../lib/email_brand.ts'), import('../routes/sales.ts'), import('../lib/client_words.ts'),
     ]);
     const brand = await loadEmailBrand(m.siteId);
+    if (brand.unread) return 'later';   // never in the name Studio OS because a question got lost
     const work = m.applies === 'retainer' ? await clientWorkName(m.siteId, m.dealId) : '';   // sales item 446: as their receipt says it, never the deal's title
     const studio = brand.name && brand.name !== EMAIL_BRAND_DEFAULT.name ? esc(brand.name) : 'We';
     const has = studio === 'We' ? 'have' : 'has';
@@ -331,19 +337,19 @@ async function emailRefund(m: Match, p: People, refund: { amount: number; full: 
       + `<p>${where}</p>`
       + `<p style="color:#6b6478;font-size:14px;margin-top:14px">Questions about it? Just reply to this email.</p>`;
     const result: { state?: 'sent' | 'queued' | 'refused' } = {};   // sales item 350: sent, or only waiting to be tried again
-    const ok = await sendEmail(p.email, `Your refund of ${money} is on its way`, html, brand, { critical: true, asBusiness: true, siteId: m.siteId, keep: 'money', result });   // their own money = transactional; an answer lands in the Inbox
+    const ok = await sendEmail(p.email, `Your refund of ${money} is on its way`, html, brand, { critical: true, asBusiness: true, siteId: m.siteId, keep: 'money', once, result });   // their own money = transactional; an answer lands in the Inbox
     return ok ? (result.state === 'queued' ? 'queued' : 'sent') : false;
   } catch (e) { console.warn(`[charge-returns] refund email failed: ${String((e as Error)?.message || e)} (non-fatal)`); return false; }
 }
 
 /** The deal's history keeps each refund and dispute. payment_undone is the deal-event
- *  kind for money given back (0167); its detail says which, so no kind list changes. */
-async function historyLine(m: Match, detail: Record<string, unknown>): Promise<void> {
+ *  kind for money given back (0167); its detail says which, so no kind list changes. `about`: one line for each. */
+async function historyLine(m: Match, detail: Record<string, unknown>, about: string): Promise<void> {
   if (!m.dealId || !UUID_RE.test(m.dealId)) return;
-  await svc('presence_deal_events', { method: 'POST', body: JSON.stringify({
-    site_id: m.siteId, deal_id: m.dealId, kind: 'payment_undone', actor: 'stripe', actor_kind: 'system',
+  await tellOnce({
+    id: await idFrom(`history:${about}`), site_id: m.siteId, deal_id: m.dealId, kind: 'payment_undone', actor: 'stripe', actor_kind: 'system',
     detail: { ...(m.inv ? { invoice_id: m.inv.id, purpose: m.inv.purpose || 'service', title: String(m.inv.title || '') } : {}), ...(m.applies === 'retainer' ? { retainer: true, stripe_invoice: m.stripeInvoice } : {}), ...detail },
-  }) }).catch(() => {});
+  });
 }
 
 // ═══ refunds ═════════════════════════════════════════════════════════════════
@@ -420,21 +426,23 @@ export async function syncChargeRefunds(chargeId: string): Promise<ReturnSync> {
   // (another refund's insert, the invoice's update, or a worker cut off) left it told to nobody for good:
   // Stripe's repeat found the row and saw nothing fresh. Each refund is told until its line is there
   const all = ordered.map((r) => rowsNow.get(String(r.id))).filter(Boolean);
-  if (all.length) await tellRefunds(m, charge, all, paid, bank);
+  if (all.length && !(await tellRefunds(m, charge, all, paid, bank))) { console.error(`[charge-returns] ${chargeId}: not everybody could be told, try again`); return out; }   // sales item 458
   // a refund that settles a Needs you line Studio OS raised takes it down
   if (m.inv && out.changed) await settleMoneyLines(m, charge, ordered, paid);
   return { ...out, ok: true };
 }
 
-async function tellRefunds(m: Match, charge: any, all: any[], paid: number, bank: boolean): Promise<void> {
+/** False when something couldn't be read or written down: whoever asked asks again. */
+async function tellRefunds(m: Match, charge: any, all: any[], paid: number, bank: boolean): Promise<boolean> {
   const p = await peopleFor(m);
-  if (!p.studioClientId) return;
+  if (p.unread || !p.studioClientId) return !p.unread;
   const what = whatOf(m, p);
   // the line is the mark (L02 #2): a refund whose line is there, in any state, was told
   const periods = all.flatMap((row) => [returnPeriod('refund', m.dealId, String(row.stripe_id)), returnPeriod('refundfailed', m.dealId, String(row.stripe_id))]);
   const seen = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(p.studioClientId)}&period=in.(${periods.map((x) => `"${x}"`).join(',')})&select=period&limit=200`).catch(() => null);
-  if (!seen || !seen.ok) { console.error('[charge-returns] could not read which refunds were told; the next message from Stripe tells them'); return; }
+  if (!seen || !seen.ok) { console.error('[charge-returns] could not read which refunds were told; the next message from Stripe tells them'); return false; }
   const told = new Set(rows(seen).map((x: any) => String(x.period)));
+  let all_told = true;
   const failedNow: any[] = [];
   for (const row of all) {
     const amount = n(row.amount_cents);
@@ -445,26 +453,27 @@ async function tellRefunds(m: Match, charge: any, all: any[], paid: number, bank
     const whole = paid > 0 && amount >= paid;
     const full = m.applies === 'invoice' ? n(m.inv?.refunded_cents) >= n(m.inv?.amount_cents) && n(m.inv?.amount_cents) > 0 : whole;
     // a client already emailed about it (a run cut off before the line) isn't emailed twice; PR 696 review:
-    // the email is claimed on the row first, so charge.refunded and refund.updated arriving together send one
+    // charge.refunded and refund.updated arriving together send one. Sales item 458: the email goes one time only by the
+    // refund's own number, and the row says so after. Said first, a run that heard no answer left them without one
     let emailed: boolean | 'queued' = row.client_emailed === true;
     if (!emailed) {
-      const claim = await svc(`presence_money_returns?id=eq.${row.id}&client_emailed=not.is.true&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_emailed: true }) }).catch(() => null);
-      if (claim && claim.ok && rows(claim).length) {
-        const got = await emailRefund(m, p, { amount, full: whole }, bank, paid);
-        emailed = got === 'queued' ? 'queued' : !!got;   // sales item 350 (L02 #19f): waiting to go out is said so
-        if (!got) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: false }) }).catch(() => {});   // let the next message try
-      } else emailed = !!(claim && claim.ok);   // the other run holds it and is emailing them
+      const got = await emailRefund(m, p, { amount, full: whole }, bank, paid, await idFrom(`refund:${row.stripe_id}`));
+      if (got === 'later') { all_told = false; continue; }
+      emailed = got === 'queued' ? 'queued' : !!got;   // sales item 350 (L02 #19f): waiting to go out is said so
+      if (got) await svc(`presence_money_returns?id=eq.${row.id}&client_emailed=not.is.true`, { method: 'PATCH', body: JSON.stringify({ client_emailed: true }) }).catch(() => {});
     }
     const copy = refundLineCopy({ applies: m.applies, what, who: p.who, amount, counted: n(row.counted_cents), full, whole, month: monthOf(row.counted_at, await studioZone(m.siteId)), emailed, hasEmail: !!p.email, bank, pending: row.status === 'pending', partLeft: n(m.inv?.refunded_cents) });
-    await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_paid', period: returnPeriod('refund', m.dealId, String(row.stripe_id)), headline: copy.headline, body: copy.body });
-    await historyLine(m, { refund: true, stripe_refund: String(row.stripe_id), amount_cents: amount, full: whole, applies_to: m.applies });
+    await historyLine(m, { refund: true, stripe_refund: String(row.stripe_id), amount_cents: amount, full: whole, applies_to: m.applies }, `refund:${row.stripe_id}`);
+    if (await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_paid', period: returnPeriod('refund', m.dealId, String(row.stripe_id)), headline: copy.headline, body: copy.body }) === 'failed') all_told = false;
   }
   for (const row of failedNow) {
     const amount = n(row.amount_cents);
-    await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_void_paid', period: returnPeriod('refundfailed', m.dealId, String(row.stripe_id)),
+    const line = await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_void_paid', period: returnPeriod('refundfailed', m.dealId, String(row.stripe_id)),
       headline: `A refund didn’t go through: ${what} (${usd(amount)})`,
       body: `Stripe couldn’t send ${usd(amount)} back to ${p.who || 'them'}, so it’s in your Stripe balance again${m.applies === 'invoice' ? ' and the invoice counts it as paid' : ''}. Try the refund again in Stripe, or pay them back another way.` });
+    if (line === 'failed') all_told = false;
   }
+  return all_told;
 }
 
 /** Paid twice, paid too much, money on a withdrawn invoice: each told the studio to
@@ -551,10 +560,12 @@ export async function syncDispute(disputeId: string): Promise<ReturnSync> {
   if (!tell && prev && String(prev.status) === outcome) {
     const k = outcome === 'open' ? 'dispute' : outcome === 'lost' ? 'disputelost' : 'disputewon';
     const p0 = await peopleFor(m);
+    if (p0.unread) return out;   // sales item 458: whether it was told can't be said, so it's asked again
     if (p0.studioClientId) {
       const periods = [returnPeriod(k, m.dealId, disputeId), returnPeriod(k, m.dealId, disputeId, true)];
       const seen = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(p0.studioClientId)}&period=in.(${periods.map((x) => `"${x}"`).join(',')})&select=period&limit=2`).catch(() => null);
-      if (seen && seen.ok && !rows(seen).length) tell = outcome === 'open' ? 'opened' : 'closed';
+      if (!seen?.ok) return out;
+      if (!rows(seen).length) tell = outcome === 'open' ? 'opened' : 'closed';
     }
   }
   if (m.applies === 'invoice' && m.inv && (String(m.inv.dispute_status || '') !== outcome || m.backfill)) {
@@ -565,20 +576,23 @@ export async function syncDispute(disputeId: string): Promise<ReturnSync> {
 
   if (tell) {
     const p = await peopleFor(m);
+    if (p.unread) return out;
+    let line = 'created';
     if (p.studioClientId) {
       const what = whatOf(m, p);
       const inquiry = isInquiry(d.status);
       if (tell === 'opened') {
         const copy = disputeOpenedCopy({ what, who: p.who, amount, fee, due: facts.due_by ? dueDay(facts.due_by, undefined, (await studioZone(m.siteId)) || STUDIO_DEFAULT_TZ) : '', reason: String(d.reason || ''), bank, inquiry });   // L02 #3
         const made = await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_void_paid', period: returnPeriod('dispute', m.dealId, disputeId, again), headline: copy.headline, body: copy.body });
-        if (made === 'created') {
+        line = made;
+        if (made !== 'exists') {
           try {
             const { emailOperator } = await import('../lib/service_bridge.ts');
             const answer = bank && !inquiry ? '' : `<p><a href="${esc(stripeDisputeUrl(disputeId, d.livemode))}">Answer it in Stripe</a></p>`;
-            await emailOperator(m.siteId, copy.headline, `<p>${esc(copy.body)}</p>${answer}`, 'dispute_opened', { label: 'Open the deal', href: dealHref(m.dealId) }, { deal: m.dealId, business: true });
+            await emailOperator(m.siteId, copy.headline, `<p>${esc(copy.body)}</p>${answer}`, 'dispute_opened', { label: 'Open the deal', href: dealHref(m.dealId) }, { deal: m.dealId, business: true, once: returnPeriod('dispute', m.dealId, disputeId, again) });
           } catch { /* the line carries it */ }
         }
-        await historyLine(m, { dispute: again ? 'reopened' : 'opened', stripe_dispute: disputeId, amount_cents: amount, inquiry, bank });
+        await historyLine(m, { dispute: again ? 'reopened' : 'opened', stripe_dispute: disputeId, amount_cents: amount, inquiry, bank }, `dispute:${disputeId}:${again ? 'reopened' : 'opened'}`);
       } else {
         // its open line goes, whichever round it was
         await clearNotice(p.studioClientId, 'invoice_void_paid', returnPeriod('dispute', m.dealId, disputeId));
@@ -587,11 +601,12 @@ export async function syncDispute(disputeId: string): Promise<ReturnSync> {
         if (!lost) await clearNotice(p.studioClientId, 'invoice_void_paid', returnPeriod('disputelost', m.dealId, disputeId));   // turned round after all
         const copy = disputeClosedCopy({ what, who: p.who, amount, fee, outcome: lost ? 'lost' : 'won', inquiry: String(d.status) === 'warning_closed', month: monthOf(now, await studioZone(m.siteId)), counted: counted > 0 });
         // lost is money gone and a Needs you line; won (or a question closed) is an update
-        if (lost) await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_void_paid', period: returnPeriod('disputelost', m.dealId, disputeId, again), headline: copy.headline, body: copy.body });
-        else await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_paid', period: returnPeriod('disputewon', m.dealId, disputeId, again), headline: copy.headline, body: copy.body });
-        await historyLine(m, { dispute: lost ? 'lost' : String(d.status) === 'warning_closed' ? 'closed' : 'won', stripe_dispute: disputeId, amount_cents: amount, fee_cents: fee });
+        if (lost) line = await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_void_paid', period: returnPeriod('disputelost', m.dealId, disputeId, again), headline: copy.headline, body: copy.body });
+        else line = await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_paid', period: returnPeriod('disputewon', m.dealId, disputeId, again), headline: copy.headline, body: copy.body });
+        await historyLine(m, { dispute: lost ? 'lost' : String(d.status) === 'warning_closed' ? 'closed' : 'won', stripe_dispute: disputeId, amount_cents: amount, fee_cents: fee }, `dispute:${disputeId}:${outcome}${again ? ':again' : ''}`);
       }
     }
+    if (line === 'failed') return out;   // told until its line is there
   }
   return { ...out, ok: true };
 }

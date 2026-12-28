@@ -531,7 +531,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'customer_delete',
     q: 'How do I delete a customer?',
-    a: 'Open the customer on Customers and press Delete customer. You choose whether their website goes to the Trash or stays on Sites. Changed your mind? Recently deleted brings them back for 30 days.',
+    a: 'Open the customer on Customers and press Delete customer. If money still runs for them, such as a retainer, a recurring invoice or an unpaid invoice, it says what to settle first. You choose whether their website goes to the Trash or stays on Sites. Changed your mind? Recently deleted brings them back for 30 days.',
     links: [{ href: '/customers.html', label: 'Open Customers' }],
     signals: [{ all: ['remove', 'customer'], w: 5 }],
     not: ['restore', 'invoice', 'section', 'photo', 'page'],

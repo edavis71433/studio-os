@@ -294,7 +294,9 @@ export function remindWords(on: boolean | null | undefined, inTrash: InTrash = f
 export function remindWordsAll(on: boolean | null | undefined, inTrash: InTrash | undefined, held: Array<RemindersHeld | null>): string {
   const each = held.map((h) => remindWords(on, inTrash, h)), n = each.filter((w) => w === GOES).length;
   if (new Set(each).size < 2) return each[0] || '';
-  return each.includes('') ? '' : n ? `Reminders go to them on their own for ${n} of these.` : 'No reminder goes to them about these unless you press Remind now.';
+  if (each.includes('') || n) return n && !each.includes('') ? `Reminders go to them on their own for ${n} of these.` : '';
+  const none = held.filter((h) => h === 'nobody').length;   // sales item 481: Remind now can't reach those either
+  return `No reminder goes to them about these unless you press Remind now.${none ? ` For ${none} of them there’s no email address on the deal.` : ''}`;
 }
 
 // ── the steps behind them, as they went (sales item 401) ────────────────────

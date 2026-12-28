@@ -56,7 +56,7 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
   // the client's email: the day, the pack in their portal, and their domain
   let pack_sent = false, pack_to: string | null = null;
   // builder item 760: the one address rule (lib/client_reach.ts clientReach), as the kit email uses (PR 703 review N1)
-  const to = String((site.client_id ? (await clientReach(site.client_id).catch(() => null))?.email : '') || client?.email || client?.contact_email || '').trim();
+  const reach = site.client_id ? await clientReach(site.client_id) : null, to = String(reach?.email || client?.email || client?.contact_email || '').trim();
   if (b.pack !== false && to && own) {
     const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
     const [first, brand, studioName] = await Promise.all([
@@ -73,5 +73,5 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
       await updateReservedJson(siteId, RESERVED_NAMES.handoverPack, () => ({ sent_at: nowIso, sent_to: to, by: member.email || null }), member.email || 'system').catch(() => null);
     }
   }
-  return json({ data: { site_id: siteId, leaving_until: until, pack_sent, pack_to, no_email: !to } }, 200, cors);
+  return json({ data: { site_id: siteId, leaving_until: until, pack_sent, pack_to, no_email: !to && !reach?.unread } }, 200, cors);
 }

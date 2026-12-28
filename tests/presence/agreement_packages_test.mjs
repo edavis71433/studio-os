@@ -265,7 +265,7 @@ const coverAndScopeOf = (k) => PKGS[k].body.slice(0, PKGS[k].body.indexOf('PROJE
   ok('the agreement form offers a package chooser', /id\s*=\s*'conPkg'/.test(pipe) && /DDS_PACKAGE_KEYS\.map/.test(pipe));
   // sales item 277: an accepted proposal comes before a saved template; without one the order is as it was
   ok('precedence: restored draft → their accepted proposal → saved template → the chosen package’s body',
-    /api\('\/sales\/templates\?with_body=contract'\)/.test(pipe) && /if\(conTpls\.length&&!ACC\)\{/.test(pipe)
+    /api\('\/sales\/templates\?with_body=contract&deal='\+id/.test(pipe) && /if\(from\|\|conTpls\.length&&!ACC\)\{/.test(pipe)
     && /const bodyOf=\(k\)=>k==='accepted'&&ACC\?agreementFromProposal\(COVERS,docTz\(data\)\):DDS_AGREEMENT_PACKAGES\[k\]\.body;/.test(pipe)
     && /fillDocPlaceholders\(W\.withParts\(W\.bodyOf\(/.test(pipe));   // sales item 106: a proposal paid in parts rewrites the payment wording first
   ok('the send paths run the unfilled-blanks guard', (pipe.match(/confirmBlanks\(/g) || []).length >= 3);

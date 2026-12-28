@@ -76,7 +76,9 @@ export async function handleMonthlyReports(route: string, method: string, member
   const kept = await recordedHostsFor(sites.filter((s) => s.edition === 'monitor').map((s) => String(s.id)));
   for (const s of sites) s.no_website = !!kept && s.edition === 'monitor' && !elsewhereHost(s, { domain: kept.get(String(s.id)) });
   const clientIds = [...new Set(sites.map((s) => String(s.client_id || '')).filter(Boolean))];
-  const clients = clientIds.length ? rows(await safe(svc(`clients?id=in.(${clientIds.join(',')})&select=id,email,name&limit=1000`))) : [];
+  const clientsQ = clientIds.length ? await safe(svc(`clients?id=in.(${clientIds.join(',')})&select=id,email,name&limit=1000`)) : { ok: true, json: [] };
+  if (!(clientsQ as { ok?: boolean })?.ok) return json({ error: 'read_failed', message: 'The monthly reports couldn’t load just now.' }, 502, cors);   // sales item 474: it said “no email on their record” about everyone
+  const clients = rows(clientsQ);
   const { suppressionOf, scopeOf } = await import('../routes/email_infra.ts');
   const { studioSiteFor } = await import('../lib/client_reach.ts');
   const suppressed: Record<string, string> = {};

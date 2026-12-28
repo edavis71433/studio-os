@@ -13,6 +13,8 @@
 import { centsSent, amountSays } from '../lib/amount.ts';
 import { svc } from '../lib/db.ts';
 import { todayIn } from '../lib/special_dates.ts';
+import { askTwice } from '../lib/their_answer.ts';   // sales item 458
+import { idFrom } from '../lib/one_time_id.ts';
 import { studioZones } from '../lib/studio_clock.ts';
 import { updateRetainer } from './retainers.ts';
 import type { RetainerState } from './retainers.ts';
@@ -107,16 +109,18 @@ export interface ChangeDeps {
 export async function tellClient(deal: any, r: RetainerWithChange, c: RetainerChange, today: string): Promise<boolean> {
   const { sendEmail } = await import('./account.ts');
   const { loadEmailBrand } = await import('../lib/email_brand.ts');
-  const contact = deal.contact_id ? rowsOf(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${deal.site_id}&select=name,email&limit=1`).catch(() => null))[0] : null;
+  const contact = deal.contact_id ? rowsOf(await askTwice(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${deal.site_id}&select=name,email&limit=1`))[0] : null;
   const to = String(contact?.email || '').trim();
   if (!to) return false;
   const brand = await loadEmailBrand(deal.site_id).catch(() => undefined);
+  if (brand?.unread) return false;   // never in the name Studio OS because a question got lost: tried again
   // L15 #6: the client's name for the work (sales item 273), never the deal's title, the studio's own label
   const { clientWorkName } = await import('../lib/client_words.ts');
   const work = await clientWorkName(String(deal.site_id), deal.id).catch(() => '');
   const m = changeEmail({ first: String(contact?.name || '').trim().split(/\s+/)[0] || '', studio: brand?.name || 'your studio', title: work, was_cents: Number(r.amount_cents) || 0, now_cents: c.amount_cents, interval: String(r.interval || 'month'), starts_on: c.starts_on, today });
-  // a change to what someone pays always arrives (critical), and its replies come to the studio's Inbox
-  return await sendEmail(to, m.subject, m.html, brand, { critical: true, asBusiness: true, siteId: deal.site_id, keep: 'money' });
+  // a change to what someone pays always arrives (critical), and its replies come to the studio's Inbox. One time only (sales
+  // item 458): when "told" couldn't be written down, the next day's step sent the same email again
+  return await sendEmail(to, m.subject, m.html, brand, { critical: true, asBusiness: true, siteId: deal.site_id, keep: 'money', once: await idFrom(`retainer-change:${deal.id}:${c.asked_at || ''}:${c.starts_on}:${c.amount_cents}`) });
 }
 
 /** Stripe's subscription takes the new price; nothing is charged for the change itself. */
@@ -139,10 +143,10 @@ export function sameChange(a: RetainerChange | null | undefined, b: RetainerChan
  *  was promised, so an evening charge was already at the new amount. And what the step did is
  *  written onto the retainer as the deal holds it now: when the deal was saved while the client
  *  was emailed, the "told" mark used to be dropped, and the client was emailed again the next day. */
-export async function runRetainerChanges(nowIso = new Date().toISOString(), deps: ChangeDeps = {}): Promise<{ told: number; applied: number; failed: number }> {
+export async function runRetainerChanges(nowIso = new Date().toISOString(), deps: ChangeDeps = {}): Promise<{ told: number; applied: number; failed: number; failures?: number }> {
   // only retainers with a change waiting (usually none), not every running retainer every run
   const q = await svc(`presence_deals?deleted_at=is.null&retainer->>status=eq.active&retainer->>change=not.is.null&select=id,site_id,title,contact_id,retainer,updated_at&limit=500`);
-  if (!q.ok) return { told: 0, applied: 0, failed: 0 };
+  if (!q.ok) return { told: 0, applied: 0, failed: 0, ...(q.status !== 400 && q.status !== 404 ? { failures: 1 } : {}) };   // sales item 458: unread is tried again today
   const deals = rowsOf(q);
   const zones = await studioZones(deals.map((d) => String(d.site_id || '')));
   let told = 0, applied = 0, failed = 0;
