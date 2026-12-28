@@ -17,10 +17,10 @@ const SHOP = { ...base, id: id(2), name: 'Shopfront at dusk', alt_text: 'The sho
 const WAIT = { id: id(11), name: 'Waiting room', kind: 'image', bytes: 605000, folder: 'Spring promo', trashed_at: iso(0), goes_at: iso(30), days_left: 30, by: 'Eric', live: false, kept_live: false, thumb: null };
 const SPRING = { id: id(12), name: 'Spring flowers', kind: 'image', bytes: 412000, folder: '', trashed_at: iso(-3), goes_at: iso(27), days_left: 27, by: 'Maya', live: true, kept_live: false, thumb: null };
 const PRICE = { id: id(13), name: 'Price list', kind: 'document', bytes: 160000, folder: '', trashed_at: iso(-29), goes_at: iso(1), days_left: 1, by: 'Eric', live: false, kept_live: false, thumb: null };
-const detail = (a: Record<string, unknown>, onLive = false) => ({ data: { asset: a, usage: [], usage_complete: true, on_live: onLive, versions: { has_history: false }, summary: { headline: '' } } });
+const detail = (a: Record<string, unknown>, onLive = false, usage: unknown[] = []) => ({ data: { asset: a, usage, usage_complete: true, on_live: onLive, versions: { has_history: false }, summary: { headline: '' } } });
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function openFiles(page: Page, opts: { trash?: unknown; trashCount?: number | null; forever?: { status: number; body: unknown } } = {}) {
+async function openFiles(page: Page, opts: { trash?: unknown; trashCount?: number | null; forever?: { status: number; body: unknown }; usage?: unknown[] } = {}) {
   const writes: Array<{ method: string; path: string }> = [];
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -30,7 +30,7 @@ async function openFiles(page: Page, opts: { trash?: unknown; trashCount?: numbe
     '/assets/health': { data: { findings: [] } },
     '/assets': { data: { assets: [TEAM, SHOP], total: 2, shown: 2, policy: 'immediate', trash: opts.trashCount === undefined ? 3 : opts.trashCount } },
     '/assets/trash': opts.trash ?? { data: { files: [WAIT, SPRING, PRICE], days: 30, available: true } },
-    [`/assets/${TEAM.id}`]: detail(TEAM, true),
+    [`/assets/${TEAM.id}`]: detail(TEAM, true, opts.usage),
     [`/assets/${SHOP.id}`]: detail(SHOP),
   } });
   await page.route(/\/functions\/v1\/presence\/assets\/[0-9a-f-]{36}(\/(put-back|forever))?$/, async (route: Route) => {
@@ -159,6 +159,27 @@ test.describe('Files: the Trash (item 218)', () => {
     await toast.getByRole('button', { name: 'Put back' }).click();
     await expect(toast).toBeHidden();
     expect(t.writes).toEqual([{ method: 'DELETE', path: `/assets/${TEAM.id}` }, { method: 'POST', path: `/assets/${TEAM.id}/put-back` }]);
+  });
+
+  // builder item 1280: the map drawn of the address said it was used nowhere, and went without a word about the Contact page
+  test('the map of the address: its panel says where it is, it can be deleted all the same, and the question says what the site loses', async ({ page }) => {
+    const t = await openFiles(page, { usage: [{ surface: 'map', label: 'the map of your address, on your Contact page', live: true, holds: false }] });
+    await page.locator(`.tile[data-open="${TEAM.id}"]`).click();
+    await expect(page.locator('#whereUsed li')).toHaveText('Live — The map of your address, on your Contact page');
+    await expect(page.locator('#whereUsed li a')).toHaveAttribute('href', /#business$/);
+    await page.locator('#panel .acts').getByRole('button', { name: 'Delete' }).click();
+    const q = page.locator('dialog.tq[open]');
+    await expect(q.locator('li.warn')).toHaveText(['Your live site still shows it until you next publish.', 'It is the map of your address, on your Contact page. Once you publish, your site shows no map there, and it isn’t drawn again.']);
+    await q.getByRole('button', { name: 'Move to the Trash' }).click();
+    await expect.poll(() => t.writes).toEqual([{ method: 'DELETE', path: `/assets/${TEAM.id}` }]);
+  });
+
+  test('a file another place holds is still not deleted, and the answer names the place', async ({ page }) => {
+    const t = await openFiles(page, { usage: [{ surface: 'brand', label: 'your logo (on every page)', live: true }] });
+    await page.locator(`.tile[data-open="${TEAM.id}"]`).click();
+    await page.locator('#panel .acts').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'This file is in use (your logo (on every page))' })).toBeVisible();
+    expect(t.writes).toEqual([]);
   });
 
   test('an empty Trash says so', async ({ page }) => {

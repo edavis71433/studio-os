@@ -1335,7 +1335,7 @@ function renderDetail(){
   const siteHref=(hash)=>{const c=scope();return '/presence.html'+(hash||'')+(c?(hash&&hash.indexOf('?')>=0?'&':'?')+'client='+encodeURIComponent(c):'');};
   // Item 115: every place, in two groups — on your website, then elsewhere (the
   // Brand Kit's email logo, a saved section no page shows yet, a project file).
-  const surfaceHash={brand:'#design',cover:'#design',section:'#design',library:'#design',brand_kit:'#design',seo:'#business',page_share:'#search',services:'#offerings',blog:'#updates'};
+  const surfaceHash={brand:'#design',cover:'#design',section:'#design',library:'#design',brand_kit:'#design',seo:'#business',map:'#business',page_share:'#search',services:'#offerings',blog:'#updates'};
   // builder item 1010: each of those on its own page, and on its own record where it has one. The hand-over kit opens from
   // the studio's Sites; what a Designer's seat reads of the business has no link
   const offPage=(u)=>({project:'/projects.html',message:'/projects.html?project=',request:'/projects.html?support=',email:'/broadcasts.html',welcome:'/broadcasts.html',portal:'/client-portal.html',proposal:'/proposal.html?id=',cost:u.at?'/crm.html?tab=deal&deal=':'/customers.html'})[u.surface];
@@ -1687,7 +1687,8 @@ async function decideFile(id,action){
 }
 async function del(id){
   // the SAME places the panel lists (the server refuses on them too)
-  const uses=(S.current&&S.current.asset&&S.current.asset.id===id&&S.current.usage)||[];
+  const all=(S.current&&S.current.asset&&S.current.asset.id===id&&S.current.usage)||[],uses=all.filter(u=>u.holds!==false);
+  const map=all.find(u=>u.surface==='map'&&u.holds===false);   // builder item 1280: the map drawn of the address is used, and deleting it here is how it's taken off
   if(uses.length){toast('This file is in use ('+uses[0].label+(uses.length>1?' and '+(uses.length-1)+' more':'')+') — remove it there first, or archive it.','err');return;}
   const cur=S.current&&S.current.asset&&S.current.asset.id===id?S.current:null;
   const name=cur?cur.asset.name:'this file';
@@ -1703,6 +1704,7 @@ async function del(id){
     const until=new Date(Date.now()+S.trashDays*86400000).toLocaleDateString('en-US',{month:'long',day:'numeric'});
     const points=[['It leaves Files and the photo picker now, and stops counting toward your space.'],['You can put it back until '+until+', '+S.trashDays+' days from now.']];
     if(cur&&cur.on_live)points.push(['Your live site still shows it until you next publish.','warn']);
+    if(map)points.push(['It is '+map.label+'. Once you publish, your site shows no map there, and it isn’t drawn again.','warn']);
     if(lost)points.push([lost,'warn']);
     if(!(await askQuestion({icon:'trash',title:'Move “'+name+'” to the Trash?',points,ok:'Move to the Trash',okClass:'dark',okIcon:'trash'})))return;
   }
