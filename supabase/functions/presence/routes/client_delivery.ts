@@ -7,8 +7,9 @@
 // visible records. Internal notes/tasks/files/approvals never appear here.
 import { newestPerRequest, supportActivityAt, clientSupportNews, lastLine } from '../lib/support_activity.ts';
 import { customerNames, loadCustomerNames } from '../lib/customer_names.ts';
+import { leadProject } from '../lib/lead_project.ts';   // sales item 452
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, mustRows } from '../lib/db.ts';
 import { signDownload, createUpload, STUDIO_DOOR } from '../lib/media.ts';
 import { verifyStoredUpload, discardRejectedUpload } from '../lib/upload_check.ts';
 import { downloadName } from '../lib/client_files.ts';
@@ -44,6 +45,7 @@ import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { studioMember } from '../agency/auth.ts';
 import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
+import { workEnded, endedProject } from '../lib/portal_closing.ts';   // builder item 1084
 import { elsewhereUrlOf } from '../lib/portal_address.ts';   // builder item 790: the one rule for a watched site's address
 
 const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
@@ -203,8 +205,8 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
   const link = await linkForCustomerProject(me, projectId);
   if (!link) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
   const s = link.agency_site_id;
-  const t = rows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&client_action_required=is.true&select=id,title,status,source,milestone_id&limit=1`))[0];
-  if (!t) return json({ error: 'not_found', message: 'That to-do isn’t here.' }, 404, cors);
+  const t = mustRows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&client_action_required=is.true&select=id,title,status,source,milestone_id&limit=1`), 'the step')[0];
+  if (!t) return json({ error: 'not_found', message: 'That one isn’t on your list any more, so there’s nothing to do.' }, 404, cors);
   // 403, not 404: the client CAN see this step, so pretending it doesn't exist
   // would be a lie. Say who ticks it instead.
   if (!clientMayTick(t.source)) return json({ error: 'operator_verified', message: 'Your studio marks this one off once it arrives — no need to do anything here.' }, 403, cors);
@@ -304,7 +306,7 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const mediaId = UUID_RE.test(b.media_id || '') ? b.media_id : null;
   if (!mediaId) return json({ error: 'validation', message: 'Pick a file to upload.' }, 422, cors);
-  const media = rows(await svc(`presence_media?id=eq.${mediaId}&site_id=eq.${s}&deleted_at=is.null&select=id,alt_text,mime,storage_path,metadata&limit=1`))[0];
+  const media = mustRows(await svc(`presence_media?id=eq.${mediaId}&site_id=eq.${s}&deleted_at=is.null&select=id,alt_text,mime,storage_path,metadata&limit=1`), 'the file they sent')[0];
   if (!media) return json({ error: 'bad_media', message: 'That file isn’t here.' }, 422, cors);
   // Nov 10 review (G8): only an upload THIS client started for THIS project (the
   // upload-url step's stamp). Checked before the stored-bytes check, whose mismatch
@@ -315,7 +317,7 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
     return json({ error: 'bad_media', message: 'That file isn’t here.' }, 422, cors);
   }
   // …and once: a record step repeated after a lost answer gets the row it already made, never a second listing
-  const prior = rows(await svc(`presence_deliverables?site_id=eq.${s}&media_id=eq.${mediaId}&deleted_at=is.null&select=*&limit=1`))[0];
+  const prior = mustRows(await svc(`presence_deliverables?site_id=eq.${s}&media_id=eq.${mediaId}&deleted_at=is.null&select=*&limit=1`), 'whether it is shared already')[0];
   if (prior) return prior.project_id === projectId ? json({ data: prior }, 200, cors) : json({ error: 'already_shared', message: 'That file is already shared.' }, 422, cors);
   const verdict = await verifyStoredUpload(String(media.storage_path || ''), String(media.mime || ''));
   if (!verdict.ok) {
@@ -381,6 +383,7 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
 }
 
 // ═══ PROJECTS (list + bundle + report) ═══
+const OPEN_FIRST = ['active', 'on_hold', 'complete', 'archived'];
 export async function handleClientProjects(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   const me = customerOf(site);
   if (!me) return noCustomer(cors);
@@ -388,23 +391,29 @@ export async function handleClientProjects(_req: Request, site: SiteRow, _princi
   if (!links.length) return json({ data: [] }, 200, cors);
   const ids = links.map((l) => l.project_id);
   const r = await svc(`presence_projects?id=in.(${ids.join(',')})&deleted_at=is.null&client_visible=is.true&select=id,name,status,start_date,target_date,updated_at&order=updated_at.desc&limit=200`);
-  return r.ok ? json({ data: rows(r) }, 200, cors) : json({ error: 'read_failed' }, 502, cors);
+  if (!r.ok) return json({ error: 'read_failed' }, 502, cors);
+  // builder item 1074: running first, then paused, done and closed, the newest of each first (the sort keeps the
+  // read's order): Home lists them so, and a finished one stood over the work going on
+  const at = (p: any) => OPEN_FIRST.indexOf(String(p.status)) + 1 || OPEN_FIRST.length + 1;
+  const list = rows(r).sort((x, y) => at(x) - at(y));
+  return json({ data: await workEnded(site) ? list.map(endedProject) : list }, 200, cors);
 }
 
-async function clientBundleFor(me: string, projectId: string) {
+async function clientBundleFor(me: string, projectId: string, site: SiteRow) {
   const link = await linkForCustomerProject(me, projectId);
   if (!link) return null;
   const s = link.agency_site_id;
-  const project = rows(await svc(`presence_projects?id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,name,status,start_date,target_date&limit=1`))[0];
+  const project = mustRows(await svc(`presence_projects?id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,name,status,start_date,target_date&limit=1`), 'their project')[0];   // builder item 1039: unread is never "isn't here"
   if (!project) return null;
-  return { link, siteId: s, project };
+  const past = await workEnded(site);
+  return { link, siteId: s, project: past ? endedProject(project) : project, past };
 }
 
 export async function handleClientProject(_req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const me = customerOf(site);
   if (!me) return json({ error: 'not_found' }, 404, cors);
-  const ctx = await clientBundleFor(me, id);
+  const ctx = await clientBundleFor(me, id, site);
   if (!ctx) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
   const s = ctx.siteId;
   const [ms, ts, ev, dl, ap, sv, mine, today] = await Promise.all([
@@ -418,25 +427,33 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=id,title,note,created_at&order=created_at.desc&limit=200`),
     // subject_id + due_date (audit change 8): the portal draws the approval on
     // the deliverable's own row, with "due {date}" when the studio set one
-    loadApprovals(`project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&order=created_at.desc&limit=100`, 'id,subject_type,subject_id,title,summary,content_hash,status,decided_at'),
+    loadApprovals(`project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=neq.superseded&order=created_at.desc&limit=100`, 'id,subject_type,subject_id,title,summary,content_hash,status,decided_at', 'their OKs'),
     svc(`presence_surveys?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,title,created_at,questions&order=created_at.desc&limit=50`),   // builder item 810: questions, so a one-question ask reads as a Question
     // item 179: which of those this person already answered, so an answered one stops asking
-    svc(`presence_survey_responses?project_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=100`).catch(() => ({ ok: false, json: [] })),
+    svc(`presence_survey_responses?project_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=100`),
     studioDay(s),   // builder item 735: a to-do is late once its day is over where the studio is, not at 4 PM there
   ]);
-  const tasks = rows(ts).sort(compareOrder).map((t) => ({ ...t, derived: deriveTaskState(t, today + 'T00:00:00.000Z') }));
-  const answered = new Set(rows(mine as any).map((r) => String(r.survey_id)));
-  const surveys = rows(sv).map((r) => (answered.has(String(r.id)) ? { ...r, answered: true } : r));
+  // builder item 1149: a part that couldn't be read is said ("try again"). As an empty list it read as "nothing needs you".
+  const steps = mustRows(ts, 'their steps'), phases = mustRows(ms, 'their phases'), files = mustRows(dl, 'their files'), told = mustRows(ev, 'what happened');
+  const tasks = steps.sort(compareOrder).map((t) => ({ ...t, derived: deriveTaskState(t, today + 'T00:00:00.000Z') }));
+  const answered = new Set(mustRows(mine, 'their answers').map((r) => String(r.survey_id)));
+  const surveys = mustRows(sv, 'their surveys').map((r) => (answered.has(String(r.id)) ? { ...r, answered: true } : r));
+  const { newsNow } = await import('../lib/news_now.ts');   // builder item 1039: nothing hidden, taken off or taken back is still named
+  const events = await newsNow(String(s), told);
   // sales item 179: which round of changes they're on, when their deal counts rounds
-  const rounds = await clientRounds(s, id, Array.isArray(ap) ? ap : []).catch(() => null);
-  return json({ data: { project: ctx.project, milestones: rows(ms).sort(compareOrder), tasks, events: rows(ev), deliverables: rows(dl), approvals: ap, surveys, progress: progressOf(rows(ts)), ...(rounds ? { rounds } : {}) } }, 200, cors);
+  const rounds = await clientRounds(s, id, ap).catch(() => null);
+  // builder item 1084: after their last day nothing here waits on them: they can't answer it any more. What was
+  // done and decided stays, as their files do.
+  const waits = !ctx.past;
+  return json({ data: { project: ctx.project, milestones: phases.sort(compareOrder), tasks: tasks.filter((t: any) => waits || !t.client_action_required || t.status === 'done'), events, deliverables: files,
+    approvals: waits ? ap : ap.filter((a: any) => a.status !== 'pending'), surveys: waits ? surveys : [], progress: progressOf(steps), ...(rounds ? { rounds } : {}) } }, 200, cors);
 }
 
 export async function handleClientReport(_req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const me = customerOf(site);
   if (!me) return json({ error: 'not_found' }, 404, cors);
-  const ctx = await clientBundleFor(me, id);
+  const ctx = await clientBundleFor(me, id, site);
   if (!ctx) return json({ error: 'not_found' }, 404, cors);
   const s = ctx.siteId;
   const [ts, ms, dl, ap, ev, today] = await Promise.all([
@@ -448,7 +465,7 @@ export async function handleClientReport(_req: Request, site: SiteRow, _principa
     studioDay(s),
   ]);
   const csatRatings = await csatRatingsForProject(s, id);   // service edge #1: computed CSAT average
-  const summary = reportSummary({ tasks: rows(ts), milestones: rows(ms), deliverables: rows(dl), approvals: rows(ap), lastActivityAt: rows(ev)[0]?.created_at || null, csatRatings }, today + 'T00:00:00.000Z');
+  const summary = reportSummary({ tasks: mustRows(ts, 'their steps'), milestones: mustRows(ms, 'their phases'), deliverables: mustRows(dl, 'their files'), approvals: mustRows(ap, 'their OKs'), lastActivityAt: mustRows(ev, 'what happened')[0]?.created_at || null, csatRatings }, today + 'T00:00:00.000Z');
   return json({ data: { project: ctx.project, summary, generated_at: nowIso() } }, 200, cors);
 }
 
@@ -489,9 +506,9 @@ export async function handleClientDeliverableDownload(_req: Request, site: SiteR
   if (!me) return json({ error: 'not_found' }, 404, cors);
   const found = await linkForCustomerVia(me, 'presence_deliverables', did);
   if (!found) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
-  const d = rows(await svc(`presence_deliverables?id=eq.${did}&site_id=eq.${found.link.agency_site_id}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=media_id,title&limit=1`))[0];
+  const d = mustRows(await svc(`presence_deliverables?id=eq.${did}&site_id=eq.${found.link.agency_site_id}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=media_id,title&limit=1`), 'the file')[0];
   if (!d) return json({ error: 'not_found' }, 404, cors);
-  const media = rows(await svc(`presence_media?id=eq.${d.media_id}&site_id=eq.${found.link.agency_site_id}&deleted_at=is.null&select=storage_path,mime&limit=1`))[0];
+  const media = mustRows(await svc(`presence_media?id=eq.${d.media_id}&site_id=eq.${found.link.agency_site_id}&deleted_at=is.null&select=storage_path,mime&limit=1`), 'where the file is')[0];
   if (!media?.storage_path) return json({ error: 'not_found' }, 404, cors);
   // builder item 337: under its title and the kind's own extension; a studio-only kind
   // always goes out as an attachment (signDownload)
@@ -519,7 +536,7 @@ async function clientRounds(agencySiteId: string, projectId: string, approvals: 
 async function requestRound(agencySiteId: string, a: any, note: string): Promise<{ n: number; of: number; extra: boolean } | null> {
   const d = await roundsDeal(agencySiteId, String(a.project_id || ''));
   if (!d) return null;
-  const asked = rows(await svc(`presence_approvals?project_id=eq.${a.project_id}&site_id=eq.${agencySiteId}&status=eq.changes_requested&client_visible=is.true&deleted_at=is.null&select=id,decided_at&order=decided_at.asc&limit=200`));
+  const asked = mustRows(await svc(`presence_approvals?project_id=eq.${a.project_id}&site_id=eq.${agencySiteId}&status=eq.changes_requested&client_visible=is.true&deleted_at=is.null&select=id,decided_at&order=decided_at.asc&limit=200`), 'the changes asked for');
   const at = asked.findIndex((x) => String(x.id) === String(a.id));
   const round = roundOf(at >= 0 ? at + 1 : asked.length + 1, d.revision_rounds);
   if (round && round.extra) await (await import('./estimates.ts')).draftExtraWork(agencySiteId, d, String(a.project_id), { id: String(a.id), title: String(a.title || '') }, note);
@@ -536,9 +553,11 @@ export async function handleClientApprovalDecide(req: Request, site: SiteRow, pr
   const found = await linkForCustomerVia(me, 'presence_approvals', id);
   if (!found) return json({ error: 'not_found', message: 'That request isn’t here.' }, 404, cors);
   const s = found.link.agency_site_id;
-  const a = rows(await svc(`presence_approvals?id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=*&limit=1`))[0];
+  const a = mustRows(await svc(`presence_approvals?id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=*&limit=1`), 'what they were asked')[0];
   if (!a) return json({ error: 'not_found' }, 404, cors);
   if (a.status === b.decision) return json({ data: { status: a.status }, already: true }, 200, cors);
+  // builder item 1062: taken back by the studio, or asked again since; their page was open, or the email was older
+  if (a.status === 'superseded') return json({ error: 'not_needed', message: a.decided_at ? NOT_NEEDED : 'Your studio has asked you again since. The newer one is in your portal.' }, 409, cors);
   if (!canDecideApproval(a.status)) return json({ error: 'already_decided', message: 'This request has already been decided or replaced.' }, 409, cors);
   const presented = clean(b.presented_hash, 64);
   if (presented && presented !== a.content_hash) return json({ error: 'version_mismatch', message: 'This item was updated — reload the latest version before deciding.' }, 409, cors);
@@ -562,6 +581,9 @@ export async function handleClientApprovalDecide(req: Request, site: SiteRow, pr
   return json({ data: { status: b.decision, ...(round ? { round } : {}) } }, 200, cors);
 }
 
+const NOT_NEEDED = 'Your studio doesn’t need this any more, so there’s nothing to answer.';
+/** A survey that isn't open: taken back (nothing else closes one, builder item 1062), or not theirs to see. */
+const notOpen = (survey: any, cors: Record<string, string>) => json({ error: 'not_found', message: survey ? NOT_NEEDED : 'That survey isn’t open.' }, 404, cors);
 // ═══ SURVEY view (client fetches the questions to fill) ═══
 export async function handleClientSurvey(_req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
@@ -570,9 +592,9 @@ export async function handleClientSurvey(_req: Request, site: SiteRow, principal
   const found = await linkForCustomerVia(me, 'presence_surveys', id);
   if (!found) return json({ error: 'not_found' }, 404, cors);
   const s = found.link.agency_site_id;
-  const survey = rows(await svc(`presence_surveys?id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,title,questions&limit=1`))[0];
-  if (!survey) return json({ error: 'not_found', message: 'That survey isn’t open.' }, 404, cors);
-  const mine = rows(await svc(`presence_survey_responses?survey_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&deleted_at=is.null&select=id,status&limit=1`))[0] || null;
+  const survey = mustRows(await svc(`presence_surveys?id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=in.(active,closed)&select=id,title,questions,status&limit=1`), 'the survey')[0];
+  if (survey?.status !== 'active') return notOpen(survey, cors);
+  const mine = mustRows(await svc(`presence_survey_responses?survey_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&deleted_at=is.null&select=id,status&limit=1`), 'their answers')[0] || null;
   return json({ data: { survey, my_response: mine } }, 200, cors);
 }
 
@@ -584,13 +606,13 @@ export async function handleClientSurveyRespond(req: Request, site: SiteRow, pri
   const found = await linkForCustomerVia(me, 'presence_surveys', id);
   if (!found) return json({ error: 'not_found' }, 404, cors);
   const s = found.link.agency_site_id;
-  const survey = rows(await svc(`presence_surveys?id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,project_id,questions,title&limit=1`))[0];
-  if (!survey) return json({ error: 'not_found', message: 'That survey isn’t open.' }, 404, cors);
+  const survey = mustRows(await svc(`presence_surveys?id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=in.(active,closed)&select=id,project_id,questions,title,status&limit=1`), 'the survey')[0];
+  if (survey?.status !== 'active') return notOpen(survey, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const norm = normalizeAnswers(b.answers, survey.questions || []);
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
   const respondent = readerKey(principal);
-  const existing = rows(await svc(`presence_survey_responses?survey_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(respondent)}&status=eq.submitted&select=id&limit=1`))[0];
+  const existing = mustRows(await svc(`presence_survey_responses?survey_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(respondent)}&status=eq.submitted&select=id&limit=1`), 'their answers')[0];
   if (existing) return json({ data: { id: existing.id, status: 'submitted' }, already: true }, 200, cors);
   const ins = await svc('presence_survey_responses', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: s, survey_id: id, project_id: survey.project_id, respondent, answers: norm.answers, status: 'submitted', submitted_at: nowIso() }) });
@@ -621,31 +643,32 @@ export async function handleClientNotifications(req: Request, site: SiteRow, pri
   const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954: no news of one hidden from them or deleted
   const limit = clampLimit(new URL(req.url).searchParams.get('limit'));
   const [evR, supR, seenR] = await Promise.all([
-    ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit * 4}`) : Promise.resolve({ json: [] }),   // four times: what they did themselves is left out below
+    ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit * 4}`) : Promise.resolve({ ok: true, json: [] }),   // four times: what they did themselves is left out below
     svc(`presence_support_requests?site_id=eq.${s}&requester=eq.${encodeURIComponent(readerKey(principal))}&deleted_at=is.null&select=id,subject,status,resolved_at,requester,updated_at&order=updated_at.desc&limit=${SUPPORT_POOL}`),   // F6: not just the 25 newest-updated
     svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + me)}&select=last_seen_at&limit=1`),
   ]);
-  const lastSeen = rows(seenR)[0]?.last_seen_at || null;
-  const supRows = rows(supR);
-  let supportNews: Array<Record<string, unknown>> = [];
+  // builder item 1149: news that couldn't be read is said. Told as "nothing new", the page marked it seen and it was gone.
+  const lastSeen = mustRows(seenR, 'when they last looked')[0]?.last_seen_at || null;
+  const supRows = mustRows(supR, 'their requests'), happened = mustRows(evR, 'their news');
+  const supportNews: Array<Record<string, unknown>> = [];
   if (supRows.length) {
-    try {
-      const mr = await svc(`presence_support_messages?site_id=eq.${s}&request_id=in.(${supRows.map((x: any) => String(x.id)).join(',')})&deleted_at=is.null&select=request_id,author,created_at&order=created_at.desc&limit=300`);
-      const newest = newestPerRequest(mr.ok ? rows(mr) : [], Object.fromEntries(supRows.map((x: any) => [String(x.id), String(x.requester || '')])));
-      for (const r of supRows) {
-        const news = clientSupportNews(r, newest[String(r.id)]?.studioAt || null);
-        if (news) supportNews.push({ about: String(r.id), kind: 'support_message', label: clean(news.label, 90), href: `/client.html?support=${r.id}`, created_at: news.at, read: isRead(news.at, lastSeen) });
-      }
-    } catch { supportNews = []; }
+    const mr = mustRows(await svc(`presence_support_messages?site_id=eq.${s}&request_id=in.(${supRows.map((x: any) => String(x.id)).join(',')})&deleted_at=is.null&select=request_id,author,created_at&order=created_at.desc&limit=300`), 'the replies');
+    const newest = newestPerRequest(mr, Object.fromEntries(supRows.map((x: any) => [String(x.id), String(x.requester || '')])));
+    for (const r of supRows) {
+      const news = clientSupportNews(r, newest[String(r.id)]?.studioAt || null);
+      if (news) supportNews.push({ about: String(r.id), kind: 'support_message', label: clean(news.label, 90), href: `/client.html?support=${r.id}`, created_at: news.at, read: isRead(news.at, lastSeen) });
+    }
   }
   // builder item 895: a reply on a request, and its being resolved, have their own line below, by the request's name
   const told = new Set(supportNews.map((n) => n.about));
+  const { newsNow } = await import('../lib/news_now.ts');   // builder item 1039: held against what is there now, by the name it has now
+  const news = await newsNow(String(s), happened.filter((e) => newsToClient(e) && !(/^support_(message|resolved)$/.test(e.kind) && told.has((e.detail || {}).request_id))));
   const items = [
     // The reader's OWN side's work (stamped detail.from='client' by the client's
     // door, the only writer of that stamp) is not news TO them: their messages lit
     // false "the studio replied" dots after every reload, and a file they sent was
     // counted as news (builder item 895).
-    ...rows(evR).filter((e) => newsToClient(e) && !(/^support_(message|resolved)$/.test(e.kind) && told.has((e.detail || {}).request_id)))
+    ...news
       .map((e) => ({ kind: e.kind, label: notifLabel(e.kind), detail: notifAbout(e.kind, e.detail), href: notifHref(e.kind, e.project_id, e.detail || {}), created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
     // Client portal walk (Nov 8): a request is news when the STUDIO replied or it
     // was resolved — never on updated_at, which the client's own filing, a
@@ -868,7 +891,7 @@ export async function handleClientSupport(req: Request, site: SiteRow, principal
 }
 
 async function clientSupportRow(me: string, agencySiteId: string, id: string, principal: Principal) {
-  const r = rows(await svc(`presence_support_requests?id=eq.${id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`))[0];
+  const r = mustRows(await svc(`presence_support_requests?id=eq.${id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`), 'their request')[0];
   if (!r || r.requester !== readerKey(principal)) return null; // the customer sees only its OWN requests
   return r;
 }
@@ -889,7 +912,7 @@ export async function handleClientSupportOne(req: Request, site: SiteRow, princi
     // = the request's own requester, 'studio' = anyone else. The raw author key
     // (a user id / email) is NOT echoed — only the derived side. Old portal
     // builds simply ignore `from` (additive, deploy-order tolerant both ways).
-    const msgs = rows(await svc(`presence_support_messages?request_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&select=id,body,author,author_kind,created_at&order=created_at.asc&limit=200`))
+    const msgs = mustRows(await svc(`presence_support_messages?request_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&select=id,body,author,author_kind,created_at&order=created_at.asc&limit=200`), 'its replies')
       .map(({ author, ...m }) => ({ ...m, from: author === reqRow.requester ? 'client' : 'studio' }));
     return json({ data: { request: reqRow, messages: msgs } }, 200, cors);
   }
@@ -959,7 +982,7 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // Google's search numbers come along when they are connected, as for any site.
   const elsewhere = site.edition === 'monitor';
   const published = elsewhere || publishedOnce(site);   // item 261: the one rule; 258: elsewhere counts too
-  if (!published) return json({ data: { published: false, month: null, search: null } }, 200, cors);
+  if (!published) return json({ data: { published: false, ...(await workEnded(site) ? { no_website: true } : {}), month: null, search: null } }, 200, cors);   // builder item 1084: none is on its way to a past client
   if (elsewhere) {
     // item 489: the address the studio recorded for it, never the host's own. Builder item 790: a read that
     // fails is said, never a guess: the record may hold another address than the site's own domain.
@@ -1083,7 +1106,7 @@ export async function handleClientWebsiteThumb(_req: Request, site: SiteRow, _pr
 // enough to render a roster + route straight to that customer's delivery project.
 export async function handleStudioCustomers(_req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
-  const links = rows(await svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&select=project_id,customer_client_id,customer_site_id,created_at&order=created_at.desc&limit=500`));
+  const links = mustRows(await svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&select=project_id,customer_client_id,customer_site_id,created_at&order=created_at.desc&limit=500`), 'your customers');   // couldn't read them is never "no customers"
   if (!links.length) return json({ data: [] }, 200, cors);
   const clientIds = [...new Set(links.map((l) => l.customer_client_id).filter(Boolean).map(String))];
   const projectIds = [...new Set(links.map((l) => l.project_id).filter(Boolean).map(String))];
@@ -1099,7 +1122,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   // person — the business from their own site (unless that only repeats the
   // person) or their contact's company, the person from that contact, found
   // through the won deal or a stamp (lib/customer_names.ts). Best-effort reads.
-  const namesByClient = await loadCustomerNames(String(site.id), links.map((l) => ({ clientId: String(l.customer_client_id || ''), clientName: (clientById[String(l.customer_client_id)] || {}).name, customerSiteId: l.customer_site_id ? String(l.customer_site_id) : null })), (path) => svc(path).then((r) => rows(r as any))).catch(() => ({} as Record<string, any>));
+  const namesByClient = await loadCustomerNames(String(site.id), links.map((l) => ({ clientId: String(l.customer_client_id || ''), clientName: (clientById[String(l.customer_client_id)] || {}).name, customerSiteId: l.customer_site_id ? String(l.customer_site_id) : null }))).catch(() => ({} as Record<string, any>));
   const supportByProject: Record<string, number> = {};
   // Sales review B2: a project-less request counts against its customer by its
   // stamp (healed from the requester's sign-in when missing). Before this only
@@ -1114,18 +1137,17 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     const cid = sreq.client_id ? String(sreq.client_id) : (owners.clientOf[String(sreq.id)] || '');
     if (cid) supportByClient[cid] = (supportByClient[cid] || 0) + 1;
   }
-  // group by customer — the newest link is the primary project; sum open support
-  // across ALL their projects so the roster shows one honest "needs you" count.
-  // builder 954: a deleted project is nobody's: the newest one still there stands for them, and a customer
-  // with none left stays on the list with no project. When the read failed, the links are all there is to go by.
-  const there = (l: any) => !(projectsR as any).ok || !!projectById[String(l.project_id || '')];
-  const byCustomer = new Map<string, any>();
+  // group by customer — sum open support across ALL their projects so the roster shows one honest "needs you" count.
+  // sales item 452: the project that stands for them is the one under way, not whichever was made last (lib/lead_project.ts).
+  // builder 954: a deleted project is nobody's, and a customer with none left stays on the list with no project.
+  // When the read failed, the links are all there is to go by.
+  const readOk = !projectIds.length || !!(projectsR as any).ok;
+  const byCustomer = new Map<string, any>(), projectsOf = new Map<string, any[]>();
   for (const l of links) {
     const cid = l.customer_client_id ? String(l.customer_client_id) : '';
     if (!cid) continue;
     if (!byCustomer.has(cid)) {
       const c = clientById[cid] || {};
-      const proj = projectById[String(l.project_id)] || null;
       const names = namesByClient[cid] || customerNames({ clientName: c.name });
       byCustomer.set(cid, {
         client_id: cid,
@@ -1133,9 +1155,9 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
         business_name: clean(names.business_name, 200),
         person_name: clean(names.person_name, 200),
         email: clean(c.email, 200),
-        project_id: there(l) ? l.project_id || null : null,
-        project_name: proj ? clean(proj.name, 200) : '',
-        status: proj ? proj.status : 'active',
+        project_id: readOk ? null : l.project_id || null,
+        project_name: '',
+        status: 'active',
         customer_site_id: l.customer_site_id || null,
         open_support: 0,
         project_count: 0,
@@ -1143,11 +1165,12 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     }
     const row = byCustomer.get(cid);
     row.open_support += supportByProject[String(l.project_id)] || 0;
-    if (!there(l)) continue;
+    const proj = projectById[String(l.project_id || '')];
+    if (readOk ? !proj : !l.project_id) continue;
     row.project_count += 1;
-    const next = row.project_id ? null : projectById[String(l.project_id)];
-    if (next) Object.assign(row, { project_id: l.project_id, project_name: clean(next.name, 200), status: next.status });
+    if (proj) projectsOf.set(cid, [...(projectsOf.get(cid) || []), proj]);
   }
+  for (const [cid, theirs] of projectsOf) { const p = leadProject(theirs)!; Object.assign(byCustomer.get(cid), { project_id: p.id, project_name: clean(p.name, 200), status: p.status }); }
   for (const [cid, n] of Object.entries(supportByClient)) { const row = byCustomer.get(cid); if (row) row.open_support += n; }
   // sales item 262: a customer whose work with the studio is ending reads Leaving, then Past client
   // (routes/customer_ending.ts; before 0395, nobody is ending)

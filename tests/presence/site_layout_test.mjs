@@ -107,7 +107,7 @@ function reset() {
       { id: M3, site_id: S1, storage_path: 'presence-media/s1/logo.png', mime: 'image/png', alt_text: 'Bistro Nine logo', bytes: 100, width: 200, height: 200, focal_x: null, focal_y: null, deleted_at: null },
     ],
     presence_offerings: [{ site_id: S1, name: 'Tasting menu', category: 'Dinner', description: 'Seven courses', price_text: '$90', sort_order: 0, deleted_at: null, is_visible: true }],
-    presence_faqs: [], presence_voice: [], presence_sales_templates: [], presence_starter_kits: [],
+    presence_faqs: [], presence_brand_profile: [], presence_sales_templates: [], presence_starter_kits: [],
   };
   writes = []; copies = [];
 }
@@ -198,12 +198,12 @@ async function draftOf(id) {
 
   // ── the publish item ──
   let dr = await draftOf(NEW);
-  let blk = await copiedBlockerFor(NEW, dr.snapshot.content, dr.mediaManifest);
+  let blk = (await copiedBlockerFor(NEW, dr.snapshot.content, dr.mediaManifest)).stop;
   ok('publish: right after the copy, one thing to finish lists the untouched sections and photos', !!blk && /4 sections \(Home: About, Our room, Hours; Team: Our team\) and 2 photos/.test(blk.message));
   settingsOf(NEW).blocks[0] = { ...settingsOf(NEW).blocks[0], body: 'Welcome to Bistro Twelve, new on Main Street.' };
   settingsOf(NEW).blocks[1] = { ...settingsOf(NEW).blocks[1], look: { bg: 'dark' } };
   dr = await draftOf(NEW);
-  blk = await copiedBlockerFor(NEW, dr.snapshot.content, dr.mediaManifest);
+  blk = (await copiedBlockerFor(NEW, dr.snapshot.content, dr.mediaManifest)).stop;
   ok('publish: rewriting a section clears it; restyling one doesn\'t', /3 sections \(Home: Our room, Hours; Team: Our team\) and 2 photos/.test(blk.message));
   const ro = await call(asMember({ member_id: RO, role: 'readonly', email: 'ro@studio.example' }), 'POST', `/agency/sites/${NEW}/copied`, { keep: true });
   ok('keep: a view-only member can\'t keep them', ro.status === 403);
@@ -212,7 +212,7 @@ async function draftOf(id) {
   const kept = await call(asMember(), 'POST', `/agency/sites/${NEW}/copied`, { keep: true });
   ok('keep: 200, the record says kept, and its history says so', kept.status === 200 && kept.body.data.copied.kept === true && recordOf(NEW).kept === true && T.presence_change_events.some((e) => e.site_id === NEW && /^Kept the words and photos copied from Bistro Nine as they are$/.test(e.summary)));
   dr = await draftOf(NEW);
-  ok('publish: once kept, nothing is held back', (await copiedBlockerFor(NEW, dr.snapshot.content, dr.mediaManifest)) === null);
+  ok('publish: once kept, nothing is held back', (await copiedBlockerFor(NEW, dr.snapshot.content, dr.mediaManifest)).stop === null);
   const list = await call(asMember(), 'GET', '/agency/sites');
   const card = (list.body.data || []).find((x) => x.site_id === NEW);
   ok('Sites: the card knows it was started from Bistro Nine, and that it was kept; others carry nothing', card && JSON.stringify(card.copied) === JSON.stringify({ from: 'Bistro Nine', kept: true }) && (list.body.data || []).find((x) => x.site_id === NEW2).copied === null);
@@ -223,7 +223,8 @@ async function draftOf(id) {
   reset();
   const d = await call(asMember(), 'POST', `/agency/sites/${S1}/duplicate`, { site_id: BUSY });
   ok('duplicate onto a site with its own sections: they stay, and the answer says the pages were left out', d.status === 200 && d.body.data.pages === null && d.body.data.skipped.includes('pages and sections (this site already has its own)') && settingsOf(BUSY).blocks.length === 1 && settingsOf(BUSY).blocks[0].body === 'Already here.');
-  ok('…and nothing was copied or recorded', copies.length === 0 && !recordOf(BUSY) && !T.presence_media.some((m) => m.site_id === BUSY));
+  // item 1205: its service landed, so that is on the record; no section or photo is
+  ok('…and no photo was copied; the record holds the one service that landed', copies.length === 0 && !T.presence_media.some((m) => m.site_id === BUSY) && recordOf(BUSY).services.length === 1 && recordOf(BUSY).sections.length === 0 && recordOf(BUSY).media.length === 0 && !recordOf(BUSY).questions, JSON.stringify(recordOf(BUSY)));
 }
 
 // ── Save as a template, then start a site from it ──
@@ -254,7 +255,7 @@ async function draftOf(id) {
   const room = read('supabase/functions/presence/routes/room.ts'), pub = read('supabase/functions/presence/routes/publish.ts'), stops = read('supabase/functions/presence/lib/publish_stops.ts');
   // (each passes the site's own addresses, which builder item 529's check of an own privacy page needs)
   const wired = (src) => /await addPublishStops\(site\.id, snapshot\.content, mediaManifest, v, siteHosts\(site\)\);/.test(src);
-  ok('publish list and publish gate both ask, so the editor\'s "things to finish" and a refused publish agree', wired(room) && wired(pub) && /addPublishStops\(site\.id, snapshot\.content, mediaManifest, validateSnapshot\(snapshot, t\.manifest\), siteHosts\(site\)\)/.test(room) && /const copied = await copiedBlockerFor\(siteId, content as never, mediaManifest as never\);\s*if \(copied\) \{ v\.blockers\.push\(copied\); v\.ok = false; \}/.test(stops) && /const \[\{ snapshot, mediaManifest \}, lastLiveQ, lastAnyQ\]/.test(room));
+  ok('publish list and publish gate both ask, so the editor\'s "things to finish" and a refused publish agree', wired(room) && wired(pub) && /addPublishStops\(site\.id, snapshot\.content, mediaManifest, validateSnapshot\(snapshot, t\.manifest\), siteHosts\(site\)\)/.test(room) && /const copied = await copiedBlockerFor\(siteId, content as never, mediaManifest as never\);\s*if \(copied\.stop\) \{ v\.blockers\.push\(copied\.stop\); v\.ok = false; \}/.test(stops) && /const \[\{ snapshot, mediaManifest \}, lastLiveQ, lastAnyQ\]/.test(room));
   ok('a reserved name, so the templates list never shows the record', RESERVED_NAMES.copiedFrom === '__copied_from__');
   const kits = read('supabase/functions/presence/lib/kits.ts');
   ok('the kits law says why a template is the one kit that carries words and photos', /Builder list item 145 adds one exception to law 1, on purpose/.test(kits));

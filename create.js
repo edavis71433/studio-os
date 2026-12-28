@@ -181,7 +181,6 @@
   var toast = function (m, k, a) { return window.ddsToast ? window.ddsToast(m, k, a) : null; };
   var phone = function () { return !!(window.matchMedia && window.matchMedia('(max-width:760.98px)').matches); };
   var rowsOf = function (r) { var d = r && r.ok && r.body && r.body.data; return Array.isArray(d) ? d : []; };   // a list, or nothing
-  var nowTodayYmd = function () { return crYmd(new Date()); };
 
   // ── the people/deals behind the pickers: read on open, kept 30 s ──
   var DATA = null, DATA_AT = 0, LOADING = null;
@@ -302,8 +301,7 @@
   }
 
   // ── Invite someone (builder item 801, the ease-of-use review: four doors) ──
-  // Inviting had four doors: Settings › Team, Sharing & access, a site's People and the Client
-  // portal. Create asks who they are, then opens the place that already does it:
+  // Create asks who they are, then opens the place that already does it:
   //   someone on your team          Settings › Team, its Invite by email
   //   a client, to their portal     their page with Invite to their portal open (?invite=1),
   //                                 after picking which client (inside a client: that one)
@@ -507,7 +505,7 @@
       '<input id="cr-next" class="cr-in" maxlength="200" placeholder="e.g. Send the revised logo">' +
       chips('nextDue', 'When is the next step due?', [['tomorrow', 'Tomorrow'], ['friday', 'Friday'], ['nextweek', 'Next week']], 'tomorrow') +
       '<label class="cr-l" for="cr-when">When was the call?</label>' +
-      '<input id="cr-when" class="cr-in cr-date" type="date" value="' + nowTodayYmd() + '" max="' + nowTodayYmd() + '">';
+      '<input id="cr-when" class="cr-in cr-date" type="date" value="' + (S.day = crYmd(new Date())) + '" max="' + S.day + '">';
     if (kind === 'deal') return '<label class="cr-l" for="cr-title">Deal name</label>' +
       '<input id="cr-title" class="cr-in" maxlength="200" required placeholder="e.g. Blue Finch — online orders">' +
       '<label class="cr-l" for="cr-value">Value <span class="cr-opt">optional</span></label>' +
@@ -1006,12 +1004,12 @@
     if (k === 'proposal') p = ensureDeal(c).then(openProposal);   // sales item 375
     if (k === 'call') {
       var body = crCallBody(S.outcome, val('cr-notes'));
-      var when = val('cr-when');
+      var when = val('cr-when') !== S.day && val('cr-when') || undefined;   // sales item 464: a day left alone means now
       var next = val('cr-next');
       // sales item 85: someone with no deal keeps the call on their own record; "next" becomes a to-do for them
       if (c.kind === 'contact') {
         p = onPerson(c, function () {
-          return api('/sales/people/activity', { method: 'POST', body: { kind: 'call', body: body, contact_id: c.id, occurred_at: when && when !== nowTodayYmd() ? when : undefined, follow_up: next ? crDue(S.nextDue) || undefined : undefined, follow_up_title: next || undefined } });
+          return api('/sales/people/activity', { method: 'POST', body: { kind: 'call', body: body, contact_id: c.id, occurred_at: when, follow_up: next ? crDue(S.nextDue) || undefined : undefined, follow_up_title: next || undefined } });
         }, function (r) {
           var fu = r.body && r.body.data && r.body.data.follow_up;
           if (next && !(fu && fu.id)) done('The call is logged, but the to-do didn’t save — add it from To-dos.', hrefFor('', '', c.id), 'err');
@@ -1019,7 +1017,7 @@
         });
       }
       var viaDeal = function () { return ensureDeal(c).then(function (id) {
-        return api('/sales/deals/' + encodeURIComponent(id) + '/activity', { method: 'POST', body: { kind: 'call', body: body, occurred_at: when && when !== nowTodayYmd() ? when : undefined } }).then(function (r) {
+        return api('/sales/deals/' + encodeURIComponent(id) + '/activity', { method: 'POST', body: { kind: 'call', body: body, occurred_at: when } }).then(function (r) {
           if (!r.ok) return Promise.reject(msg(r, 'That call didn’t save — please try again.'));
           if (!next) return { id: id, nextOk: true };
           return api('/sales/deals/' + encodeURIComponent(id), { method: 'PATCH', body: { next_step: next, next_step_at: crDue(S.nextDue) } }).then(function (r2) {

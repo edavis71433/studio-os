@@ -1245,6 +1245,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // sales item 106: the studio's own project templates (GET and POST; DELETE one by its id)
   if (route === '/projects/templates') return handleProjectTemplates(req, jwt, site, principal, null, cors);
   { const m = route.match(/^\/projects\/templates\/([0-9a-f-]{36})$/); if (m) return handleProjectTemplates(req, jwt, site, principal, m[1], cors); }
+  if (route === '/projects/names' && (method === 'GET' || method === 'POST')) return (await import('./routes/project_names.ts')).handleProjectNames(req, jwt, site, principal, cors);   // sales item 476
   if (route === '/projects/progress' && method === 'GET') return handleProjectsProgress(req, jwt, site, principal, cors);   // item 86: one read for many
   {
     let m = route.match(/^\/projects\/([0-9a-f-]{36})$/);
@@ -1285,6 +1286,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     // builder item 810: one door to ask the client, and the one list of what was asked; Wrap up's review ask
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/asks$/);
     if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/project_asks.ts')).handleProjectAsks(req, jwt, site, principal, m[1], cors);
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/asks\/([0-9a-f-]{36})$/);   // builder item 1062: one asked by mistake, taken back
+    if (m && method === 'PATCH') return (await import('./routes/project_asks.ts')).handleProjectAsk(req, jwt, site, principal, m[1], m[2], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/wrap\/review$/);
     if (m && method === 'POST') return (await import('./routes/project_wrap.ts')).handleProjectWrapReview(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/approvals\/([0-9a-f-]{36})\/decide$/);
@@ -1418,7 +1421,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (planEnded && route === '/portal/context' && method === 'GET') { const r = await handlePortalContext(jwt, site, principal, cors, scopedName); if (!r.ok) return r; const b = await r.json().catch(() => null); return json(b && b.data ? { ...b, data: { ...b.data, plan_ended: true } } : { error: 'read_failed' }, b && b.data ? 200 : 502, cors); }
   if (route === '/portal/context' && method === 'GET' && new URL(req.url).searchParams.has('with')) { const { handlePortalOpen } = await import('./routes/portal_open.ts'); return handlePortalOpen(req, new URL(req.url).searchParams.get('with') || '', () => handlePortalContext(jwt, site, principal, cors, scopedName), (sub) => route_(sub, cors).catch((e) => crashAnswer(sub, e, cors)), cors); }
   if (route === '/portal/context' && method === 'GET') return handlePortalContext(jwt, site, principal, cors, scopedName);
-  if (route === '/portal/feed' && method === 'GET') return handlePortalFeed(jwt, site, principal, cors);
+  if (route === '/portal/feed' && method === 'GET') return handlePortalFeed(jwt, site, principal, cors, req.headers.get('x-dds-preview') === '1');
   // Final pass (Nov 8, S1): a studio asked to work with this website's owner; the owner answers
   if (/^\/portal\/studio-requests\/[0-9a-f-]{36}\/(accept|decline)$/.test(route)) {
     const { handleStudioRequests } = await import('./routes/connect_requests.ts');
@@ -1457,6 +1460,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/crm/messages' && method === 'GET') return handleCrmMessages(req, jwt, site, principal, cors);
   if (route === '/crm/activity' && method === 'GET') return handleCrmActivity(req, jwt, site, principal, cors);   // slice 1: the record page's ONE timeline
   if (route === '/crm/search' && method === 'GET') return handleCrmSearch(req, jwt, site, principal, cors);
+  if (route === '/crm/recent' && method === 'GET') return (await import('./routes/recent_records.ts')).handleRecentRecords(req, jwt, principal, cors);   // builder item 1063
   if (route === '/crm/profile' && method === 'GET') return handleCrmProfile(jwt, site, principal, cors);
   if (route === '/crm/timeline' && method === 'GET') return handleCrmTimeline(jwt, site, principal, cors);
   if (route === '/crm/notes' && method === 'GET') return handleCrmNotesList(jwt, site, principal, cors);
@@ -1693,7 +1697,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // ── AN-1: Analytics — plain-English understanding composed from stored signals
   //    (no new engine, no new AI, no fabricated numbers). Site-scoped surfaces.
   // Slice 8: the Business dashboard summary (analytics.html's two-band board)
-  if (route === '/analytics/dashboard' && method === 'GET') return handleAnalyticsDashboard(req, site, cors);
+  if (route === '/analytics/dashboard' && method === 'GET') return handleAnalyticsDashboard(req, site, cors, principal);
   // builder item 374: the AI tools, search engines and other robots that read the site last week,
   // and the addresses asked for that it doesn't have, from the host's counts (read at most daily)
   if (route === '/analytics/robots' && method === 'GET') return handleHostReads(site, cors);

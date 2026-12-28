@@ -215,7 +215,7 @@ const DECIDED = {
   ],
   edit: [
     'PATCH /assets/:id', 'PATCH /bookings/types/:id', 'PATCH /broadcasts/:id', 'PATCH /projects/:id',
-    'PATCH /projects/:id/deliverables/:id2', 'PATCH /projects/:id/milestones/:id2', 'PATCH /projects/:id/tasks/:id2',
+    'PATCH /projects/:id/deliverables/:id2', 'PATCH /projects/:id/milestones/:id2', 'PATCH /projects/:id/tasks/:id2', 'PATCH /projects/:id/asks/:id2',   // builder item 1062: one taken back
     'PATCH /sales/contacts/:id', 'PATCH /sales/deal-tasks/:id', 'PATCH /sales/deals/:id', 'PATCH /support/:id',
     'PATCH /sales/invoices/:id', 'POST /sales/invoices/:id/remind',   // sales items 162, 166: changing an unpaid invoice and a reminder now are everyday bookkeeping, like sending it
     'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/time', 'PATCH /sales/time/:id', 'DELETE /sales/time/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
@@ -281,6 +281,7 @@ const DECIDED = {
     'POST /sales/invoices/:id/payment',   // sales review item 77: recording a check, cash, transfer or Zelle payment
     'POST /sales/deals/:id/retainer/card-link', 'POST /client/retainers/:id/card',   // sales item 129: Stripe's page for a new card keeps a retainer paid and stops nothing
     'POST /projects/templates',   // sales item 106: saving a project as a template
+    'POST /projects/names',   // sales item 476: the list of projects with their deal's title, looked at
     'POST /projects/:id/restore',   // builder item 954: a deleted project back, like a contact
     'POST /sales/todo-templates', 'POST /sales/deals/:id/tasks/from-template',   // sales item 106: saving a deal's to-dos as a list, and adding one to a deal
     'POST /sales/deals/:id/proposals/page', 'PUT /sales/proposals/:id/page',   // sales item 178: starting a proposal page and changing its draft, like the price list
@@ -574,7 +575,7 @@ const WRITE_HANDLERS = [
   'handlePageDuplicate', 'handlePageFromSaved', 'handleDeletedPageRestore', 'handleItemRestore', 'handlePageLockCreate', 'handlePreviewPromote', 'handlePreviewPublish', 'handlePreviewSection', 'handlePreviewSettings',   // item 154: putting a deleted page back is an edit (contentWriteNeeds); item 216: adding a page saved to the studio is open on the member list, the route admits the studio alone
   'handlePreviewShareLink', 'handleProject', 'handleProjectChecklist', 'handleProjectStatus', 'handleProjectSurveys',
   'handleProjectDelete', 'handleProjectRestore',   // builder item 954: DELETE /projects/:id (delete) and POST /projects/:id/restore (edit)
-  'handleProjects', 'handleProjectTemplates', 'handleTodoTemplates', 'handleDealTasksFromTemplate', 'handlePublish', 'handlePutIdentity', 'handlePutTemplate', 'handleRedirectCreate',
+  'handleProjects', 'handleProjectNames' /* sales item 476: POST /projects/names is edit */, 'handleProjectTemplates', 'handleTodoTemplates', 'handleDealTasksFromTemplate', 'handlePublish', 'handlePutIdentity', 'handlePutTemplate', 'handleRedirectCreate',
   'handleRedirectDelete', 'handleRestore', 'handleRestoreToDraft', 'handleReviewApprove', 'handleReviewDismiss',
   'handleReviewHide', 'handleReviewReply', 'handleReviewRequest', 'handleReviewRun', 'handleSalesAddCustomer', 'handleCustomerRoute',
   'handleSalesContact', 'handleSalesContactFields', 'handleSalesContactRestore', 'handleSalesRestoreDeal', 'handleSalesContacts',
@@ -644,7 +645,7 @@ const WRITE_HANDLERS = [
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
   'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
-  'handleProjectAsks', 'handleProjectWrapReview',   // builder item 810: POST /projects/:id/asks and /wrap/review (edit, like the project writes beside them)
+  'handleProjectAsks', 'handleProjectAsk', 'handleProjectWrapReview',   // builder item 810: POST /projects/:id/asks and /wrap/review (edit, like the project writes beside them)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');

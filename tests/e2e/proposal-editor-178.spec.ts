@@ -264,6 +264,54 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     await expect(page.locator('.pp-cover.has-photo')).toHaveCount(1);
   });
 
+  // sales item 505: Good to know stood under "Only you see these", and the client's page prints its words
+  test('no words typed under “Only you see these” reach the client’s page; Good to know does, and its label says so', async ({ page }) => {
+    const saves = await open(page), PRIVATE = 'Kept to myself 7421', READ_BY_THEM = 'We start the week after you sign.';
+    const mine = page.locator('.ed-pricing', { hasText: 'Only you see these' }), boxes = mine.locator('select, input, textarea');
+    // every box under that heading, by name: a new one has to be looked at here before it can stand there
+    expect(await boxes.evaluateAll((els) => els.map((el) => el.id))).toEqual(['edPay', 'edDiscMode', 'edDisc', 'edTax']);
+    await page.locator('#edDiscMode').selectOption('percent');
+    for (const box of await boxes.all()) if (await box.evaluate((el) => el.tagName !== 'SELECT')) { await box.fill(PRIVATE); await box.blur(); }
+    const know = page.getByLabel('Good to know, on their page');
+    await expect(know).toHaveValue('Hosting is billed on its own.');
+    await expect(know).toHaveAccessibleDescription('They read this under the prices.');
+    await know.fill(READ_BY_THEM);
+    await know.blur();
+    expect((await lastSave(saves)).terms).toBe(READ_BY_THEM);
+    await page.locator('#preview').evaluate((b) => (b as HTMLElement).click());   // under 900 px the bar has no Preview; the page it draws is the same
+    const theirs = page.locator('.pp');
+    await expect(theirs).not.toHaveClass(/edit/);
+    await expect(theirs.locator('.pp-know')).toHaveText(READ_BY_THEM);
+    await expect(theirs).not.toContainText(PRIVATE);
+    await expect(theirs).not.toContainText('Only you see these');
+  });
+
+  test('Good to know keeps up to 5,000 characters, as before', async ({ page }) => {
+    const saves = await open(page);
+    await page.locator('#edTerms').fill('a'.repeat(5001));
+    expect((await lastSave(saves)).terms).toBe('a'.repeat(5000));
+  });
+
+  // sales item 507: gray on the purple pill, and "Live by Live by a date"
+  for (const accent of ['#22306B', '#B4451F']) test(`the hint in the When part’s pill can be read, and says Live by once (${accent})`, async ({ page }) => {
+    const sections = PAGE.sections.map((s) => (s.kind === 'when' ? { ...s, live_by: '' } : s));
+    await open(page, { read: editorRead({ page: { ...PAGE, sections }, brand: { name: 'Brightline Studio', accent } }) });
+    const box = page.getByRole('textbox', { name: 'Live by a date, like January 8' });
+    await expect(box).toBeVisible();
+    const seen = await box.evaluate((el) => {
+      const pill = el.closest('.pp-pill') as HTMLElement, hint = getComputedStyle(el, '::before');
+      const rgb = (c: string) => { const x = document.createElement('canvas').getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const light = (c: number[]) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const back = rgb(getComputedStyle(pill).backgroundColor), ink = rgb(hint.color), o = Number(hint.opacity);
+      const [a, b] = [light(ink.map((v, i) => v * o + back[i] * (1 - o))), light(back)].sort((x, y) => y - x);
+      return { words: pill.textContent!.trim() + ' ' + hint.content.replace(/"/g, ''), contrast: (a + 0.05) / (b + 0.05) };
+    });
+    expect(seen.words).toBe('Live by a date, like January 8');
+    expect(seen.contrast).toBeGreaterThanOrEqual(4.5);
+    await box.fill('February 3');
+    await expect(page.locator('.pp-pill')).toHaveText('Live by February 3');
+  });
+
   test('the editor passes the accessibility checks', async ({ page }) => {
     await open(page);
     const res = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();

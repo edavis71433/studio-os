@@ -11,7 +11,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { customersOfDeals } from '../lib/customer_invoices.ts';   // sales item 395
+import { customersOfDealsForStudio } from '../lib/customer_invoices.ts';   // sales items 395, 453
 import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { typedNote } from '../lib/invoice_note.ts';   // sales item 438
@@ -57,7 +57,7 @@ export async function readRepeating(site: SiteRow): Promise<any[] | null> {
   const chunk = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100)); return out; };
   const more = (await Promise.all(chunk(dealIds).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();
   const deals = new Map<string, any>([...live, ...more].map((d: any) => [String(d.id), d]));
-  const whose = await customersOfDeals(site.id, [...deals.values()]) || startedFor;   // sales item 395
+  const whose = await customersOfDealsForStudio(site.id, [...deals.values()]) || startedFor;   // sales item 395
   const contactIds = [...new Set([...deals.values()].map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
   const clientIds = [...new Set([...deals.values()].map(whose).filter((x: string) => UUID_RE.test(x)))];
   const [people, customers] = await Promise.all([
@@ -109,7 +109,7 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   const dealRows = (await Promise.all(chunk(ids('deal_id')).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();
   // sales item 395: a job nobody has started is its customer's, as it will be once it is (an invoice moved from "Rosa" to
   // "Oak Bakery" the day Start building was pressed). Unread, the bookkeeper's copy isn't made; the page names what it can
-  const read = await customersOfDeals(site.id, dealRows);
+  const read = await customersOfDealsForStudio(site.id, dealRows);
   if (!read && more) return null;
   const whose = read || startedFor;
   const contactIds = [...new Set(dealRows.map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];

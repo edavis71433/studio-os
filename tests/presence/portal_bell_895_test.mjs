@@ -45,6 +45,10 @@ const world = (events, over = {}) => ({
   presence_projects: [{ id: PROJ, site_id: STUDIO, client_id: CUST, deal_id: null, name: 'Harbor Bakery website', description: '', status: 'active', owner_user_id: null, client_visible: true, start_date: null, target_date: null, created_at: T0, updated_at: T0, deleted_at: null }],
   presence_service_links: [{ id: rid('6', 1), project_id: PROJ, agency_site_id: STUDIO, customer_client_id: CUST, customer_site_id: SITE, deal_id: null, status: 'active', created_at: T0 }],
   presence_customer_agency: [{ customer_client_id: CUST, agency_site_id: STUDIO }],
+  // what the lines are about, as it stands (builder item 1039: a line about something gone or hidden goes with it)
+  presence_approvals: [{ id: ASK, site_id: STUDIO, project_id: PROJ, title: 'Menu words', status: 'approved', client_visible: true, deleted_at: null }],
+  presence_deliverables: [{ id: rid('e', 1), site_id: STUDIO, project_id: PROJ, title: 'Logo files.zip', status: 'shared', client_visible: true, deleted_at: null }],
+  presence_tasks: [{ id: rid('7', 3), site_id: STUDIO, project_id: PROJ, title: 'Send your opening hours', status: 'todo', client_visible: true, client_action_required: true, deleted_at: null }],
   presence_project_events: events, presence_activity_reads: [], presence_support_requests: [], presence_support_messages: [],
   presence_agencies: [], presence_agency_members: [], presence_agency_clients: [], presence_identity: [], memberships: [], contacts: [], presence_site_members: [{ id: rid('5', 1), site_id: SITE, user_id: uuid('9'), email: 'jo@review.example', role: 'client_reviewer', status: 'active', created_at: T0 }], presence_plan_notices: [], presence_settings: [],
   presence_media: [], presence_infra_plans: [], presence_connection_writes: [], presence_moments: [], presence_publishes: [], presence_item_shares: [], presence_form_submissions: [], presence_section_comments: [],

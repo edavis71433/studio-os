@@ -14,7 +14,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { dealOfCustomer, dealsOfCustomer } from '../lib/customer_invoices.ts';
-import { mergeRetainerState, retainerPortalView, retainerSubscriptionIds, retainerNoticePeriodPrefix, cancelRetainerSubscriptions, updateRetainer, type RetainerCharge, type RetainerState } from '../commerce/retainers.ts';
+import { mergeRetainerState, retainerPortalView, retainerSubscriptionIds, retainerNoticePeriodPrefix, retainerLine, cancelRetainerSubscriptions, updateRetainer, type RetainerCharge, type RetainerState } from '../commerce/retainers.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -99,6 +99,7 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
       ? json({ error: 'cancel_failed', message: 'A second charge on your cancelled retainer didn’t stop just now. Please try again in a moment, or message your studio.' }, 502, cors)
       : json({ data: { canceled: true, by: principal.email || null } }, 200, cors);
   }
+  await retainerLine(String(deal.site_id), dealId, { action: 'canceled', by: 'client' }, { actor: principal.email || 'client', actor_kind: principal.kind });   // sales item 482
   // the studio hears it from us, in words that say WHO cancelled (Stripe's own "ended"
   // event finds the retainer already cancelled here and stays quiet)
   try {

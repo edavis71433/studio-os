@@ -7,7 +7,7 @@ Deno.env.set('RESEND_KEY', 're_test'); Deno.env.set('OPS_ALERT_EMAIL', 'owner@st
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-18T20:00:00Z', { ticking: true });   // noon in Burbank
-const db = installFakePostgrest();
+const db = installFakePostgrest({ ownSite: { jwt: '11111111-1111-4111-8111-111111111111' } });   // the signed-in person's own site: Analytics inside a customer reads the asking studio's book (sales 453)
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, String(note).slice(0, 500)); } };
 const eq = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), `got ${JSON.stringify(a)}`);

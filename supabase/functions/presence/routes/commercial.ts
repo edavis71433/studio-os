@@ -32,7 +32,7 @@ import {
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
 import { cleanNotify } from '../lib/forms.ts';   // builder item 543
 import type { FormSent } from '../lib/live_forms.ts';
-import { notSentReason } from '../lib/legal_pages.ts';
+import { notSentReason } from '../lib/not_sent.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { leadVisit } from '../lib/visit_source.ts';   // item 89
@@ -124,6 +124,7 @@ export async function handleScheduleCancel(site: SiteRow, id: string, principal:
 // ═══ FD-2 · Lead capture ═════════════════════════════════════════════════════
 
 const TRY_AGAIN = 'That didn’t send — please try again.';
+const NEED_CONTACT = 'Leave an email or a phone number, so we can reply.';
 /** PUBLIC — a visitor on the customer's published site submits a form. Handled
  *  before the auth gate; resolves the site by id. Honeypot marks spam silently. */
 export async function handleFormSubmit(req: Request, siteId: string, cors: Record<string, string>) {
@@ -225,7 +226,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     const trap = !!String((rawMap as any)?._hp ?? b?._hp ?? '').slice(0, 100).trim();
     if (!fv.ok) {
       if (toPage && siteOrigin) return await notSent(fv.error);
-      return json({ error: fv.error, field: fv.field, message: fv.error === 'need_contact' ? 'Leave an email or phone so they can reply.' : (fv.error === 'empty' ? 'Please fill in the form.' : fv.error) }, 400, cors);
+      return json({ error: fv.error, field: fv.field, message: fv.error === 'need_contact' ? NEED_CONTACT : (fv.error === 'empty' ? 'Please fill in the form.' : fv.error) }, 400, cors);
     }
     // item 140: the time ticket, the words and the owner's marks (lib/form_check.ts)
     const why2 = await judgeSend(siteId, { trap, ticket: (rawMap as any)?._tk, email: fv.sub.email, name: fv.sub.name, message: fv.sub.message });
@@ -275,7 +276,9 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
   const v = validateSubmission(b);
   if (!v.ok) {
     if (toPage && siteOrigin) return await notSent(v.error);   // browser `required` makes this rare
-    return json({ error: v.error, message: v.error === 'bad_email' ? 'That email doesn’t look right.' : v.error === 'need_contact' ? 'Leave an email or phone so they can reply.' : 'Add a short message.' }, 400, cors);
+    // builder item 1183: the box it is about, so the page writes the reason under it (an older form has one box for both)
+    const field = v.error === 'empty' ? 'message' : 'contact' in rawMap ? 'contact' : 'email';
+    return json({ error: v.error, field, message: v.error === 'bad_email' ? 'That email doesn’t look right.' : v.error === 'need_contact' ? NEED_CONTACT : 'Add a short message.' }, 400, cors);
   }
   const ipHash = await hashIp(req);
   // item 140: the time ticket, the words and the owner's marks (lib/form_check.ts)

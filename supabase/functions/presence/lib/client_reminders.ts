@@ -272,14 +272,18 @@ export async function remindableProjects(ids: Array<string | null | undefined>):
   }
   return live;
 }
-/** The studio turned reminders off for this client (Settings › their portal). null: that couldn't be
- *  read. It counted as "on" (item 697), so a client whose reminders are off got one that day. */
-export async function remindersOff(agencySiteId: string, projectId: string): Promise<boolean | null> {
+/** The studio turned reminders off for this client (Settings › their portal). 'left': their last day has passed and
+ *  their portal takes no answer any more, or has closed since (builder item 1084). null: that couldn't be read.
+ *  It counted as "on" (item 697), so a client whose reminders are off got one that day. */
+export async function remindersOff(agencySiteId: string, projectId: string): Promise<boolean | 'left' | null> {
   try {
-    const linkQ = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_site_id&limit=1`);
+    const linkQ = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_site_id,customer_client_id&limit=1`);
     if (!linkQ.ok) return null;
     const clientSite = String(rows(linkQ)[0]?.customer_site_id || '').toLowerCase();
     if (!clientSite) return false;
+    // asked for with the first client there is to remind: a run with none doesn't load it. It can't load: null, tried again
+    const { phase } = await (await import('./portal_closing.ts')).portalPhaseFor({ id: clientSite, client_id: rows(linkQ)[0].customer_client_id });
+    if (phase.state !== 'open') return phase.state === 'unknown' ? null : 'left';
     return normalizePortal(await readReservedJsonOrThrow(agencySiteId, RESERVED_NAMES.portalSettings)).reminders_off.includes(clientSite);
   } catch { return null; }
 }

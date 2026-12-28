@@ -32,6 +32,7 @@ import {
   NoMailingError,   // builder item 531
   runClaimedBroadcast,   // builder item 738
 } from '../lib/broadcast.ts';
+import { customersOutWords, theCustomers } from '../lib/update_customers.ts';   // sales items 440 and 451
 import { siteOff, SITE_OFF_WORDS, SITE_OFF_UNREAD } from '../lib/update_wait.ts';
 import { mailingAddressOf, NO_MAILING_WORDS } from '../lib/mailing_address.ts';
 import { normalizeLists, normalizePeople, newId, MAX_LISTS } from '../lib/saved_views.ts';
@@ -76,24 +77,27 @@ export async function handleBroadcastSegments(site: SiteRow, cors: Record<string
   // Live audience size per preset (distinct valid addresses, pre-suppression — the
   // honest post-suppression count is shown on the specific broadcast's preview).
   // batch B (final pass, Nov 8): every count and the picked lists side by side, not one after another
-  const [pairs, all, picked, known, withPast] = await Promise.all([
+  // sales items 440 and 451: "Your customers" says how many it leaves out, for being in the Trash or having no address
+  const read = theCustomers(site.id, true), customers = (past: boolean) => read.then((who) => who(past)).then((a) => ({ ...a, count: normalizeRecipients(a.rows).length })).catch(() => null);
+  const [pairs, all, picked, known, theirs, withPast] = await Promise.all([
     // batch D: a count that couldn't be read is null ("couldn't count"), never 0
-    Promise.all(SEGMENTS.map(async (s) => [s.key, s.key === 'contacts' ? null : await audienceCount(site.id, s.key, { strict: true }).catch(() => null)] as const)),
+    Promise.all(SEGMENTS.map(async (s) => [s.key, s.key === 'contacts' || s.key === 'customers' ? null : await audienceCount(site.id, s.key, { strict: true }).catch(() => null)] as const)),
     // sales item 230: "All contacts" counts who it reaches, and says how many who came in cold it leaves out
     allContactsAudience(site.id, { strict: true }).then((a) => ({ count: normalizeRecipients(a.rows).length, left_out: a.left_out })).catch(() => null),
     loadPickedLists(site.id).catch(() => []),
     knownEmails(site.id).catch(() => null),   // S4: a list counts only the studio's own people
-    audienceCount(site.id, WITH_PAST_CUSTOMERS, { strict: true }).catch(() => null),   // builder item 909: past customers too, when ticked
+    customers(false), customers(true),   // builder item 909: past customers too, when ticked
   ]);
-  const counts: Record<string, number | null> = { ...Object.fromEntries(pairs), contacts: all ? all.count : null };
-  const past = withPast !== null && counts.customers !== null ? Math.max(0, withPast - counts.customers) : 0;
-  const words: Record<string, string> = all && all.left_out ? { contacts: leftOutWords(all.left_out) } : {};
+  const counts: Record<string, number | null> = { ...Object.fromEntries(pairs), contacts: all ? all.count : null, customers: theirs ? theirs.count : null };
+  const past = withPast && theirs ? Math.max(0, withPast.count - theirs.count) : 0;
+  const leftOut: Record<string, number> = { contacts: all?.left_out || 0, customers: theirs ? theirs.in_trash + theirs.no_email : 0 };
+  const words: Record<string, string> = { contacts: leftOutWords(leftOut.contacts), customers: theirs ? customersOutWords(theirs) : '' };
   // the studio's picked lists follow the presets, newest first (items 31 + 39)
   const lists = picked.slice().reverse().map((l) => {
     const n = known ? keepKnown(l.people, known).kept.length : l.people.length;
     return { key: `list:${l.id}`, label: l.name, description: `A list you picked · ${n} ${n === 1 ? 'person' : 'people'}`, count: n, list: true };
   });
-  return json({ data: { segments: [...SEGMENTS.filter((s) => s.key !== 'customers' || counts[s.key] !== 0 || past > 0).map((s) => ({ ...s, count: counts[s.key] ?? null, ...(s.key === 'customers' && past ? { past, past_key: WITH_PAST_CUSTOMERS, past_count: withPast } : {}), ...(words[s.key] ? { description: `${s.description} ${words[s.key]}`, left_out: all?.left_out || 0 } : {}) })), ...lists], partial: Object.values(counts).some((n) => n === null) } }, 200, cors);   // item 56: no customers, no customers list
+  return json({ data: { segments: [...SEGMENTS.filter((s) => s.key !== 'customers' || counts[s.key] !== 0 || past > 0 || leftOut.customers > 0).map((s) => ({ ...s, count: counts[s.key] ?? null, ...(s.key === 'customers' && past ? { past, past_key: WITH_PAST_CUSTOMERS, past_count: withPast?.count } : {}), ...(words[s.key] ? { description: `${s.description} ${words[s.key]}`, left_out: leftOut[s.key] } : {}) })), ...lists], partial: Object.values(counts).some((n) => n === null) } }, 200, cors);   // item 56: no customers, no customers list
 }
 
 /** A list key must name one of THIS site's lists; a segment key is always fine. */
@@ -169,7 +173,7 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
   // The HONEST recipient count (suppression-filtered) + a full branded preview the
   // owner sees before they approve. Rendered with a representative first name.
   const brand = await loadEmailBrand(site.id);
-  const sendable = await resolveSendable(site.id, b.audience as AudienceKey).catch(() => ({ recipients: [], suppressed: 0, audience: 0 }));
+  const sendable = await resolveSendable(site.id, b.audience as AudienceKey, { strict: true }).catch(() => null);   // read as Send reads it; null: it couldn't be counted, never 0
   const extras = await loadUpdateExtras(site.id, b.body).catch(() => ({ bookingUrl: '', images: {} as Record<string, string> }));
   const tokens = { firstName: 'there', businessName: brand.name, bookingUrl: extras.bookingUrl };
   // sales item 304: "exactly what lands in their inbox", so the foot is the one the send draws (the same
@@ -186,9 +190,11 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
   return json({ data: {
     broadcast: b,
     audience_label: await audienceLabelFor(site.id, String(b.audience || '')),
-    recipient_count: sendable.recipients.length,
-    suppressed_count: sendable.suppressed,
-    cold_left_out: (sendable as { cold_left_out?: number }).cold_left_out || 0,   // sales item 230
+    recipient_count: sendable ? sendable.recipients.length : null,
+    suppressed_count: sendable?.suppressed || 0,
+    cold_left_out: sendable?.cold_left_out || 0,   // sales item 230
+    trash_left_out: sendable?.trash_left_out || 0,   // sales item 440
+    no_email: sendable?.no_email || 0,   // sales item 451
     preview_subject, preview_html, engagement,
     mailing: mailing ? { ok: !!mailing.line, line: mailing.line, from: mailing.from, via: mailing.via } : { ok: false, line: '', from: 'unknown', via: '' },   // item 531
   } }, 200, cors);
@@ -286,8 +292,8 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
       body: JSON.stringify({ status: 'scheduled', scheduled_at: decision.scheduledAt, updated_at: nowIso() }),
     });
     if (!up.ok || !rows(up)[0]) return json({ error: 'schedule_failed', message: 'Couldn’t schedule that.' }, 502, cors);
-    const sendable = await resolveSendable(site.id, b.audience as AudienceKey).catch(() => ({ recipients: [] as unknown[], suppressed: 0, audience: 0 }));
-    return json({ data: { status: 'scheduled', scheduled_at: decision.scheduledAt, recipient_count: sendable.recipients.length, skipped_count: sendable.suppressed } }, 200, cors);
+    const sendable = await resolveSendable(site.id, b.audience as AudienceKey).catch(() => null);   // it is set; how many it goes to couldn't be counted, which is never "nobody"
+    return json({ data: { status: 'scheduled', scheduled_at: decision.scheduledAt, recipient_count: sendable ? sendable.recipients.length : null, skipped_count: sendable ? sendable.suppressed : null } }, 200, cors);
   }
 
   // ── SEND NOW. Resolve the honest (suppression-filtered) audience first.
@@ -295,7 +301,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   // PR 707 review: who it can go to couldn't be checked (who unsubscribed, say): nothing is sent, said plainly
   if (!sendable) return json({ error: 'read_failed', message: 'We couldn’t check who gets this update just now, so nothing was sent. Try again in a moment.' }, 502, cors);
   if (sendable.recipients.length === 0) {
-    return json({ error: 'no_recipients', message: 'No reachable contacts in this list right now — everyone is either unsubscribed or has no email on file.' }, 400, cors);
+    return json({ error: 'no_recipients', message: `Nobody on this list can get it right now: everyone has unsubscribed${sendable.trash_left_out ? ', is in the Trash' : ''} or has no email on file.` }, 400, cors);
   }
   // S4: the per-studio daily cap. Checked before queueing or sending, so the studio
   // hears why now rather than an update quietly waiting.

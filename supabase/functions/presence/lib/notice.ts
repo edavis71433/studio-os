@@ -9,6 +9,7 @@
 import { svc } from './db.ts';
 // the ONE filter-grammar rule (pure, no imports of its own — no cycle)
 import { filterSafe } from './inbound_email.ts';
+import { cutAtWord } from './cut_words.ts';   // sales item 482
 
 export interface NoticeInput {
   siteId: string;
@@ -58,8 +59,9 @@ function pushNotice(n: NoticeInput): void {
     const { isClientSite } = await import('./sender.ts');
     if ((await isClientSite(n.siteId)) !== false) return;   // a client's, or it can't be told (item 770): nothing goes to what may be a client's phone
     const { pushToSite } = await import('../routes/push.ts');
+    [n] = await (await import('./notice_deal.ts')).withDeals(n.siteId, [n]);   // sales item 482: the tap opens the deal too
     const href = (await import('../routes/workspace.ts')).noticeHrefFor(n);
-    await pushToSite(n.siteId, { title: n.headline.slice(0, 80), body: n.body.slice(0, 140), url: href, tag: `notice:${n.kind}` });
+    await pushToSite(n.siteId, { title: cutAtWord(n.headline, 80), body: cutAtWord(n.body, 140), url: href, tag: `notice:${n.kind}` });
   })().catch(() => { /* push is best-effort */ });
 }
 
@@ -72,7 +74,7 @@ export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome>
       method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
       body: JSON.stringify({
         site_id: n.siteId, client_id: n.clientId, kind: n.kind, period: n.period,
-        headline: n.headline.slice(0, 200), body: n.body.slice(0, 1000), status,
+        headline: cutAtWord(n.headline, 200), body: n.body.slice(0, 1000), status,
       }),
     });
     if (!ins.ok || !Array.isArray(ins.json)) {
@@ -244,20 +246,19 @@ export function dealFollowupPeriod(dealId: string, nowMs: number): string {
 }
 export function dealFollowupLegacyPeriod(dealId: string): string { return `deal:${dealId}`; }
 
-// ── lead_followup (commerce/lifecycle.runLeadFollowups) — weekly bucket too ──
-// The bucket means a lead that is STILL sitting 'new' when the week rolls over
-// gets one more tap before it goes cold, instead of exactly one ping ever.
-// Acting on the enquiry tears it down: a reply, a status that settles it, Spam
-// or Delete (routes/commercial.ts, through clearLeadFollowup below). Sales item
-// 201's follow-up (Nov 23 2026): those clears read the once-only key `lead:<id>`
-// alone, so the bucketed nudge outlived the reply and stayed in the bell. They
-// now clear every bucket and that legacy key, from these same helpers.
+// ── lead_followup (commerce/lifecycle.runLeadFollowups) — two reminders, each once ──
+// Each has its own day, counted from the message: the day after it came, and the fourth (sales item 443; the calendar's
+// week, its key before, turned for every lead at once). The key sends each of them once, however often the sweep runs;
+// lib/commercial.ts leadFollowupStep says when one is due.
+// Acting on the enquiry tears them down: a reply, a status that settles it, Spam or Delete (routes/commercial.ts, through
+// clearLeadFollowup below) clear every bucket, and the once-only key `lead:<id>` from before the buckets (sales item 201).
 export function leadFollowupPeriodPrefix(leadId: string): string { return `lead:${leadId}:`; }
-export function leadFollowupPeriod(leadId: string, nowMs: number): string {
-  return `${leadFollowupPeriodPrefix(leadId)}${noticeWeekBucket(nowMs)}`;
+export function leadFollowupPeriod(leadId: string, createdAt: string, step: 1 | 2): string {
+  const t = Date.parse(createdAt);
+  return `${leadFollowupPeriodPrefix(leadId)}${noticeDayBucket(t + (step === 2 ? 4 : 1) * 86400_000)}`;
 }
 export function leadFollowupLegacyPeriod(leadId: string): string { return `lead:${leadId}`; }
-/** Dismiss one enquiry's day-later nudge on a site: every week's (`lead:<id>:<bucket>`) and the
+/** Dismiss one enquiry's reminders on a site: each one's (`lead:<id>:<bucket>`) and the
  *  once-only key it had before the bucket (`lead:<id>`). Site-keyed, because the Inbox's routes
  *  know the site (clearNoticePrefix is keyed by client). An id carrying filter grammar is refused,
  *  never widened. Best-effort. */
@@ -304,7 +305,7 @@ export async function raiseNoticeAgain(n: NoticeInput): Promise<boolean> {
   try {
     const up = await svc(`presence_plan_notices?client_id=eq.${n.clientId}&kind=eq.${n.kind}&period=eq.${encodeURIComponent(n.period)}&select=id`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ headline: n.headline.slice(0, 200), body: n.body.slice(0, 1000), status: 'active', created_at: new Date().toISOString() }),
+      body: JSON.stringify({ headline: cutAtWord(n.headline, 200), body: n.body.slice(0, 1000), status: 'active', created_at: new Date().toISOString() }),
     });
     if (!up.ok || !Array.isArray(up.json) || !up.json[0]) { console.error(`[notice] failed to tell ${n.kind} again for ${n.clientId}: status ${up.status} (non-fatal)`); return false; }
     pushNotice(n);

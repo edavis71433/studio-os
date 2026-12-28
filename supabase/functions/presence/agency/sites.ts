@@ -41,8 +41,7 @@ import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { registryWarnings, sameCompany, whereToGo } from '../lib/rdap.ts';
 import { mailHosts } from '../lib/domain_health.ts';   // builder item 363: a null mail record takes no email
 import { accessGuide, accessCompanies, accessEmail, cleanInvite, normalizeAccess, askedAccess, tickAccess, accessBadge, firstWord } from '../lib/domain_access.ts';
-import { DOWN_THRESHOLD } from '../monitor/heartbeat.ts';
-import { siteState, publishedOnce } from '../lib/site_live.ts';
+import { siteState, publishedOnce, DOWN_THRESHOLD } from '../lib/site_live.ts';
 import type { SiteExtra, StateKey } from '../lib/site_live.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/domain_notes.ts';
@@ -965,7 +964,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
       // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does;
       // item 512: and the rest of its set-up, switched off, with the site keeping which template it came from
       const tpl = !!kit.payload.layout;
-      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, tpl ? { label: `your “${kit.name}” template`, kit: { id: kitId, name: kit.name } } : {})) }; }
+      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, { label: `your “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, ...(tpl ? { kit: { id: kitId, name: kit.name } } : {}) })) }; }
       catch { kitOut = { id: kitId, name: kit.name, failed: true }; }
     }
     // item 330: the design's own opening and fonts, last, so a starter kit's colours still land
@@ -1191,7 +1190,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         } else applied.skipped.push('the look (that didn’t save)');
       } else if (tpl) look = tpl.manifest.name;
     }
-    const pages = applied.layout && applied.layout.applied ? { pages: applied.layout.pages, sections: applied.layout.sections, menu: applied.layout.menu, photos: applied.layout.photos, photos_failed: applied.layout.photos_failed } : null;
+    const pages = applied.layout && applied.layout.applied ? { pages: applied.layout.pages, sections: applied.layout.sections, menu: applied.layout.menu, photos: applied.layout.photos, photos_failed: applied.layout.photos_failed, ...(applied.layout.photos_over ? { photos_over: applied.layout.photos_over } : {}) } : null;
     return json({ data: { site_id: dst.id, from_site_id: src.id, look, applied: applied.applied, pages, skipped: applied.skipped } }, 200, cors);
   }
 

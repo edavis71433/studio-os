@@ -269,7 +269,7 @@ const AFTER_BOX = 'Start building asks what to make: their project, their websit
 
 /** What keeps an invoice's reminders back beside the switch and the Trash: no address on its deal, the last one gone, their
  *  word that they paid, that the studio took them off its contact list, or its agreement: not signed yet, or not out any more. */
-export type RemindersHeld = '' | 'nobody' | 'done' | 'claim' | 'removed' | 'unsigned' | 'agreement_off';
+export type RemindersHeld = '' | 'nobody' | 'done' | 'claim' | 'removed' | 'unsigned' | 'agreement_off' | 'unsent';
 /** Is the customer in the Trash, or 'deleted' by the studio and gone from there too (lib/reminders_go.ts)? Null when not read. */
 export type InTrash = boolean | 'deleted' | null;
 const GOES = 'Reminders go to them on their own.';
@@ -283,7 +283,8 @@ export function remindWords(on: boolean | null | undefined, inTrash: InTrash = f
   if (on !== true) return '';
   if (inTrash) return `${inTrash === 'deleted' ? 'You deleted this customer' : 'Their website is in the Trash'}, so nothing goes to them unless you press Remind now.`;
   if (inTrash === null || held === null) return '';
-  return held === 'done' ? 'No more reminders are planned, so none goes to them unless you press Remind now.'
+  return held === 'unsent' ? 'Nothing shows that it was ever emailed to them, so no reminder goes until it has gone.'
+    : held === 'done' ? 'No more reminders are planned, so none goes to them unless you press Remind now.'
     : held === 'claim' ? 'They say they paid, so no reminder goes until you press Confirm or Not received.'
     : held === 'removed' ? 'They’re off your contact list, so nothing goes to them unless you press Remind now.'
     : held === 'unsigned' ? 'They haven’t signed the agreement it goes with yet, so no reminder goes until they do.'
@@ -343,7 +344,7 @@ function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
     return { ...s, state: 'todo', key: `${s.step}:overdue:${str(late.id)}`, title: `${invoiceName(late)} is overdue.`,
       words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders, f.in_trash, held)].filter(Boolean).join(' '),
       // nobody to remind, or something to look at or wait for first: the invoice's own row has both
-      button: held && ['nobody', 'claim', 'unsigned', 'agreement_off'].includes(held) ? { label: 'See the invoice', act: 'see_invoice', id } : { label: 'Remind now', act: 'remind_invoice', id }, after: ['They pay: you get told.'] };
+      button: held && ['nobody', 'claim', 'unsigned', 'agreement_off', 'unsent'].includes(held) ? { label: 'See the invoice', act: 'see_invoice', id } : { label: 'Remind now', act: 'remind_invoice', id }, after: ['They pay: you get told.'] };
   }
   const notYet = partsNotYet(f, s);   // sales item 400
   const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since && !notYet.includes(i));
@@ -520,7 +521,7 @@ const CHORE: Record<string, string> = {
 function leavingStep(f: NextFacts, l: NonNullable<NextFacts['leaving']>, s: NextStep): NextStep {
   const day = shortDay(dayOf(l.last_day)), when = l.ended ? `Your work together ended ${day}.` : `Their last day is ${day}.`;
   const on = { ...s, after: [], note_stage: null };
-  if (l.chore) return { ...on, state: 'todo', key: `${s.step}:leaving:${l.chore.key}`, title: CHORE[l.chore.key] || 'Finish their leaving list.', words: `${when} ${l.chore.words}`.trim(), button: { label: 'See their leaving list', act: 'open_leaving' } };
+  if (l.chore) return { ...on, state: 'todo', key: `${s.step}:leaving:${l.chore.key}`, title: l.ended && l.chore.key === 'site' ? 'Say what becomes of their website.' : CHORE[l.chore.key] || 'Finish their leaving list.', words: `${when} ${l.chore.words}`.trim(), button: { label: 'See their leaving list', act: 'open_leaving' } };
   return { ...on, state: 'done', key: `${s.step}:leaving:done`, title: l.ended ? when : 'Their leaving list is done.', words: l.ended ? 'Everything on their leaving list is done.' : when, button: null };
 }
 

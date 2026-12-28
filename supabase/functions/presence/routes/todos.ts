@@ -16,7 +16,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { tableMissing } from '../lib/table_missing.ts';   // builder item 868
 import { loadMyTasks, clearDealReminders } from './sales.ts';
 import { customerOfThisStudio } from './crm.ts';
-import { isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt, type DealActivityKind } from '../crm/deal_activity.ts';
+import { isDealActivityKind, isTalkKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt, type DealActivityKind } from '../crm/deal_activity.ts';
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { teamOf, ownerToSet, isMine } from '../lib/team_owner.ts';   // item 37: owners and Mine
 
@@ -172,5 +172,5 @@ export async function handlePeopleActivity(req: Request, site: SiteRow, principa
     const out = await insertTodo(site.id, t, clean(b.follow_up_title, 200) || (t.name ? `Follow up with ${t.name}` : 'Follow up'), fu, principal.userId || null);
     followUp = out.row || { error: out.message };
   }
-  return json({ data: { item: rows(ins)[0], last_contacted_at: occurredAt, ...(followUp ? { follow_up: followUp } : {}) } }, 201, cors);
+  return json({ data: { item: rows(ins)[0], ...(isTalkKind(kind) ? { last_contacted_at: occurredAt } : {}), ...(followUp ? { follow_up: followUp } : {}) } }, 201, cors);
 }

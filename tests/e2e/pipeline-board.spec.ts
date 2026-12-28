@@ -167,6 +167,24 @@ test.describe('Pipeline — the deal beside the board (bold redesign)', () => {
     await expect(pv(page).getByRole('button', { name: 'Move to Agreement out →' })).toBeFocused();
   });
 
+  // sales item 462: some of the deal's history couldn't be read, and the panel said "Nothing yet"
+  test('when some of the latest can’t be read, the deal beside the board says so', async ({ page }) => {
+    let items = ACTIVITY.data.items.slice(0, 1);
+    await installApp(page, { api: { ...API } });
+    await page.route('**/functions/v1/presence/crm/activity**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { items, upcoming: [], partial: true } }) }));
+    await liveDeals(page);
+    await page.goto('/pipeline.html');
+    if ((page.viewportSize()?.width || 0) <= 760) await page.locator('[data-stab="qualified"]').click();
+    await page.locator(`#board .bcard[data-id="${D2}"]`).click();
+    await expect(pv(page).locator('.dp-latest li')).toHaveCount(1);
+    await expect(pv(page)).toContainText('We couldn’t load all of the latest just now.');
+    items = [];
+    await pv(page).getByRole('button', { name: 'Close' }).click();
+    await page.locator(`#board .bcard[data-id="${D2}"]`).click();
+    await expect(pv(page)).toContainText('We couldn’t load the latest just now.');
+    await expect(pv(page)).not.toContainText('Nothing yet');
+  });
+
   test('Agreement out: the next step is Won, which happens on the deal (where it becomes a customer)', async ({ page }) => {
     await installApp(page, { api: { ...API, '/crm/activity': ACTIVITY } });
     await liveDeals(page);

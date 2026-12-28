@@ -13,11 +13,28 @@ import { cleanThreadKey, cleanThreadKeys, markThreadRead, markThreadsRead } from
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { messageSide, sidesFrom } from '../lib/message_side.ts';
 
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
 const nowIso = () => new Date().toISOString();
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const readerKey = (p: Principal) => String(p.userId || p.email || 'anon');
+
+/** Sales item 466: what a message to the client reached: 'email' when one went, else the 'portal' they sign in to, else
+ *  'nobody'. '' when that can't be read, so nobody is told that no one can get it on a guess. */
+async function messageReached(siteId: string, projectId: string, emailed: boolean): Promise<'email' | 'portal' | 'nobody' | ''> {
+  if (emailed) return 'email';
+  try {
+    const link = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${siteId}&status=eq.active&select=customer_client_id&limit=1`);
+    if (!link.ok) return '';
+    const cid = String(rows(link)[0]?.customer_client_id || '');
+    if (!UUID_RE.test(cid)) return 'nobody';
+    const client = await svc(`clients?id=eq.${cid}&select=email,contact_id&limit=1`);
+    if (!client.ok) return '';
+    const c = rows(client)[0];
+    return c?.contact_id ? 'portal' : c?.email ? '' : 'nobody';
+  } catch { return ''; }
+}
 
 // ═══ PROJECT MESSAGES (one thread; audience internal|client) ═══
 export async function handleMessages(req: Request, jwt: string, site: SiteRow, principal: Principal, projectId: string, cors: Record<string, string>): Promise<Response> {
@@ -32,9 +49,11 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
     const offset = clampOffset(u.searchParams.get('offset'));
     let path = `presence_project_messages?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,audience,body,author,author_kind,attachment_media_id,created_at&order=created_at.desc&limit=${limit}&offset=${offset}`;
     if (!studio) path += `&audience=eq.client`;                     // the client never sees internal notes
-    const r = await svc(path);
+    // builder item 1041: each message says whose it is; its writer's kind of sign-in can't (lib/message_side.ts)
+    const [r, wrote] = await Promise.all([svc(path), svc(`presence_project_events?project_id=eq.${projectId}&site_id=eq.${site.id}&kind=eq.message&select=detail&order=created_at.desc&limit=300`).then(rows).catch(() => [])]);
     if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t load messages just now.' }, 502, cors);
-    return json({ data: rows(r), limit, offset, is_studio_view: studio }, 200, cors);
+    const sides = sidesFrom(wrote);
+    return json({ data: rows(r).map((m: any) => ({ ...m, from: messageSide(m, sides, studio ? readerKey(principal) : '') })), limit, offset, is_studio_view: studio }, 200, cors);
   }
   if (req.method === 'POST') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -54,7 +73,9 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
     // they may not be watching. Throttled: if another client-audience message went
     // out in the last 15 minutes, the earlier email already carries them to the
     // full thread — don't stack one email per line of a conversation.
+    let reached: { reached?: string } = {};
     if (studio && audience === 'client') {
+      let emailed = false;
       try {
         // builder 708 (review L14 #11): fifteen minutes from the last EMAIL, not the last message. Messages
         // at 0, 12, 24 and 36 minutes each saw one under 15 minutes old, so only the first ever went.
@@ -68,12 +89,13 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
           const who = b.name !== EMAIL_BRAND_DEFAULT.name ? b.name : '';
           const whoHtml = who.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
           // waited for (review Dec 13, root cause R3): an email started and left could be cut off
-          await emailBridgedCustomer(site.id, projectId, who ? `A message from ${who}` : 'A message about your project',
-            `<p>${whoHtml || 'We'} wrote to you about your project:</p><blockquote style="margin:8px 0;padding:8px 14px;border-left:3px solid #ccc">${safe}</blockquote>`).catch(() => {});
+          emailed = await emailBridgedCustomer(site.id, projectId, who ? `A message from ${who}` : 'A message about your project',
+            `<p>${whoHtml || 'We'} wrote to you about your project:</p><blockquote style="margin:8px 0;padding:8px 14px;border-left:3px solid #ccc">${safe}</blockquote>`).catch(() => false);
         }
       } catch { /* best-effort */ }
+      reached = { reached: await messageReached(site.id, projectId, emailed) };
     }
-    return json({ data: rows(ins)[0] }, 201, cors);
+    return json({ data: rows(ins)[0], ...reached }, 201, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
 }
@@ -156,7 +178,7 @@ export async function handleNotifications(req: Request, jwt: string, site: SiteR
     // #181: for the STUDIO, a client message belongs on the Client Record (Messages
     // tab), not a project page. The client side keeps the /projects/:id href shape —
     // client.html's deep-link parser depends on it.
-    ...rows(evR).map((e) => ({ kind: e.kind, label: notifLabel(e.kind), href: (studio && e.kind === 'message' && e.project_id) ? `/crm.html?project=${e.project_id}&tab=messages` : notifHref(e.kind, e.project_id, e.detail || {}), project_id: e.project_id, created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
+    ...rows(evR).map((e) => ({ kind: e.kind, label: notifLabel(e.kind, e.detail), href: (studio && e.kind === 'message' && e.project_id) ? `/crm.html?project=${e.project_id}&tab=messages` : notifHref(e.kind, e.project_id, e.detail || {}), project_id: e.project_id, created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
     // W5 (3rd copy): the /support#… page doesn't exist. Studio-side, support lands on
     // the Client Record (project-scoped) or the Inbox's grouped conversations
     // (project-less). Client-side keeps the project deep-link / list fallback.

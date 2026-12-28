@@ -641,6 +641,9 @@ export async function carryOut(siteId: string, contactId: string, p: ErasePlan, 
     c.deleted_customers = p.deleted_customers.length;
   }
   if (!keepPerson) {
+    // sales item 453: a customer whose main contact they were names nobody. Before their record goes, so a retry still finds it
+    const { forgetMain } = await import('../lib/own_person.ts');
+    if (!(await forgetMain(siteId, [...(p.other_records || []), ...p.merged_ids, contactId], 'erase'))) return stop('main contact');
     // their other addresses: after everything found by them, so a retry still finds what is left
     if (p.other_addresses.length) {
       const d = await svc(`presence_person_emails?site_id=eq.${siteId}&id=in.(${p.other_addresses.join(',')})`, { method: 'DELETE' }).catch(() => null);
@@ -865,7 +868,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
     return got;
   };
   const [msgs, casts, signs, ident] = await Promise.all([
-    byHundreds(threadIds, (x) => `presence_support_messages?site_id=eq.${site.id}&request_id=in.(${x})&deleted_at=is.null&select=request_id,body,author_kind,created_at&order=created_at.asc&limit=1000`),
+    byHundreds(threadIds, (x) => `presence_support_messages?site_id=eq.${site.id}&request_id=in.(${x})&deleted_at=is.null&select=request_id,body,author,author_kind,created_at&order=created_at.asc&limit=1000`),
     byHundreds(sendIds, (x) => `presence_broadcasts?site_id=eq.${site.id}&id=in.(${x})&select=id,subject,sent_at`),
     byHundreds(dealIds, (x) => `presence_sign_evidence?site_id=eq.${site.id}&deal_id=in.(${x})&select=doc_kind,doc_id,signer_name,ip,created_at&limit=200`),
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => null),

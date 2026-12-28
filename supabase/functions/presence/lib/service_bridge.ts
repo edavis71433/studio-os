@@ -7,6 +7,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc, mustRows } from './db.ts';
 import { siteOrigin } from './site.ts';
+import { cutAtWord } from './cut_words.ts';   // sales item 482
 import { UUID_RE, UUID_RE as SUPPORT_UUID_RE, UUID_RE as UUID } from './uuid.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -57,7 +58,7 @@ export interface DealForHandoff { id: string; title?: string | null; created_pro
  *  deal.created_project_id (race-safe), links the bridge, and records a handoff
  *  event. Re-running returns the existing project (never a duplicate). */
 export async function ensureProjectForDeal(opts: {
-  agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string; targetDate?: string | null;
+  agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string; targetDate?: string | null; customerName?: string;   // the name they were saved under on this press (sales item 495)
 }): Promise<{ ok: boolean; project: any | null; idempotent: boolean; conflict?: boolean }> {
   const { agencySiteId, deal, clientId, customerSiteId, actor, actorKind } = opts;
   // builder item 868: someone in Recently deleted comes back first, with the project they had. When that can't be done, nothing is made
@@ -73,8 +74,10 @@ export async function ensureProjectForDeal(opts: {
     if (existing) { await ensureBridge(agencySiteId, existing.id, clientId, customerSiteId, deal.id); return { ok: true, project: existing, idempotent: true }; }
   }
 
+  // sales item 476: the client reads this name, so it is theirs for the work, never the deal's own title
+  const name = await (await import('./client_words.ts')).projectNameForDeal(agencySiteId, deal, clientId, opts.customerName);
   const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, deal_id: deal.id, name: String(deal.title || 'New project').slice(0, 200), description: '', status: 'active', client_visible: true, ...(opts.targetDate ? { target_date: opts.targetDate } : {}) }) });
+    body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, deal_id: deal.id, name, description: '', status: 'active', client_visible: true, ...(opts.targetDate ? { target_date: opts.targetDate } : {}) }) });
   const project = rows(ins)[0];
   if (!project) return { ok: false, project: null, idempotent: false };
 
@@ -344,8 +347,8 @@ export async function accountPeople(customerSiteId: string, ownerEmail: string):
 export function pushAccount(customerSiteId: string, title: string, body: string, path: string, tag: 'portal:needs-you' | 'portal:message' = 'portal:needs-you'): void {
   try {
     const base = appBase();   // item 388
-    const words = String(body).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
-    portalTaps.send(customerSiteId, { title: String(title).slice(0, 80), body: words, url: `${base}${path}`, tag }).catch(() => {});
+    const words = String(body).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ');
+    portalTaps.send(customerSiteId, { title: cutAtWord(title, 80), body: cutAtWord(words, 140), url: `${base}${path}`, tag }).catch(() => {});
   } catch { /* best-effort */ }
 }
 /** Where a client's taps go (routes/push.ts, the subscriptions their own site holds). A test may
@@ -767,7 +770,7 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
       // pushes when this line first became a silent ledger.
       push: true,
       headline,
-      body: `${subject || LEAD[n.kind]}${excerpt ? ` — “${excerpt.slice(0, 160)}”` : ''}`,
+      body: `${subject || LEAD[n.kind]}${excerpt ? ` — “${cutAtWord(excerpt, 160)}”` : ''}`,
     });
     if (!created) return false;   // already notified for this thread inside the window
     const period = noticePeriodFor(n.threadKey, n.bucket !== false);

@@ -9,21 +9,29 @@
 // connected write flag in L4.3): set VISUAL_MODEL_KEY (and optionally
 // VISUAL_MODEL_URL / VISUAL_MODEL_NAME). Until then the capability is dark.
 
-/** One generation request → N images as raw bytes. Model-agnostic. */
+import { refusalOf, type Refusal } from './refusal.ts';
+
+/** One generation request → N images as raw bytes. Model-agnostic. `refusal`: which kind of no it was (builder item 1091). */
 export type ImageModelFn = (req: {
   prompt: string; negative: string; width: number; height: number; count: number;
-}) => Promise<{ ok: boolean; images: Uint8Array[]; model: string; error?: string }>;
+}) => Promise<{ ok: boolean; images: Uint8Array[]; model: string; error?: string; refusal?: Refusal }>;
 
 /** One EDIT request (source image + instruction) → N images as raw bytes.
  *  Powers the background-removal quick action (G32). Model-agnostic; injectable. */
 export type ImageEditModelFn = (req: {
   image: Uint8Array; mime: string; prompt: string; size: string; count: number; transparent?: boolean;
-}) => Promise<{ ok: boolean; images: Uint8Array[]; model: string; error?: string }>;
+}) => Promise<{ ok: boolean; images: Uint8Array[]; model: string; error?: string; refusal?: Refusal }>;
 
 const b64ToBytes = (b64: string): Uint8Array => {
   const bin = atob(b64); const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+};
+
+/** A no from the service, with the kind it is and its own reason. */
+const refused = (key: string, asked: string, model: string) => (status: number | null, error?: Record<string, unknown> | null) => {
+  const refusal = refusalOf({ status, error: error && typeof error === 'object' ? error : null }, key, asked, model);
+  return { ok: false, images: [] as Uint8Array[], model, error: refusal.detail, refusal };
 };
 
 /** Whether live generation is switched on for this environment. */
@@ -51,6 +59,7 @@ export function imageModel(): ImageModelFn | null {
   const url = (Deno.env.get('VISUAL_MODEL_URL') || 'https://api.openai.com/v1/images/generations').trim();
   const model = (Deno.env.get('VISUAL_MODEL_NAME') || 'gpt-image-1').trim();
   return async ({ prompt, negative, width, height, count }) => {
+    const no = refused(key, `${prompt} ${negative}`, model);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -59,12 +68,12 @@ export function imageModel(): ImageModelFn | null {
         signal: AbortSignal.timeout(60000),
       });
       const j = await res.json().catch(() => null);
-      if (!res.ok || j?.error) return { ok: false, images: [], model, error: String(j?.error?.message || `image_error_${res.status}`).slice(0, 200) };
+      if (!res.ok || j?.error) return no(res.status, j?.error);
       const rows = Array.isArray(j?.data) ? j.data : [];
       const images = rows.map((d: any) => (d?.b64_json ? b64ToBytes(d.b64_json) : null)).filter(Boolean) as Uint8Array[];
-      return { ok: images.length > 0, images, model, error: images.length ? undefined : 'empty' };
+      return images.length ? { ok: true, images, model } : no(res.status, { message: 'an answer with no picture in it' });
     } catch (e) {
-      return { ok: false, images: [], model, error: (e as Error)?.message?.slice(0, 200) || 'fetch_failed' };
+      return no(null, { message: (e as Error)?.message });
     }
   };
 }
@@ -95,6 +104,7 @@ export function imageEditModel(): ImageEditModelFn | null {
     (genUrl.endsWith('/generations') ? genUrl.replace(/\/generations$/, '/edits') : 'https://api.openai.com/v1/images/edits');
   const model = (Deno.env.get('VISUAL_MODEL_NAME') || 'gpt-image-1').trim();
   return async ({ image, mime, prompt, size, count, transparent }) => {
+    const no = refused(key, prompt, model);
     try {
       const form = new FormData();
       form.append('model', model);
@@ -114,12 +124,12 @@ export function imageEditModel(): ImageEditModelFn | null {
         signal: AbortSignal.timeout(90000),
       });
       const j = await res.json().catch(() => null);
-      if (!res.ok || j?.error) return { ok: false, images: [], model, error: String(j?.error?.message || `image_error_${res.status}`).slice(0, 200) };
+      if (!res.ok || j?.error) return no(res.status, j?.error);
       const rows = Array.isArray(j?.data) ? j.data : [];
       const images = rows.map((d: any) => (d?.b64_json ? b64ToBytes(d.b64_json) : null)).filter(Boolean) as Uint8Array[];
-      return { ok: images.length > 0, images, model, error: images.length ? undefined : 'empty' };
+      return images.length ? { ok: true, images, model } : no(res.status, { message: 'an answer with no picture in it' });
     } catch (e) {
-      return { ok: false, images: [], model, error: (e as Error)?.message?.slice(0, 200) || 'fetch_failed' };
+      return no(null, { message: (e as Error)?.message });
     }
   };
 }

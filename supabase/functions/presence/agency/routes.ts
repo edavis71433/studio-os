@@ -29,7 +29,7 @@ import { resolveSite, SITE_COLS } from '../lib/site.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { PortfolioInput } from './portfolio.ts';
 import type { KitPayload } from '../lib/kits.ts';
-import { kitFromSite, applyKitTo, layoutFromSite, setupFromSite } from './kit_io.ts';
+import { kitFromSite, applyKitTo, layoutFromSite, setupFromSite, leftOf, savedAfterAll } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
 import { setupSummary, formsOf } from '../lib/kit_setup.ts';   // builder item 512
 import { handleKitSend, sitesFromTemplate } from './kit_send.ts';   // builder item 512, part two
@@ -171,7 +171,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
     for (const l of sl) if (l.agency_site_id && l.customer_site_id && l.customer_client_id) byStudio.set(String(l.agency_site_id), [...(byStudio.get(String(l.agency_site_id)) || []), l]);
     // each studio's names side by side, applied in the same order as before (the first studio's name wins)
     const studios = [...byStudio];
-    const named = await Promise.all(studios.map(([studioSite, ls]) => loadCustomerNames(studioSite, ls.map((l) => ({ clientId: String(l.customer_client_id), clientName: nameByClient[String(l.customer_client_id)], customerSiteId: String(l.customer_site_id) })), (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : [])))
+    const named = await Promise.all(studios.map(([studioSite, ls]) => loadCustomerNames(studioSite, ls.map((l) => ({ clientId: String(l.customer_client_id), clientName: nameByClient[String(l.customer_client_id)], customerSiteId: String(l.customer_site_id) })))
       .catch(() => ({} as Awaited<ReturnType<typeof loadCustomerNames>>))));
     studios.forEach(([, ls], i) => { for (const l of ls) { const n = named[i][String(l.customer_client_id)]; if (n && n.name && !bizBySite[String(l.customer_site_id)]) bizBySite[String(l.customer_site_id)] = n.name; } });
   } catch { /* the stored names stand */ }
@@ -573,6 +573,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'read')) return forbid(cors);
     const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Portal pages are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
+    // sales item 448: ?files=1&who=<all, or the chosen websites>: the files to pick from, each with whose it is, for whoever may change the pages
+    const q = new URL(req.url).searchParams;
+    if (q.get('files') === '1') return can(member.role, 'manage_clients') ? json({ data: await (await import('../lib/page_files.ts')).pickForPage(own.id, q.get('who')) }, 200, cors) : forbid(cors);
     const { normalizePages, MAX_PAGES, MAX_LINKS, MAX_ITEMS, TITLE_MAX, WORDS_MAX } = await import('../lib/portal_pages.ts');
     let stored: unknown;
     try { stored = await readReservedJsonOrThrow(own.id, RESERVED_NAMES.portalPages); }
@@ -596,6 +599,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
         const b = await body();
         const thing = pm[1] === 'pages' ? P.cleanPage(b, id, now) : P.cleanLink(b, id);
         if (!thing) return json({ error: 'bad_request', message: pm[1] === 'pages' ? 'A page needs a title.' : 'A quick link needs a name and where it goes (an https address, or a place in the portal).' }, 400, cors);
+        // sales item 448: a client's file on a page somebody else sees waits for a yes to that very file
+        const no = pm[1] === 'pages' ? await (await import('../lib/page_files.ts')).mayShow(own.id, thing as ReturnType<typeof P.cleanPage> & object, b.other_files_ok) : null;
+        if (no) return json(no.body, no.status, cors);
         let full = false;
         const saved = await updateReservedJson(own.id, RESERVED_NAMES.portalPages, (cur) => {
           const was = P.normalizePages(cur);
@@ -940,20 +946,23 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const setup = await setupFromSite(siteId);
       payload.layout = await layoutFromSite(siteId, { label: `your “${name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
       const c = layoutCounts(payload.layout.settings);
-      payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length };
+      payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length, ...(payload.layout.left || {}) };
       payload.setup = setup;
       payload.setup_summary = setupSummary(payload.setup, formsOf(payload.layout.settings).length);
     }
+    const id = crypto.randomUUID();   // its own number, so a save whose answer was lost can be looked for
     const w = await svc('presence_starter_kits', {
       method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ agency_id: member.agency_id, name, industry_key: payload.industry_key, payload, created_from_site: siteId, created_by: member.email }),
-    });
-    if (!w.ok || !w.json?.[0]) {
+      body: JSON.stringify({ id, agency_id: member.agency_id, name, industry_key: payload.industry_key, payload, created_from_site: siteId, created_by: member.email }),
+    }).catch(() => ({ ok: false, status: 0, json: null }));
+    const saved = w.ok ? !!w.json?.[0] : await savedAfterAll(w, `id=eq.${id}&agency_id=eq.${member.agency_id}`);
+    if (saved === null) return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Look on Templates before saving it again.' }, 502, cors);
+    if (!saved) {
       // nothing half-kept: the photo copies made for it go back out
       if (payload.layout) await removeTemplatePhotos(member.agency_id, payload.layout.media.map((m) => String(m.storage_path || ''))).catch(() => 0);
       return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
     }
-    return json({ data: { id: w.json[0].id, name, offerings: payload.offerings.length, faqs: payload.faqs.length, ...(payload.layout_summary ? { kind: 'template', summary: payload.layout_summary, setup: payload.setup_summary } : { kind: 'kit' }) } }, 200, cors);
+    return json({ data: { id, name, offerings: payload.offerings.length, faqs: payload.faqs.length, ...leftOf(payload), ...(payload.layout_summary ? { kind: 'template', summary: payload.layout_summary, setup: payload.setup_summary } : { kind: 'kit' }) } }, 200, cors);
   }
   // item 512, part two: a template made again from its site, and its changes sent on to the
   // sites made from it, ticked one by one (agency/kit_send.ts)
@@ -970,7 +979,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const name = String(b?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
       if (!name) return json({ error: 'bad_request', message: 'Give it a name.' }, 400, cors);
       const w = await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}&select=id,name`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ name }) });
-      if (!w.ok || !Array.isArray(w.json) || !w.json.length) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
+      if (!w.ok) return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Press Save again.' }, 502, cors);
+      if (!Array.isArray(w.json) || !w.json.length) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       return json({ data: { id: km[1], name } }, 200, cors);
     }
     if (km && method === 'DELETE') {
@@ -978,7 +988,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       // item 166: a template's own photo copies go with it (only ever in its template folder)
       const photos = ((await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}&select=media:payload->layout->media&limit=1`)).json?.[0]?.media || []) as Array<{ storage_path?: string }>;
       const w = await svc(`presence_starter_kits?id=eq.${km[1]}&agency_id=eq.${member.agency_id}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
-      if (!w.ok || !Array.isArray(w.json) || !w.json.length) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
+      if (!w.ok) return json({ error: 'cannot_tell', message: 'We can’t tell whether that was removed. Reload the page to see.' }, 502, cors);
+      if (!Array.isArray(w.json) || !w.json.length) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       const removed = Array.isArray(photos) && photos.length ? await removeTemplatePhotos(member.agency_id, photos.map((m) => String(m?.storage_path || ''))) : 0;
       return json({ data: { ok: true, photos_removed: removed } }, 200, cors);
     }
@@ -994,7 +1005,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!kq.json?.[0]) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       const kit = kq.json[0].payload as KitPayload;
       const kitName = String(kq.json[0].name || '');
-      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” template`, kit: { id: am[1], name: kitName } }) }, 200, cors);
+      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, kit: { id: am[1], name: kitName } }) }, 200, cors);
     }
   }
 
@@ -1588,7 +1599,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       .flatMap((q) => { if (!q.ok) ownerDealsFailed = true; return rowsOf<{ id: string; title: string | null; converted_client_id: string | null; converted_site_id: string | null; contact_id: string | null }>(q); }) : [];
     // sales item 395: a job nobody has started is its customer's (lib/customer_invoices.ts), so its rows say the customer's
     // name and open them, as the same customer's other rows do. Unread, the list says it may be missing something
-    const whose = own ? await (await import('../lib/customer_invoices.ts')).customersOfDeals(own.id, [...ownerDeals, ...deals, ...(nextJobs || [])]) : null;
+    const whose = own ? await (await import('../lib/customer_invoices.ts')).customersOfDealsForStudio(own.id, [...ownerDeals, ...deals, ...(nextJobs || [])]) : null;
     if (own && !whose) ownerDealsFailed = true;
     if (whose) for (const d of [...ownerDeals, ...deals]) d.converted_client_id = whose(d) || null;
     const ownerDeal = new Map(ownerDeals.map((d) => [String(d.id), d]));
@@ -1606,7 +1617,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const [cnQ, ctQ, named] = await Promise.all([
       clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email&limit=1000`).catch(swallow) : none,
       contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow) : none,
-      own && clientIds.length ? loadCustomerNames(own.id, clientIds.map((id) => ({ clientId: id, customerSiteId: siteOfLink.get(id) || null })), (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : []))).catch(() => ({})) : Promise.resolve({}),
+      own && clientIds.length ? loadCustomerNames(own.id, clientIds.map((id) => ({ clientId: id, customerSiteId: siteOfLink.get(id) || null }))).catch(() => ({})) : Promise.resolve({}),
     ]);
     const businessOf = named as Record<string, { business_name?: string } | undefined>;
     const namesByClient = Object.fromEntries(rowsOf<{ id: string; name: string | null; email: string | null }>(cnQ).map((c) => [c.id, String(businessOf[c.id]?.business_name || c.name || c.email || '')]).filter(([, n]) => n));
@@ -1634,7 +1645,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
             const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
             for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.company || c.name || c.email || '').trim();
           }
-          const theirs = whose && await (await import('../lib/customer_invoices.ts')).customersOfDeals(own.id, dl);   // sales item 395: named as the rows above name them
+          const theirs = whose && await (await import('../lib/customer_invoices.ts')).customersOfDealsForStudio(own.id, dl);   // sales item 395: named as the rows above name them
           ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, theirs ? theirs({ ...d, contact_id }) : d.converted_client_id) }]));
           // batch B: the stale ones clear side by side, not one after another
           await (await import('../lib/accepted_notice.ts')).markAgreementsOut(own.id, ownFeed.notices || [], ownDeals, (nextJobs || []).map((j) => String(j.deal_id)));   // sales item 399
@@ -1704,8 +1715,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
 
 /** Item 47 (pure): the update-tier notices across client sites from the last fourteen days,
  *  newest first, at most twelve, each with the site's name and a link that carries the
- *  client's scope: "Bacchus Kitchen — Published 3 changes · View".
- *  Item 126: repeats fold into one line per site and kind ("3 new bookings on Bacchus
+ *  client's scope: "Juniper Kitchen — Published 3 changes · View".
+ *  Item 126: repeats fold into one line per site and kind ("3 new bookings on Juniper
  *  Kitchen", with how many in `count`, the line in `title` and its one link's words in
  *  `link`), and a site the studio turned off (`quiet`) leaves no news at all. */
 export const SITE_NEWS_KINDS: ReadonlySet<string> = new Set(['site_published', 'traffic_spike', 'domain_expiry', 'new_review', 'new_booking',

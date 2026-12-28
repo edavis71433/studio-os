@@ -129,7 +129,7 @@ test.describe('Customers — chips, rows and the preview (bold redesign, part 2)
     // the same reads the record page makes, in the customer's own scope
     expect(new URL(rec[0].url()).search).toBe('?client=site-acme');
     expect(rec[0].headers()['x-dds-scope-site']).toBe('site-acme');
-    expect(new URL(act[0].url()).searchParams.get('deal')).toBe(DEAL);
+    expect(new URL(act[0].url()).searchParams.get('deal'), 'every job of theirs, not one deal’s history (sales item 462)').toBeNull();
     expect(act[0].headers()['x-dds-scope-site']).toBe('site-acme');
     // the row stays lit while it's open
     await expect(page.locator('.cust.pv-on')).toHaveCount(1);

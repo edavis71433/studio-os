@@ -23,6 +23,7 @@ import { copyObject } from '../lib/media.ts';
 import { swapIds, swapName, formsForCopy, printPageSections } from '../lib/site_layout.ts';
 import { normalizePayload, landSavedPage, cleanSavedName } from '../lib/saved_pages.ts';
 import { addCopiedPage } from '../lib/copied_record.ts';
+import { pageWays } from '../lib/copied_words.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { getTemplate } from '../lib/render.ts';
 import { readyPagesFor, PAGE_GROUPS } from '../lib/page_layouts.ts';
@@ -71,7 +72,8 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
     svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages,nav,updated_at&limit=1`),
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`),
   ]);
-  if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t load your pages just now. Nothing was added.' }, 502, cors);
+  // this business's name goes into the words in place of the old one's, so it has to be read too
+  if (!cur.ok || !identQ.ok) return json({ error: 'read_failed', message: 'We couldn’t load your pages just now. Nothing was added.' }, 502, cors);
   const settings = (rows<Record<string, unknown>>(cur)[0] || {}) as { blocks?: unknown; pages?: unknown; nav?: unknown };
   const title = cleanSavedName(b.title).slice(0, 60) || cleanSavedName(saved.name).slice(0, 60) || payload.title;
   // nothing is copied for a page that can't land
@@ -148,13 +150,13 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
     if (t) {
       try {
         const d = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: new Date().toISOString() });
-        recorded = await addCopiedPage(site.id, label, printPageSections(d.snapshot.content, land.page.slug), photos, String(by || ''));
+        recorded = await addCopiedPage(site.id, label, printPageSections(d.snapshot.content, land.page.slug), photos, String(by || ''), pageWays(d.snapshot.content, land.page.slug));
       } catch { recorded = false; }
     }
   }
   const row = w.json[0] as { pages?: unknown; nav?: unknown };
   return json({ data: {
     slug: land.page.slug, title: land.page.title, pages: row.pages ?? land.pages, nav: row.nav ?? land.nav ?? null,
-    sections: land.page.blocks.length, photos: photos.length, photos_failed: payload.media.length - photos.length, recorded,
+    sections: land.page.blocks.length, photos: photos.length, photos_failed: payload.media.length - photos.length + (payload.summary.photos_failed || 0), ...(payload.summary.photos_over ? { photos_over: payload.summary.photos_over } : {}), recorded,
   } }, 201, cors);
 }

@@ -127,7 +127,7 @@ test.describe('a client’s form sends from the page', () => {
     await page.getByLabel('Tell us more').fill(' ');
     await page.getByLabel('Your name').focus();
     await page.getByRole('button', { name: 'Request a quote' }).click();
-    await expect(page.locator('.ps-note')).toHaveText('Tell us more is required.');
+    await expect(page.locator('.ps-why')).toHaveText('Tell us more is required.');   // builder item 1183: under its box, not at the foot of the form
     await expect(page.getByLabel('Tell us more')).toBeFocused();
     expect(asked).toBe(1);
   });

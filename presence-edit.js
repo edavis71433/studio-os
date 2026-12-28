@@ -121,6 +121,7 @@ function dcHostView(view) {
   node.classList.add("dc-hosted"); scroll.prepend(node); scroll.scrollTop = 0;
   if (view === "updates" && typeof renderPosts === "function") renderPosts();
   if (view === "offerings") readSvcBook();   // builder item 908: this card never asked which services can be booked
+  if (view === "business") socialCard();   // builder item 1191
   return true;
 }
 function dcUnhostView() {
@@ -1778,6 +1779,7 @@ async function dcChoosePageLayout(opts) {
       const li = (yes, text) => { const x = el("li", yes ? "yes" : "no"); x.appendChild(el("b", null, yes ? "✓" : "✕")); x.appendChild(el("span", null, text)); ul.appendChild(x); };
       li(true, apCount(sum.sections || 0, "section") + ", with their words and layout");
       if (sum.photos) li(true, apCount(sum.photos, "photo") + ", copied into this site’s Files");
+      if (sum.photos_over) li(false, "Not here: " + apCount(sum.photos_over, "photo") + " past the first 80");
       if (it.from_name && toName && it.from_name !== toName) li(true, "“" + it.from_name + "” in the words becomes “" + toName + "”");
       li(false, "Never: business details, hours, reviews, or links to the old business’s pages");
       side.appendChild(ul);
@@ -1923,6 +1925,8 @@ async function dcFillBookable(blocks) {
   const cards = live.length ? live.map((t) => said(t, bkCardText(t))) : listed.map((o) => said(o, String(o.price_text || "").trim()));
   if (cards.length) blocks[at].cards = cards.slice(0, 12); else blocks.splice(at, 1);
 }
+// builder item 1193: the photos that stayed behind, said when the page is saved and when it's added
+const apLeft = (d) => (d.photos_over ? " A saved page keeps the first 80 photos and files, so " + d.photos_over + " stayed behind." : "") + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : "");
 // A page saved to the studio lands here: the server copies its photos and saved sections into
 // this site and rewrites the page list from what it has stored, so this takes a turn too.
 async function dcAddSavedPage(saved, title, slug) {
@@ -1939,7 +1943,7 @@ async function dcAddSavedPage(saved, title, slug) {
     if (d.slug) dcOpenPage(d.slug);
     dcPagesDone();
     api("GET", PHOTO_LIST).then((m) => takePhotos(m.data)).catch(() => {});   // its photos are in Files now
-    toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : ""));
+    toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + apLeft(d));
   } catch (err) { toast(nice(err), true); }
 }
 // Apply a chosen layout to the CURRENT (empty) page: the empty canvas's "Choose a template".
@@ -2005,9 +2009,9 @@ async function dcSavePageToStudio(slug) {
   if (!ans) return;
   if (!(await dcSavePendingEdits())) return;   // the studio keeps the page as saved, so what was just typed goes first
   try {
-    await api("POST", "/agency/pages", { site_id: S.site && S.site.id, slug: slug || "", name: ans.name, purpose: ans.purpose });
+    const r = await api("POST", "/agency/pages", { site_id: S.site && S.site.id, slug: slug || "", name: ans.name, purpose: ans.purpose });
     AP_SAVED = null;
-    toast("Saved to your studio. Add it to any client’s site from Add a page.");
+    toast("Saved to your studio. Add it to any client’s site from Add a page." + apLeft((r && r.data) || {}));
   } catch (err) { toast(nice(err), true); }
 }
 async function dcSaveNav(nav) {
@@ -5057,7 +5061,7 @@ function renderHFCard(which) {
     host.appendChild(row);
   });
   if (DESIGN_DEV) pbPart(host);
-  host.appendChild(el("p", "hf-says", "Your address, phone and email come from your business details. Links to your privacy and accessibility pages are added for you."));
+  host.appendChild(el("p", "hf-says", "Your address, phone, email and social links come from your business details. Links to your privacy and accessibility pages are added for you."));
   const biz = el("button", "dc-modal-cancel", "Change the business details"); biz.type = "button";
   biz.addEventListener("click", () => { closeSettingsPanel(); exitEditMode("business"); });
   const a = el("div", "hf-row"); a.appendChild(biz); host.appendChild(a);
@@ -6288,8 +6292,11 @@ function trayOpenHeroLayouts() {
 function trayOpenBusiness(headId, firstSel) {
   eeEditCore("business");
   const h = $(headId); if (!h) return;
-  h.scrollIntoView({ block: "start" });
+  const to = () => h.scrollIntoView({ block: "start" }), panel = h.closest(".dc-panel-scroll"); to();
   const f = h.parentNode && h.parentNode.querySelector(firstSel); if (f) f.focus({ preventScroll: true });
+  // The Social links boxes above it (item 1191) are drawn a moment after this, and can leave the heading behind the
+  // panel's top edge: back to it once they are in, unless the owner has scrolled on.
+  if (panel && !ddsPartIn("social") && !$("bizSocial").hidden) ddsPart("social").then(() => requestAnimationFrame(() => { if (Math.abs(h.getBoundingClientRect().top - panel.getBoundingClientRect().top) < 100) to(); }), () => {});
 }
 
 // ── Slice C (AC-2): the Files tab — a compact asset browser IN the panel ───────

@@ -195,7 +195,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const door = doors[0], skip = skips[0];
   ok(`before the part is in, a do-nothing (${skip}) does nothing and loads nothing`, pg.window[skip]('x') === undefined && pg.added.length === 0);
   const answer = pg.window[door]('a', 2);
-  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=15' && answer instanceof Promise);
+  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=18' && answer instanceof Promise);
   const again = pg.window[doors[1]]();
   ok('a second door while it loads asks for it once', pg.added.length === 1);
   pg.arrive({});
@@ -264,6 +264,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const inside = new Set(); for (const st of P.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
   const used = []; for (const [ast, file] of [[C, 'presence-core.js'], [E, 'presence-edit.js']]) { const out = new Set(); names(ast, out); for (const n of out) if (inside.has(n) && !dc.all.has(n) && !de.all.has(n)) used.push(`${n} in ${file}`); }
   ok('…nothing outside it uses a name of its own', inside.size > 5 && used.length === 0, used.join(', '));
+
+  // social-links.js (builder item 1191), which the core loads as Business details opens, Edit mode in or not
+  const soc = parse(Deno.readTextFileSync(new URL('social-links.js', ROOT))), took = new Set();
+  names(soc, took, (n) => BROWSER.has(n) || n === 'Promise' || n === 'URL' || dc.all.has(n));
+  ok('the Social links part takes only the core’s names, and leaves none of its own in the scope the parts share', took.size === 0 && declared(soc).all.size === 0, [...took].join(', '));
 
   // Edit mode's own way in, run with a pretend loader: what is pressed while the part is on its way opens once
   const boxes = (state) => new Function('state', `const PAGES_OPEN = true; let PC_ASKED = ""; const ddsPageBoxes = { a: () => state.open.push('a'), b: () => state.open.push('b') };

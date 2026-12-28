@@ -10,6 +10,8 @@
 //   { pages: [{ id, title, words, items: [{ kind, label, url? , media_id? }], who: 'all' | siteId[], home, updated_at }],
 //   home (builder item 280, Nov 22): one page at a time is also shown on the client's Home.
 //     links: [{ id, label, to }] }        to: an https address, or 'book' | 'messages' | 'documents'
+//   files_ok (sales item 448): a page's files that are some client's, which somebody said yes to showing the
+//   people who saw the page then (lib/page_files.ts). Never sent to a client.
 import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 
 export const MAX_PAGES = 20;
@@ -22,7 +24,7 @@ export const PLACES = ['book', 'messages', 'documents'] as const;
 export type Place = typeof PLACES[number];
 export type ItemKind = 'link' | 'video' | 'file';
 export interface PageItem { kind: ItemKind; label: string; url?: string; media_id?: string }
-export interface PortalPage { id: string; title: string; words: string; items: PageItem[]; who: 'all' | string[]; home: boolean; updated_at: string | null }
+export interface PortalPage { id: string; title: string; words: string; items: PageItem[]; who: 'all' | string[]; home: boolean; updated_at: string | null; files_ok?: string[] }
 export interface PortalLink { id: string; label: string; to: string }
 export interface PortalPages { pages: PortalPage[]; links: PortalLink[] }
 
@@ -61,7 +63,8 @@ export function cleanPage(v: unknown, id: string, nowIso: string | null = new Da
   const title = line(r.title, TITLE_MAX);
   if (!isId(id) || !title) return null;
   const items = (Array.isArray(r.items) ? r.items : []).map(cleanItem).filter((x): x is PageItem => !!x).slice(0, MAX_ITEMS);
-  return { id: id.toLowerCase(), title, words: cleanWords(r.words), items, who: cleanWho(r.who), home: r.home === true, updated_at: nowIso };
+  const yes = (Array.isArray(r.files_ok) ? r.files_ok : []).filter(isId).map((x) => x.toLowerCase()).slice(0, MAX_ITEMS);
+  return { id: id.toLowerCase(), title, words: cleanWords(r.words), items, who: cleanWho(r.who), home: r.home === true, updated_at: nowIso, ...(yes.length ? { files_ok: yes } : {}) };
 }
 /** One quick link as kept, or null. Pure. */
 export function cleanLink(v: unknown, id: string): PortalLink | null {
@@ -105,6 +108,11 @@ export function dropLink(cur: PortalPages, id: string): PortalPages { return { .
 export function pagesFor(cur: PortalPages, clientSiteId: string): PortalPage[] {
   const id = String(clientSiteId || '').toLowerCase();
   return cur.pages.filter((p) => p.who === 'all' || p.who.includes(id));
+}
+/** The files a page already has a yes for (sales item 448): as it is kept, and only while nobody new sees it. Pure. */
+export function yesKept(was: PortalPage | undefined, now: Pick<PortalPage, 'who'>): string[] {
+  const nobodyNew = !!was && (was.who === 'all' || (now.who !== 'all' && now.who.every((id) => was.who.includes(id))));
+  return nobodyNew ? was.files_ok || [] : [];
 }
 /** The short line under a page's title on Help: its first line, cut at a word. Pure. */
 export function subLine(words: string, max = 70): string {

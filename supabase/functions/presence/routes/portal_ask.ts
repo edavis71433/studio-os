@@ -73,7 +73,7 @@ export async function handleClientAsk(req: Request, site: SiteRow, principal: Pr
   if (req.method === 'POST') return askNow(req, site, principal, cors);
   const offAnswer = () => json({ data: { on: false } }, 200, cors);
   const studio = await studioOf(site);
-  if (!studio) return offAnswer();
+  if (!studio || await import('../lib/portal_closing.ts').then((m) => m.workEnded(site))) return offAnswer();   // builder item 1084: a past client's question would only be refused
   let s: A.AskSettings;
   try { s = await readSettings(studio); } catch { return offAnswer(); }   // never on by accident
   if (!A.askOnFor(s, site.id)) return offAnswer();

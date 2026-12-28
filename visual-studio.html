@@ -330,10 +330,19 @@ async function generate(){
   const r = await apiPost('/visual/generate', { kind: CHOSEN, subject, count: 3 });
   go.disabled = false; go.textContent = 'Make 3 options';
   if(r.status === 503){ $('planhost').innerHTML=''; toast('Making images isn’t switched on for your studio yet.','err'); return; }
-  if(!r.ok){ $('planhost').innerHTML=''; toast((r.body&&r.body.message) || 'That didn’t come through — nothing was saved.','err'); return; }
+  if(!r.ok){ $('planhost').innerHTML=''; if(!saysOff(r,'Nothing was saved.')) toast((r.body&&r.body.message) || 'That didn’t come through. Nothing was saved. Please try again in a moment.','err'); return; }
   showPlan(r.body.data);
 }
 
+// builder item 1091: a no that a second try can't cure stays on the page, where the options would be, until the next press
+function saysOff(r,untouched){
+  if(!r.body||r.body.error!=='pictures_off')return false;
+  const host=$('planhost');
+  host.insertAdjacentHTML('afterbegin',`<div class="card" id="picsoff" role="alert" style="margin-top:18px"><div class="card-h"><h2>Making pictures isn’t working right now</h2></div>
+    <p class="muted" style="margin:8px 0 0">Trying again won’t help. ${untouched} Your own photos still work: <a class="link" href="/files.html">upload to your Files</a> any time.</p></div>`);
+  $('picsoff').scrollIntoView({block:'nearest'});
+  return true;
+}
 function showPlan(plan){ $('planhost').innerHTML = planView(plan); wirePlan(); }
 
 function wirePlan(){
@@ -358,14 +367,17 @@ async function use(varId){
 async function doVary(){
   const host=$('planhost'); host.innerHTML = '<div class="spin" role="status"></div>';
   const r = await apiPost('/visual/plans/'+CURRENT.id+'/vary', { count: 2 });
-  if(r.ok){ showPlan(r.body.data); } else { showPlan(CURRENT); toast((r.body&&r.body.message)||'Couldn’t make more just now.','err'); }
+  if(r.ok){ showPlan(r.body.data); } else { showPlan(CURRENT); if(!saysOff(r,'Your earlier options are untouched.')) toast((r.body&&r.body.message)||'Couldn’t make more just now.','err'); }
 }
 async function doEdit(){
   const instruction = ($('editin').value||'').trim();
   if(instruction.length < 2){ toast('Tell us what to change.','err'); return; }
   const host=$('planhost'); host.innerHTML = '<div class="spin" role="status"></div>';
   const r = await apiPost('/visual/plans/'+CURRENT.id+'/edit', { instruction, count: 2 });
-  if(r.ok){ showPlan(r.body.data); } else { showPlan(CURRENT); toast((r.body&&r.body.message)||'Couldn’t apply that just now.','err'); }
+  if(r.ok){ showPlan(r.body.data); return; }
+  showPlan(CURRENT);
+  $('editbox').hidden=false; $('editin').value=instruction; document.querySelector('[data-editopen]').setAttribute('aria-expanded','true');   // what was typed is still there to change or send again
+  if(!saysOff(r,'Your earlier options are untouched.')) toast((r.body&&r.body.message)||'Couldn’t apply that just now.','err');
 }
 async function discard(){
   if(!(await ddsConfirm('Discard these options?', 'Nothing was saved, so there’s nothing to lose.', 'Discard', { danger:true }))) return;

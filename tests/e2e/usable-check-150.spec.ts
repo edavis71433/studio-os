@@ -332,6 +332,33 @@ test.describe('Usable by everyone: the fix list (builder item 150)', () => {
     await expect(page.locator('#ritualWrap')).not.toHaveClass(/\bon\b/);
   });
 
+  // builder item 1227: the card opens beside the page and its own check began by closing the words somebody had just opened
+  // there, so what they typed next went nowhere and nothing said so
+  test('words being typed on the page beside the Publish card stay open when the card’s own check starts', async ({ page }) => {
+    test.skip(page.viewportSize()!.width < 761, 'on a phone the card covers the page');
+    const titles: string[] = [];   // the heading, in each save of Home's sections
+    page.on('request', (r) => { if (r.method() === 'PUT' && /\/presence\/settings\b/.test(r.url())) { const b = r.postDataJSON()?.blocks; if (b) titles.push(b[0].title); } });
+    let come = () => {}; const held = new Promise<void>((go) => { come = go; });
+    await page.route('**/a11y-check.js*', async (route) => { await held; await route.fallback(); });
+    const { asks } = await mount(page);
+    await page.locator('#dcBtnPublish').click();
+    await expect(page.locator('#ritualWrap.as-card')).toBeVisible();
+    await expect(page.locator('#ueRit small')).toHaveText('Checking your draft…');
+    const heading = page.frameLocator('#designPreview').locator('#a [data-dds-field="title"]');
+    await heading.focus();
+    await page.keyboard.press('Enter');
+    await expect(heading).toHaveAttribute('contenteditable', /true|plaintext-only/);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('Warm bread');
+    come();
+    await expect.poll(() => asks.length, { message: 'the check is past its start and reads the draft' }).toBe(1);
+    await page.keyboard.insertText(' from six');
+    await expect(heading).toHaveText('Warm bread from six');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => titles[titles.length - 1], { timeout: 6000 }).toBe('Warm bread from six');
+    await expect(page.locator('#ueRit small')).toHaveText('4 things to fix · 3 to check yourself');
+  });
+
   test('Site health shows the same list from the last check, and opens it', async ({ page }) => {
     await mount(page, { kept: { ticks: { photo_words: false, zoom: false, captions: true }, last: { at: '2026-11-12T10:42:00.000Z', fix: 4, passed: 32, worst: '2 photos on Home have no description.', read: 6, pages: 6 } } });
     await page.evaluate(() => (window as any).go('search'));

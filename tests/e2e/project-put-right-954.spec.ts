@@ -189,6 +189,23 @@ test.describe('954: Hide from the client', () => {
     expect(sent[1]).toEqual(['POST', '/projects/' + SITE + '/messages', { body: 'Ivy asked us to wait until January.', audience: 'internal' }]);
   });
 
+  test('brought back without its customer, who is gone for good: the page says so, and offers nobody to show it to (sales item 501)', async ({ page }) => {
+    const at = '/projects/' + SITE;
+    await open(page, { at: '/projects.html' });
+    await page.route(presence(at), async (route: Route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await route.fulfill(json({ data: { project: { id: SITE, name: 'Juniper Floral website', status: 'active', client_visible: false, client_id: '99999999-9999-4999-8999-999999999501', target_date: null, updated_at: '2026-12-20T00:00:00Z' }, milestones: [], tasks: [], events: [], deliverables: [], approvals: [], progress: 0, steps: [], step_count: { done: 0, total: 0, pct: 0 }, checklist: [], is_studio_view: true, customer_saas: null, customer_gone: true } }));
+    });
+    await card(page, SITE).click();
+    await expect(page.locator('#hiddenNote')).toHaveText('Its customer is gone for good. Only your studio sees this project, and no email about it goes to them.');
+    await expect(page.locator('#showProj')).toHaveCount(0);
+    await expect(page.locator('#askClient')).toHaveCount(0);
+    await expect(page.locator('#renameProj')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Customer record' }), 'there is no record left to open').toHaveCount(0);
+    await more(page).click();
+    await expect(page.locator('#projMore .smore-b').getByRole('button')).toHaveText(['Delete project']);
+  });
+
   test('it waits on nobody while hidden, on the board and in the list; shown again, all of it is back', async ({ page }) => {
     const { sent } = await open(page, { at: '/projects.html' });
     await expect(card(page, SITE)).toContainText('Waiting on Ivy');
@@ -391,6 +408,15 @@ test.describe('954: a deleted project in Recently deleted', () => {
     await expect(toast(page, 'Restore them first, then this project.')).toBeVisible();
     await expect(page.locator('.drow')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Restore Juniper Floral website' })).toBeEnabled();
+  });
+
+  test('its customer is gone for good: it comes back by itself, and the page says who sees it (sales item 501)', async ({ page }) => {
+    await list(page, LISTED(), { [`POST /projects/${LABELS}/restore`]: { data: { restored: true, id: LABELS, name: 'Shelf labels', note: 'Its customer is gone for good, so only your studio sees it.' } } });
+    await expect(page.locator('.drow').nth(1).locator('.ds')).toHaveText('Project');   // nobody's name
+    await page.getByRole('button', { name: 'Restore Shelf labels' }).click();
+    const said = toast(page, 'Shelf labels is back in Projects. Its customer is gone for good, so only your studio sees it.');
+    await expect(said.getByRole('button', { name: 'Open' })).toBeVisible();
+    await expect(page.locator('.drow .dt')).toHaveText(['Juniper Floral website']);
   });
 
   test('a read of them that failed is said; none deleted shows no chip for them', async ({ page }) => {

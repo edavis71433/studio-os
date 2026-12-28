@@ -7,3 +7,7 @@ export const DEAL_ACTIVITY_KINDS: readonly DealActivityKind[] = ['call', 'email'
 export function isDealActivityKind(k: unknown): k is DealActivityKind {
   return typeof k === 'string' && DEAL_ACTIVITY_KINDS.includes(k as DealActivityKind);
 }
+/** Sales item 454: the kinds that are talking to somebody. A note is the studio's own, so no "last contacted" day counts
+ *  one: it made a deal nobody had written to read "last contacted today", and took its first job, to write back, away. */
+export const TALK_KINDS: readonly DealActivityKind[] = ['call', 'email', 'meeting'];
+export function isTalkKind(k: unknown): boolean { return TALK_KINDS.includes(k as DealActivityKind); }

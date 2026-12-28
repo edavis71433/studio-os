@@ -39,11 +39,11 @@ const SERVICES = [
   { type: 'title', title: 'Bella Hair Studio services', subtitle: 'Cuts and colour at Bella Hair Studio.' },
   { type: 'cards', id: 'svc', title: 'What we offer', cards: [{ heading: 'Cut', text: 'A cut at Bella Hair Studio', image_id: PH1 }, { heading: 'Colour', text: 'Colour', image_id: PH2 }] },
   { type: 'linked', ref: LIB },
-  { type: 'form', id: 'book', title: 'Ask us', fields: [{ key: 'name', label: 'Name', type: 'text' }] },
+  { type: 'form', id: 'book', title: 'Ask us', confirmation_text: 'In a hurry? Ring (555) 201-0142.', fields: [{ key: 'name', label: 'Name', type: 'text' }] },
 ];
-let T, storage, writes, missing;
+let T, storage, writes, missing, down;   // down: a table that can't be read just now
 function reset() {
-  missing = false; storage = []; writes = [];
+  missing = false; down = ''; storage = []; writes = [];
   T = {
     presence_agencies: [{ id: AG, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} }, { id: OTHER, name: 'Other', status: 'active' }],
     presence_agency_members: [{ id: MEMBER, agency_id: AG, email: 'eric@studio.example', role: 'owner', status: 'active', user_id: USER }],
@@ -101,6 +101,7 @@ globalThis.fetch = async (url, init = {}) => {
   const table = u.pathname.replace(/^.*\/rest\/v1\//, '');
   if (missing && table === 'presence_saved_pages') return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);
   if (method === 'HEAD') { const n = rowsFor(table, u.searchParams).length; return new Response(null, { status: 200, headers: { 'content-range': `0-${n}/${n}` } }); }
+  if (method === 'GET' && table === down) return reply({ message: 'busy' }, 503);
   if (method === 'GET') return reply(rowsFor(table, u.searchParams));
   const body = init.body ? JSON.parse(init.body) : null;
   writes.push({ table, method, body, query: u.search });
@@ -251,6 +252,7 @@ const settingsOf = (id) => T.presence_settings.find((s) => s.site_id === id);
   eq('add: the menu of its own gains the page', s.nav.map((n) => n.href), ['/', '/about-us/', '/our-services/']);
   const rec = normalizeCopied(JSON.parse(T.presence_sales_templates.find((x) => x.site_id === BISTRO && x.name === RESERVED_NAMES.copiedFrom)?.body || 'null'));
   ok('add: the copy is recorded, so Publish lists what’s untouched', !!rec && rec.kept === false && rec.from === 'your “Salon services” page' && rec.media.length === 2 && rec.sections.length >= 1, JSON.stringify(rec));
+  ok('…and the ways to reach the first business on it, by their prints: never the number itself', rec?.ways?.length === 1 && !JSON.stringify(rec).includes('0142'), JSON.stringify(rec?.ways));
   ok('add: the change is written down in words', T.presence_change_events.some((e) => e.summary === 'Added the “Our services” page from the studio’s saved pages'));
 
   const again = await land(BISTRO, { saved_id: savedId, title: 'Our services', slug: 'our-services' });
@@ -286,6 +288,54 @@ const settingsOf = (id) => T.presence_settings.find((s) => s.site_id === id);
   const r = await land(BISTRO, { saved_id: T.presence_saved_pages.find((x) => x.name === 'With a stock photo').id, title: 'Services' });
   const there = Object.fromEntries(T.presence_media.filter((m) => m.site_id === BISTRO).map((m) => [m.alt_text, m.metadata.words_were ?? null]));
   eq('a stock photographer’s caption is still one on the site the page is added to; a person’s words are theirs', [r.status, there], [201, { 'A haircut': 'stock', Colour: null }]);
+}
+
+// ═══ builder item 1193: a saved page holds as many sections as a page does ═══
+// It kept the first 32 and said nothing, so a long page came back on the next client's site without its end.
+{
+  const { SECTIONS_MAX } = await import(`${P}/lib/site_limits.ts`);
+  const { MAX_BLOCKS } = await import(`${P}/lib/site_blocks.ts`);
+  const { jsonFieldProblem } = await import(`${P}/routes/content.ts`);
+  const { MAX_LAYOUT_MEDIA } = await import(`${P}/lib/site_layout.ts`);
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ type: 'richtext', title: `Part ${i + 1}`, body: `Words of part ${i + 1} at Bella Hair Studio` }));
+  const json = (shape) => ({ bytes: 1024 * 1024, shape, items: shape === 'blocks' ? SECTIONS_MAX : 40 });
+  ok('one number: what a page saves, what it draws and what a saved page keeps', SECTIONS_MAX === 64 && MAX_BLOCKS === SECTIONS_MAX && !('MAX_PAGE_SECTIONS' in L));
+  const onePast = [{ slug: 'long', title: 'Long story', blocks: many(SECTIONS_MAX + 1) }];
+  ok('a page of its own takes that many, and one more is refused by its name', jsonFieldProblem([{ ...onePast[0], blocks: many(SECTIONS_MAX) }], json('pages')) === null
+    && jsonFieldProblem(onePast, json('pages')) === `“Long story” has more than ${SECTIONS_MAX} sections, the most a page holds. Take one out, then save again.`, String(jsonFieldProblem(onePast, json('pages'))));
+  reset();
+  settingsOf(SALON).pages.push({ slug: 'long', title: 'Long story', blocks: many(SECTIONS_MAX) });
+  let r = await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'long', name: 'Long story', purpose: 'introduce' });
+  const stored = T.presence_saved_pages.find((x) => x.name === 'Long story');
+  eq('saving: every section is kept, counted and in its picture', [r.status, stored?.payload.blocks.length, r.body.data?.summary.sections, r.body.data?.outline.length], [201, SECTIONS_MAX, SECTIONS_MAX, SECTIONS_MAX]);
+  r = await agency(asMember(), 'GET', '/agency/pages');
+  eq('the list draws them all', [r.body.data[0].outline.length, r.body.data[0].summary.sections], [SECTIONS_MAX, SECTIONS_MAX]);
+  r = await land(BISTRO, { saved_id: stored.id, title: 'Long story', slug: 'long-story' });
+  const page = settingsOf(BISTRO).pages.find((p) => p.slug === 'long-story');
+  eq('adding: every section lands, the last one too, with the new name', [r.status, r.body.data?.sections, page?.blocks.length, page?.blocks.at(-1)?.body], [201, SECTIONS_MAX, SECTIONS_MAX, `Words of part ${SECTIONS_MAX} at Bistro Nine`]);
+
+  // its photos: the first ones as the page shows them, and how many stayed behind is said
+  reset();
+  const id = (i) => `9${String(i).padStart(7, '0')}-1111-4111-8111-111111111111`, n = MAX_LAYOUT_MEDIA + 3;
+  settingsOf(SALON).pages.push({ slug: 'wall', title: 'The wall', blocks: Array.from({ length: n }, (_, i) => ({ type: 'media', image_id: id(i) })).reduce((out, b, i) => { if (i % 8 === 0) out.push({ type: 'gallery', image_ids: [] }); out.at(-1).image_ids.push(b.image_id); return out; }, []) });
+  T.presence_media = Array.from({ length: n }, (_, i) => ({ id: id(n - 1 - i), site_id: SALON, storage_path: `presence-media/${SALON}/${n - 1 - i}.jpg`, mime: 'image/jpeg', alt_text: `Photo ${n - i}`, bytes: 1, deleted_at: null }));   // read back to front
+  r = await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'wall', name: 'The wall', purpose: 'show' });
+  const wall = T.presence_saved_pages.find((x) => x.name === 'The wall');
+  eq('its photos: the first ones in the page’s order, and how many stayed behind', [r.status, wall?.payload.media.map((m) => m.id), r.body.data?.photos_over], [201, Array.from({ length: MAX_LAYOUT_MEDIA }, (_, i) => id(i)), 3]);
+  r = await land(BISTRO, { saved_id: wall.id, title: 'The wall' });
+  eq('adding it says how many never came along', [r.status, r.body.data?.photos, r.body.data?.photos_over], [201, MAX_LAYOUT_MEDIA, 3]);
+  r = await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'Short', purpose: 'sell' });
+  ok('a page whose photos all fit says nothing of it', r.status === 201 && !('photos_over' in r.body.data));
+
+  // the old name is swapped by what was read, so a name that can't be read stops both, with nothing made
+  reset();
+  await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'Kept', purpose: 'sell' });
+  const kept = T.presence_saved_pages.find((x) => x.name === 'Kept').id;
+  down = 'presence_identity';
+  r = await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'Nameless', purpose: 'sell' });
+  ok('saving when the business’s name can’t be read: nothing is saved, and it says so', r.status === 502 && r.body.message === 'We couldn’t read that page just now. Nothing was saved.' && !T.presence_saved_pages.some((x) => x.name === 'Nameless'), JSON.stringify(r));
+  r = await land(BISTRO, { saved_id: kept, title: 'Services' });
+  ok('adding when this business’s name can’t be read: nothing lands with the old name in it', r.status === 502 && settingsOf(BISTRO).pages.length === 1 && T.presence_media.every((m) => m.site_id !== BISTRO), JSON.stringify(r.body).slice(0, 200));
 }
 
 const failed = results.filter((r) => !r).length;

@@ -24,7 +24,7 @@ const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
 import { fitHeadline, headFace, LONG_HEADLINE, type HeadFace } from './head_fit.ts';
-import { renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
+import { SOCIAL_LABELS, renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
 import { closedWords } from './closed_words.ts';
@@ -527,7 +527,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const { addr, tel, mail } = contactBits(c);
   const social = Object.entries(i.social || {}).map(([k, v]) => {
     const href = safeHref(v); if (!href) return '';
-    const label = k === 'x' ? 'X' : k === 'google_maps' ? 'Google Maps' : k[0].toUpperCase() + k.slice(1);
+    const label = SOCIAL_LABELS[k] || k[0].toUpperCase() + k.slice(1);   // builder item 1191: LinkedIn, not Linkedin
     return `<a href="${attr(href)}" rel="noopener">${esc(label)}</a>`;
   }).filter(Boolean).join(' · ');
   const closed = closedWords(loc0(c)), closedNotice = closed ? `<div class="notice" role="status">${esc(closed)}</div>` : '';   // builder item 1092: the booking form says the same words

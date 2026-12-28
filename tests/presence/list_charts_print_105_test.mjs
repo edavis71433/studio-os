@@ -103,8 +103,9 @@ const selects = (table) => db.log.filter((l) => l.method === 'GET' && l.url.star
   ok('Pipeline: on a phone Charts and Print wait behind the page header\'s ⋯ (builder item 165)', /<div class="dds-ph-more" id="phMore" popover>[^\n]*id="chartsBtn"[^\n]*id="printBtn"/.test(pipe));
   ok('Pipeline: Charts is remembered', /const CHARTS_KEY='dds-charts:pipeline';/.test(pipe));
   ok('Contacts: the charts repaint with the list (a search, a tag, Show more)', (contacts.match(/paintCharts\(\);\n\}/g) || []).length === 2);
-  ok('Contacts: Print first loads the rest of the view, up to 1,000 people', /for\(let i=0;i<10&&moreToLoad\(\);i\+\+\)/.test(contacts) && /if\(!r\.ok\|\|!takePage\(r,s\)\)break;/.test(contacts));
-  ok('Contacts: Show more and Print share one page-append', /if\(!takePage\(r,s\)\)\{renderListZone\(\);return;\}/.test(contacts));
+  // sales item 445: everyone in the view, or nothing (it stopped at 1,000 people, or at the first page it couldn't read); run in tests/e2e/contacts-whole-445.spec.ts
+  ok('Contacts: Print and Download read the whole view, or say it couldn’t be read', /if\(s\?s\.more:!haveAll\(\)\)\{/.test(contacts) && /const all=await readWhole\(\)\.catch\(\(\)=>false\);/.test(contacts));
+  ok('Contacts: Show more adds one page to the list', /if\(!takePage\(r,s\)\)\{renderListZone\(\);return;\}/.test(contacts));
   // builder item 165: the tools row follows the one page header; Charts and Print stay at the studio level
   ok('Contacts: the tools stay at the studio level with the rest of the header\'s tools', /\$\{studio\?`<button class="lbtn txt" id="saveView"[^`]*id="chartsBtn"[^`]*id="printBtn"/.test(contacts) && /const studio=!inClient\(\);/.test(contacts));
 }

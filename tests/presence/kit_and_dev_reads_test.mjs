@@ -75,7 +75,7 @@ const KIT = {
   theme_tokens: { accent: '#123456' }, seo_defaults: { seo_title_pattern: '' },
 };
 const kitWorld = () => ({
-  presence_offerings: [], presence_faqs: [], presence_voice: [], presence_settings: [{ site_id: SITE, industry_key: 'generic', category_order: [] }],
+  presence_offerings: [], presence_faqs: [], presence_brand_profile: [], presence_settings: [{ site_id: SITE, industry_key: 'generic', category_order: [] }],
   presence_dev_customizations: [{ site_id: SITE, theme_tokens: {}, custom_css: DEV.custom_css, custom_html: DEV.custom_html }],
   presence_change_events: [], presence_identity: [{ site_id: SITE, business_name: 'Maple Bakery' }],
 });
@@ -131,7 +131,7 @@ const LAYOUT = { v: 1, from_name: 'Old Shop', from_label: 'Old Shop', template_s
 }
 {
   db.reset({ presence_sites: [{ id: OTHER, template_slug: 'atelier' }], presence_offerings: [{ id: 'o1', site_id: OTHER, name: 'Loaf', category: 'Bread', description: '', price_text: '$5', sort_order: 0, is_visible: true, deleted_at: null }],
-    presence_faqs: [], presence_voice: [], presence_settings: [{ site_id: OTHER, industry_key: 'bakery', category_order: [] }], presence_dev_customizations: [], presence_identity: [{ site_id: OTHER, business_name: 'Loaf Co' }] });
+    presence_faqs: [], presence_brand_profile: [], presence_settings: [{ site_id: OTHER, industry_key: 'bakery', category_order: [] }], presence_dev_customizations: [], presence_identity: [{ site_id: OTHER, business_name: 'Loaf Co' }] });
   db.failMethod.set('presence_offerings', 'GET');
   ok('saving a site as a template, its services unreadable: it stops (was: a template with no services)', await quiet(() => ending(kitIo.kitFromSite(OTHER))) === 'ReadFailed');
   db.failMethod.delete('presence_offerings');

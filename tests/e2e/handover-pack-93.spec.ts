@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test';
-import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 
 // Sales item 93: a hand-over pack for a client who leaves. On a customer's record, More
 // → Hand-over pack downloads one zip (asked on the customer's own site) or emails the
@@ -68,6 +68,55 @@ test.describe('sales item 93 — the hand-over pack', () => {
     await expect(dlg.getByRole('alert')).toHaveText('We couldn’t gather everything for the pack just now, so nothing was downloaded. Try again in a moment.');
     await expect(dlg.getByRole('button', { name: 'Download the pack' })).toBeEnabled();
   });
+
+  // its box is a file of its own (handover-pack.js), so the page stays light: nobody waits for it, and nobody is left on nothing
+  test('the record: the box is fetched as More opens, by the keyboard too, and gives the keyboard back to More', async ({ page }) => {
+    const fetched: string[] = [];
+    page.on('request', (r) => { if (/handover-pack\.js/.test(r.url())) fetched.push(r.url()); });
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } } } });
+    await page.goto('/crm.html?client=site-juniper');
+    const more = page.locator('#act-more'), dlg = page.getByRole('dialog', { name: 'Hand-over pack for Juniper Floral Co.' });
+    await expect(more).toBeVisible();
+    await settled(page);
+    expect(fetched).toEqual([]);
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#act-handover')).toBeVisible();
+    await expect.poll(() => fetched.length).toBe(1);
+    await page.locator('#act-handover').focus();
+    await page.keyboard.press('Enter');
+    await expect(dlg).toBeVisible();
+    await expect(dlg.getByRole('heading', { name: 'Hand-over pack for Juniper Floral Co.' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    await expect(more).toBeFocused();
+    // a second time it is there already
+    await page.keyboard.press('Enter');
+    await page.locator('#act-handover').focus();
+    await page.keyboard.press('Enter');
+    await expect(dlg).toBeVisible();
+    expect(fetched).toHaveLength(1);
+  });
+
+  for (const [why, answer] of [['the connection drops', (route: Route) => route.abort()], ['another page comes in its place', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Sign in to the Wi-Fi</title>' })]] as Array<[string, (r: Route) => Promise<void>]>) {
+    test(`the record: when the box’s file doesn’t come (${why}), a press says so, and the next one opens it`, async ({ page }) => {
+      let lost = true;
+      await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } } } });
+      await page.route(/handover-pack\.js/, (route: Route) => (lost ? answer(route) : route.fallback()));
+      await page.goto('/crm.html?client=site-juniper');
+      const dlg = page.getByRole('dialog', { name: 'Hand-over pack for Juniper Floral Co.' });
+      await page.locator('#act-more').click();
+      await page.locator('#act-handover').click();
+      await expect(page.getByText('The hand-over pack couldn’t open just now. Check your connection and try again.')).toBeVisible();
+      await expect(dlg).toHaveCount(0);
+      await expect(page.locator('#act-more')).toBeEnabled();
+      lost = false;
+      await page.locator('#act-more').click();
+      await page.locator('#act-handover').click();
+      await expect(dlg).toBeVisible();
+      await expect(dlg.getByRole('listitem')).toHaveCount(6);
+    });
+  }
 
   // the pack holds no website for a customer whose own is with another host, or who has none: it is never offered as one
   for (const [state, says] of [['elsewhere', 'Making it changes nothing. Their website is with its own host, so its pages aren’t in it.'], ['workspace', 'Making it changes nothing.'], ['ours', 'Making it changes nothing: their site stays live until you pause it.']] as const) {

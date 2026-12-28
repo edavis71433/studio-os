@@ -164,6 +164,8 @@ eq('priorMonthIso: January → previous December', priorMonthIso(Date.parse('202
   eq('invoices: outstanding = sent + overdue (the donut hole)', iv.outstanding_cents, 115000);
   eq('invoices: counts follow the same buckets', [iv.paid_count, iv.sent_count, iv.overdue_count], [1, 1, 1]);
   eq('invoices: empty input → honest zeros', invoiceBuckets([], today, start).outstanding_cents, 0);
+  const apart = invoiceBuckets([{ status: 'open', amount_cents: 5000, due_date: '2026-07-01', not_sent: true }, { status: 'open', amount_cents: 2000, due_date: '2026-07-01', processing_since: '2026-07-16T00:00:00Z' }], today, start);
+  eq('invoices: one never sent counts nowhere, and one being paid is neither owed nor overdue (sales item 450)', [apart.sent_count, apart.overdue_count, apart.outstanding_cents, apart.processing_cents, apart.processing_count], [0, 0, 0, 2000, 1]);
 }
 
 // ── recentWins ──

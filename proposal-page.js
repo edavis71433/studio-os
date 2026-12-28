@@ -95,10 +95,10 @@
 
   // ── drawing ──
   // a piece of words: plain on the client's page; a place to type on the studio's
-  function W(o, path, value, ph, tag, cls, extra) {
+  function W(o, path, value, ph, tag, cls, extra, name) {
     const v = value == null ? '' : String(value);
     if (!o.edit) return v ? `<${tag}${cls ? ` class="${cls}"` : ''}${extra || ''}>${esc(v)}</${tag}>` : '';
-    return `<${tag}${cls ? ` class="${cls}"` : ''}${extra || ''} data-path="${esc(path)}" data-ph="${esc(ph || '')}" contenteditable="plaintext-only" spellcheck="true" role="textbox" aria-label="${esc(ph || 'Text')}">${esc(v)}</${tag}>`;
+    return `<${tag}${cls ? ` class="${cls}"` : ''}${extra || ''} data-path="${esc(path)}" data-ph="${esc(ph || '')}" contenteditable="plaintext-only" spellcheck="true" role="textbox" aria-label="${esc(name || ph || 'Text')}">${esc(v)}</${tag}>`;
   }
   const moneyIn = (path, cents, cls, label) => `<input class="pp-money${cls ? ' ' + cls : ''}" data-path="${esc(path)}" data-money="1" inputmode="decimal" aria-label="${esc(label || 'Price')}" value="${esc(((Number(cents) || 0) / 100).toString())}">`;
   const filled = (s) => !!String(s || '').trim();
@@ -131,7 +131,7 @@
     }
     if (s.kind === 'when') {
       const items = (s.items || []).map((it, k) => ({ it, k })).filter(({ it }) => o.edit || filled(it.text) || filled(it.date));
-      const lb = W(o, P('live_by'), s.live_by, 'Live by a date, like January 8', 'span', '');
+      const lb = W(o, P('live_by'), s.live_by, 'a date, like January 8', 'span', '', '', 'Live by a date, like January 8');   // sales item 507: the pill says Live by itself
       return `<section class="${cls}"${attrs}><div class="pp-in">${label(n, LABEL.when)}<div class="pp-when-head">${W(o, P('title'), s.title || (o.edit ? '' : whenHeading(s)), whenHeading(s), 'h2', 'pp-h')}${(filled(s.live_by) || o.edit) ? `<span class="pp-pill">${o.edit ? 'Live by ' : ''}${o.edit ? lb : esc('Live by ' + s.live_by)}</span>` : ''}</div><ol class="pp-track">${items.map(({ it, k }) => `<li data-item="${k}">${W(o, itemsPath(i, k, 'title'), it.title, 'Week 1', 'p', 'wk')}${W(o, itemsPath(i, k, 'date'), it.date, 'A date, like Dec 7', 'p', 'dt')}${W(o, itemsPath(i, k, 'text'), it.text, 'What happens', 'p', 'tx')}</li>`).join('')}</ol>${o.edit ? `<p><button type="button" class="pp-btn ghost pp-sm" data-act="add-item" data-in-sec="${i}">Add a step</button></p>` : ''}</div></section>`;
     }
     if (s.kind === 'letter') {

@@ -52,7 +52,7 @@ ok('wiring: /client/* dispatched (projects/report/messages/download/decide/respo
 ok('roster: handleStudioCustomers is studio-gated (isStudioSide else studioDenied)', /export async function handleStudioCustomers[\s\S]*?if \(!\(await isStudioSide\(jwt, site, principal\)\)\) return studioDenied/.test(cd));
 ok('roster: resolves customers from ACTIVE links on the operator’s OWN site (agency_site_id=eq.${site.id})', /presence_service_links\?agency_site_id=eq\.\$\{site\.id\}&status=eq\.active/.test(cd));
 ok('roster: reads the global clients table ONLY for ids proven to belong here (id=in.(clientIds))', /clients\?id=in\.\(\$\{clientIds\.join/.test(cd));
-ok('roster: returns one row per customer with a project id to route into delivery', /project_id: l\.project_id/.test(cd) && /byCustomer/.test(cd));
+ok('roster: returns one row per customer with the project that stands for them to route into delivery (driven in lead_project_452_test)', /project_id: p\.id/.test(cd) && /byCustomer/.test(cd));
 ok('roster: GET /studio/customers is wired', /route === '\/studio\/customers' && method === 'GET'\) return handleStudioCustomers\(/.test(idx));
 ok('migration: presence_service_links site-scoped, RLS, UNIQUE(project_id)', /create table if not exists public\.presence_service_links[\s\S]*?agency_site_id uuid not null references public\.presence_sites/.test(mig) && /presence_service_links_project_uq[\s\S]*?\(project_id\)/.test(mig) && /alter table public\.presence_service_links enable row level security/.test(mig));
 ok('migration: D3 support recent index added', /presence_support_site_recent_idx/.test(mig));
@@ -164,24 +164,32 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
       .every((p) => !/fromAltText/.test(read(`supabase/functions/presence/${p}`))));
   // Sales item 391: the Email box's own file list is the second one (lib/file_owners.ts). It names files to the studio's
   // people only, so it is held to that: nothing but the /sales/email route may use it, and a reviewer can't reach that route.
+  // Sales item 448: so does "Add a file" on a page for the studio's clients (lib/page_files.ts, from /agency/portal/pages only).
+  // Sales item 518: routes/assets.ts asks it whose the original is as a copy is made, and takes nothing else: numbers, no names.
   const { reviewerAllowed } = await import('../../supabase/functions/presence/routes/workspace.ts');
-  ok('F5: routes/assets.ts and the Email box’s file list are the ONLY modules in the whole function that opt in, and only /sales/email reads that list',
+  ok('F5: routes/assets.ts and the one list to pick from are the ONLY modules in the whole function that opt in, and only /sales/email and the studio’s own portal pages read that list',
     (() => {
       const dir = 'supabase/functions/presence';
       const files = [];
       const walk = (d) => { for (const e of Deno.readDirSync(new URL(`${d}/`, ROOT))) { if (e.isDirectory) walk(`${d}/${e.name}`); else if (e.name.endsWith('.ts')) files.push(`${d}/${e.name}`); } };
       walk(dir);
       const optIn = files.filter((f) => /fromAltText: true/.test(read(f)));
-      const readers = files.filter((f) => /(?:from|import\()\s*['"][^'"]*file_owners\.ts['"]/.test(read(f).replace(/^import type .*$/gm, '')));
+      const readersOf = (lib) => JSON.stringify(files.filter((f) => new RegExp(`(?:from|import\\()\\s*['"][^'"]*${lib}\\.ts['"]`).test(read(f).replace(/^import type .*$/gm, ''))).sort());
       return JSON.stringify(optIn.sort()) === JSON.stringify([`${dir}/lib/file_owners.ts`, `${dir}/routes/assets.ts`])
-        && JSON.stringify(readers) === JSON.stringify([`${dir}/routes/record_email.ts`]);
+        && readersOf('file_owners') === JSON.stringify([`${dir}/lib/page_files.ts`, `${dir}/routes/assets.ts`, `${dir}/routes/record_email.ts`])
+        && [...read(`${dir}/routes/assets.ts`).matchAll(/([^;\n]*)import\([^)]*file_owners\.ts/g)].map((m) => m[1].trim()).join() === 'const { originalOwners } = await'
+        && readersOf('page_files') === JSON.stringify([`${dir}/agency/routes.ts`]);
     })());
-  ok('F5: a client_reviewer reaches neither of the two (GET /assets, GET and POST /sales/email)',
-    !reviewerAllowed('/assets', 'GET') && !reviewerAllowed('/sales/email', 'GET') && !reviewerAllowed('/sales/email', 'POST'));
+  ok('F5: a client_reviewer reaches none of them (GET /assets, GET and POST /sales/email, GET and PUT /agency/portal/pages)',
+    !reviewerAllowed('/assets', 'GET') && !reviewerAllowed('/sales/email', 'GET') && !reviewerAllowed('/sales/email', 'POST')
+    && !reviewerAllowed('/agency/portal/pages', 'GET') && !reviewerAllowed('/agency/portal/pages/77777777-0000-4000-8000-000000000001', 'PUT'));
   ok('F4: every OTHER presence_service_links read still filters status=eq.active (the access-gating convention is intact)',
     ['lib/service_bridge.ts', 'routes/workspace.ts', 'routes/crm.ts', 'routes/client_delivery.ts', 'routes/project_comms.ts', 'routes/inbound_email.ts']
       .every((p) => (read(`supabase/functions/presence/${p}`).match(/presence_service_links\?[^`]*/g) || [])
         .filter((q) => /select=/.test(q))   // reads only; the upsert (?on_conflict=project_id) writes
+        // builder item 1039: but one, which asks whose a deleted project was. It opens nothing by itself: the customer it names is
+        // then asked for by customerOfThisStudio, which is what says whether this studio may see them
+        .filter((q, _i, all) => !(p === 'routes/crm.ts' && q.endsWith('?project_id=eq.${projectId}&agency_site_id=eq.${studioSiteId}&select=customer_client_id&limit=1') && all.filter((x) => x === q).length === 1))
         .every((q) => /status=eq\.active/.test(q))));
 }
 

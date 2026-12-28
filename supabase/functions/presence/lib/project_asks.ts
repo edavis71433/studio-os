@@ -20,8 +20,8 @@ export const isAskKind = (k: unknown): k is AskDoorKind => (ASK_KINDS as readonl
 /** What the list says an ask is: the five, plus the surveys made before them ("survey") and the
  *  one-question rating ("rating", lib/csat.ts). */
 export type AskKind = AskDoorKind | 'rating' | 'survey';
-/** Where an ask stands: waiting on them, or what came back. */
-export type AskState = 'waiting' | 'answered' | 'approved' | 'changes' | 'declined' | 'closed';
+/** Where an ask stands: waiting on them, what came back, or taken back by the studio before they answered. */
+export type AskState = 'waiting' | 'answered' | 'approved' | 'changes' | 'declined' | 'closed' | 'taken_back';
 
 /** A question asked through the door is a survey of one question under this key, in their words. */
 export const QUESTION_KEY = 'question';
@@ -74,8 +74,12 @@ export interface ClientAsk {
 }
 
 type ApprovalRow = { id?: unknown; subject_type?: unknown; subject_id?: unknown; title?: unknown; status?: unknown; due_date?: unknown; requested_at?: unknown; created_at?: unknown; decided_at?: unknown; decision_note?: unknown; last_reminded_at?: unknown; deleted_at?: unknown };
-type SurveyRow = { id?: unknown; title?: unknown; questions?: unknown; status?: unknown; created_at?: unknown; asked_at?: unknown; last_reminded_at?: unknown; deleted_at?: unknown };
+type SurveyRow = { id?: unknown; title?: unknown; questions?: unknown; status?: unknown; created_at?: unknown; updated_at?: unknown; asked_at?: unknown; last_reminded_at?: unknown; deleted_at?: unknown };
 type ResponseRow = { survey_id?: unknown; answers?: unknown; status?: unknown; submitted_at?: unknown; deleted_at?: unknown };
+
+/** Builder item 1062: an OK the studio took back, told from one a newer ask replaced by the time it was done. A question, a
+ *  survey or the questionnaire is closed instead, which nothing else does to one. Pure. */
+export const takenBack = (a: { status?: unknown; decided_at?: unknown } | null | undefined): boolean => a?.status === 'superseded' && !!a.decided_at;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const day = (v: unknown): string | null => { const s = String(v ?? '').slice(0, 10); return DAY.test(s) ? s : null; };
@@ -84,21 +88,21 @@ const DECIDED: Record<string, AskState> = { approved: 'approved', changes_reques
 
 /** The one list. `today` is the studio's own day (YYYY-MM-DD): an ask is overdue once a day past its
  *  date. A replaced approval (superseded: a newer ask for the same thing took its place) is left out,
- *  so is anything removed. What still waits on them comes first, newest first; then what came back,
+ *  so is anything removed; one the studio took back stays on it and says so. What still waits on them comes first, newest first; then what came back,
  *  newest answer first. Pure. */
 export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; responses: ResponseRow[]; after?: SurveyAnswer[] }, today: string): ClientAsk[] {
   const out: ClientAsk[] = [];
   for (const a of inp.approvals || []) {
     if (!a || a.deleted_at) continue;
     const status = String(a.status ?? '');
-    const state: AskState | null = status === 'pending' ? 'waiting' : DECIDED[status] || null;
-    if (!state) continue;   // superseded, or anything else: not an ask any more
+    const state: AskState | null = status === 'pending' ? 'waiting' : takenBack(a) ? 'taken_back' : DECIDED[status] || null;
+    if (!state) continue;   // replaced by a newer one, or anything else: not an ask any more
     const due = day(a.due_date);
     out.push({
       id: String(a.id), kind: approvalKind(a.subject_type), title: String(a.title ?? '').trim(), state,
       overdue: state === 'waiting' && !!due && due < today, due_date: due,
       asked_at: iso(a.requested_at) || iso(a.created_at), answered_at: state === 'waiting' ? null : iso(a.decided_at),
-      answer: state === 'waiting' ? '' : String(a.decision_note ?? '').trim(),
+      answer: state === 'waiting' || state === 'taken_back' ? '' : String(a.decision_note ?? '').trim(),
       ...(a.subject_type === 'deliverable' ? { file_id: a.subject_id ? String(a.subject_id) : null } : {}),
       ...(state === 'waiting' && remindedSince(a.last_reminded_at, a.requested_at || a.created_at) ? { reminded_at: iso(a.last_reminded_at) } : {}),
     });
@@ -114,12 +118,12 @@ export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; re
     const kind = surveyKind(s);
     const got = (bySurvey.get(String(s.id)) || []).slice().sort((x, y) => String(x.submitted_at ?? '').localeCompare(String(y.submitted_at ?? '')));
     const first = got[0];
-    const state: AskState = got.length ? 'answered' : s.status === 'active' ? 'waiting' : 'closed';
+    const state: AskState = got.length ? 'answered' : s.status === 'active' ? 'waiting' : s.status === 'closed' ? 'taken_back' : 'closed';
     const answers = (first?.answers && typeof first.answers === 'object' ? first.answers : {}) as Record<string, unknown>;
     const answer = kind === 'question' ? String(answers[QUESTION_KEY] ?? '').trim() : kind === 'rating' ? String(answers.csat ?? '').trim() : '';
     out.push({
       id: String(s.id), kind, title: String(s.title ?? '').trim(), state, overdue: false, due_date: null,
-      asked_at: iso(s.asked_at) || iso(s.created_at), answered_at: first ? iso(first.submitted_at) : null, answer,
+      asked_at: iso(s.asked_at) || iso(s.created_at), answered_at: first ? iso(first.submitted_at) : state === 'taken_back' ? iso(s.updated_at) : null, answer,
       ...(kind === 'questionnaire' || kind === 'survey' ? { answers: got.length } : {}),
       ...(state === 'waiting' && remindedSince(s.last_reminded_at, s.asked_at) ? { reminded_at: iso(s.last_reminded_at) } : {}),
     });

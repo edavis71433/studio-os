@@ -94,7 +94,9 @@ test.describe('builder 803: what needs them first, and what they came to do', ()
     const tops = await Promise.all(['#home-needs', '#hero-site', '#home-do', '#home-updates', '#home-projects', '#home-studio'].map((s) => top(page, s)));
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
     expect(tops[0]).toBeLessThan((page.viewportSize()?.height || 800) * 0.5);   // Needs you starts on the first screen
-    await expect(page.locator('#hero-site .hsub')).toHaveText('Marlow & Co is building it. Next: the 2 things that need you.');
+    // the list's own count, the unpaid deposit too (builder 1057: it said 2 over a list of 3)
+    await expect(page.locator('#needs-h')).toHaveText('Needs you · 3');
+    await expect(page.locator('#hero-site .hsub')).toHaveText('Marlow & Co is building it. Next: the 3 things that need you.');
   });
 
   test('a phone: a website read that fails leaves no empty card', async ({ page }) => {

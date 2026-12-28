@@ -16,7 +16,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=15","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","tools":"/presence-tools.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=18","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","social":"/social-links.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -867,7 +867,7 @@ function go(view, early) {
   if (view === "search") { loadSearch(); hbLoadBoardExtras("search"); mountSearchCard(); }
   if (view === "styles") paintStylesView();
   if (view === "business" && !TAB_ASKED.monitor) { TAB_ASKED.monitor = true; renderMonitorCard(); }
-  if (view === "business") voiceLoad();   // item 328
+  if (view === "business") { voiceLoad(); socialCard(); }   // items 328 and 1191
   if (view === "business") { TZ_SAID = null; readHoursBooking(); }   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
   // CP-2.5: the live proof warms on entry. Item 85: already on a drawn canvas (a section's
   // Edit, its cog, a double-click on a picture) nothing has changed, so nothing is drawn
@@ -6999,12 +6999,12 @@ async function ueDraftPages() {
   }
   return pages.map((p) => ({ ...p, html: html.get(p.path) }));
 }
-function ueRun(force) {
+function ueRun(force, byItself) {   // builder 1227: started by the publish card, it leaves words being typed on the page open
   if (!force && UE.result && UE.hash && UE.hash === ueHash()) return Promise.resolve(UE.result);
   if (UE.busy) return UE.busy;
   UE.busy = (async () => {
     await ueLoadScript();
-    try { await dcSavePendingEdits(); } catch (_) { /* the draft as last saved is read */ }
+    try { await dcSavePendingEdits(byItself); } catch (_) { /* the draft as last saved is read */ }
     // builder item 825: About's and Contact's own sections are drawn on those pages, so dcBuiltinForPath gives the page that holds them
     const pages = (await ueDraftPages()).map((p) => ({ ...p, title: p.name, own: p.title, of: p.kind === "page" ? "" : p.kind,
       slug: p.kind !== "page" || p.path === "/" ? "" : dcBuiltinForPath(p.path) || p.path.slice(1, -1) }));
@@ -7130,7 +7130,7 @@ function ueRitualRow() {
   const rev = el("button", "textact", "Review"); rev.type = "button"; rev.setAttribute("aria-label", "Review what would make the site usable by everyone");
   rev.addEventListener("click", () => { closeRitual(); openUsable(); }); li.appendChild(rev);
   ul.appendChild(li);
-  Promise.all([ueRun(), ueStored()]).then(([r]) => {
+  Promise.all([ueRun(false, true), ueStored()]).then(([r]) => {
     if (!li.isConnected) return;
     sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck(), r.read, r.pages);
     mark.className = "rit-ck ue-rit-ic" + (r.fix ? " bad" : r.missed.length ? "" : " ok");   // no green while it reads, when it doesn't finish, or with pages unread
@@ -7914,7 +7914,7 @@ function renderRitualLeft(rows) {
   box.appendChild(el("p", "blockprose", (stops.length === 1 ? "One thing to finish before this can publish." : `${stops.length} things to finish before this can publish.`) + " Your draft is safe meanwhile."));
   const ul = el("ul", "blocklist rit-left"); ul.id = "ritLeft";
   stops.forEach((r) => {
-    if (String(r.key).indexOf("check:") === 0) { const li = blockerLi({ field: r.field, message: r.title, at: r.at }); li.dataset.step = r.key; ul.appendChild(li); return; }
+    if (String(r.key).indexOf("check:") === 0) { const li = blockerLi({ field: r.field, message: r.title, at: r.at, go: r.go }); li.dataset.step = r.key; ul.appendChild(li); return; }
     const li = el("li"); li.dataset.step = r.key; li.appendChild(ritMark(false));
     const msg = el("span", "rit-msg"); msg.appendChild(document.createTextNode(r.title)); if (r.why) msg.appendChild(el("small", null, r.why)); li.appendChild(msg);
     (r.fix || []).forEach((fx) => {
@@ -7953,11 +7953,11 @@ function blockerLi(b) {
   if (studio && S.site) {
     const keep = el("button", "textact", "Keep them as they are"); keep.type = "button";
     keep.addEventListener("click", async () => {
-      if (!(await askYes("Keep the copied sections and photos as they are? They can then publish without changes.", { ok: "Keep them" }))) return;
+      if (!(await askYes("Keep the copied words and photos as they are? They can then publish without changes.", { ok: "Keep them" }))) return;
       try { await api("POST", "/agency/sites/" + encodeURIComponent(S.site.id) + "/copied", { keep: true }); toast("Kept as they are. They can publish now."); loadRitual(false); }
       catch (err) { toast(nice(err), true); }
     });
-    li.appendChild(keep);
+    li.className = "rit-two"; li.appendChild(keep);
   }
   return li;
 }
@@ -7965,7 +7965,10 @@ function blockerLi(b) {
 // nothing to do with copied sections; it opens the first of them now. A page's missing password
 // opens that page's settings, where it is set.
 function blockerOpen(b) {
-  const f = String(b.field || "");
+  const f = String(b.field || ""), to = String(b.go || "");
+  // builder item 1205: a copied service or question, a tab of the editor, or the page its set-up words are on
+  if (to[0] === "/") { location.href = withClient(to); return true; }
+  if (to) { if (!noteOpen(to)) { closeRitual(); go(to); } return true; }
   // builder item 439: a section named by its place (a note in square brackets, sample words) opens like a copied one
   if ((f === "copied" || f.indexOf("blocks.") === 0 || f.indexOf("page:") === 0) && b.at && Number.isInteger(b.at.index)) {
     const slug = String(b.at.page || ""), i = b.at.index;
@@ -9578,6 +9581,20 @@ function identityLoaded(field) {
   return true;   // a server from before item 559 names none: every box as it always was
 }
 /* ── initial load (identical fetches) ── */
+// Builder item 1192: every kind + New site offers, from the server's one list (lib/design_gallery.ts), and the saved
+// kind by its own name when it isn't on it: the box is never empty, and never says another kind than the saved one.
+// saved "": the settings couldn't be read, so it says that, never "Any other business".
+function fillKinds(sel, groups, saved) {
+  const opt = ([k, label]) => new Option(label, k);
+  if (Array.isArray(groups) && groups.length) sel.replaceChildren(...groups.map((g) => { const o = document.createElement("optgroup"); o.label = g.label; o.append(...g.kinds.map(opt)); return o; }));
+  if (![...sel.options].some((o) => o.value === saved)) { const w = saved.replace(/_/g, " ") || "Not loaded"; sel.prepend(opt([saved, w.charAt(0).toUpperCase() + w.slice(1)])); }
+  sel.value = saved;
+}
+// Builder item 1191: the Social links boxes are a file of its own, loaded the first time Business details opens; a website on another host has no footer of ours
+function socialCard() {
+  if (($("bizSocial").hidden = !!(S.site && S.site.edition === "monitor"))) return;
+  ddsPart("social").then(() => window.ddsSocial(), () => { $("socialHint").textContent = "Your social links couldn’t load just now. Open this tab again in a moment."; });
+}
 function fillSingles() {
   const i = S.identity || {};
   [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-opening_more","opening_more"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-booking_label","booking_label"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
@@ -9588,13 +9605,15 @@ function fillSingles() {
       n.readOnly = shut; n.classList.toggle("not-loaded", shut);
       if (shut) n.setAttribute("aria-readonly", "true"); else n.removeAttribute("aria-readonly");
     });
-  if ($("f-industry")) $("f-industry").value = (S.settings && S.settings.industry_key) || "generic";
+  const kind = $("f-industry"), st = S.settings || {};
+  if (kind) { fillKinds(kind, st.kinds, S.settingsLost ? "" : st.industry_key || "generic"); kind.disabled = !!S.settingsLost; }
   industryHint();
   paintTradeFields();
   if ($("f-gsv")) $("f-gsv").value = (S.settings && S.settings.google_site_verification) || "";
   if ($("f-bsv")) $("f-bsv").value = (S.settings && S.settings.bing_site_verification) || "";
   renderVisitSwitch();
   renderFootPrivacy();   // builder item 529
+  if (window.ddsSocial) window.ddsSocial();
   renderAiCrawlSwitch();
   const l = S.location || {};
   [["f-address_line1","address_line1"],["f-city","city"],["f-region","region"],["f-postal_code","postal_code"],["f-locphone","phone"]]
@@ -9660,7 +9679,7 @@ async function refreshAll() {
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.offeringsLost = off.lost; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
-  S.settings = set.data || {}; takePhotos(med.data);
+  S.settings = set.data || {}; S.settingsLost = set.lost; takePhotos(med.data);
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
   // null = no entitlement recorded → all features (studio_os default, unchanged).
@@ -11874,7 +11893,7 @@ function undoPagesBody(rec, from, to) {
 const UNDO_FIELD_WORDS = {
   business_name: "your business name", tagline: "your tagline", description: "your description", short_description: "your short description",
   story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
-  booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
+  booking_url: "your booking link", ordering_url: "your ordering link", social: "your social links", seo_title: "your title on Google", seo_description: "your description on Google",
   opening_more: "the second line at the top of Home", booking_label: "the words on your booking button",   // builder item 619
   hours: "your opening hours", timezone: "the time zone", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
   goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
@@ -12508,11 +12527,11 @@ let STK_ITEM = null;    // the block whose card is open, in BLOCK_SOLO's Blocks 
   });
 });
 // ── Phase O: industry selector — drives the template's vocabulary + schema ──
-// Item 93: a site starts as "General / other", whose words are plain (Services). While it
+// Item 93: a site starts as "Any other business", whose words are plain (Services). While it
 // is, the hint asks for the closest kind, since that choice sets the words and the looks.
 function industryHint() {
   const h = $("industryHint"), sel = $("f-industry"); if (!h || !sel) return;
-  h.textContent = sel.value === "generic"
+  h.textContent = sel.disabled ? notLoadedWords() : sel.value === "generic"
     ? "Which is closest? It sets the words your site and this editor use, like Menu, Services or Classes."
     : "Sets the words your site uses, like Menu or Services, and tells Google what you are. Applies when you next publish.";
 }

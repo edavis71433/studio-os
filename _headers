@@ -224,6 +224,9 @@
 # A site changed hands (new-owner.js, sales item 421): a customer's page loads it only when there's something to ask
 /new-owner.js
   Cache-Control: no-cache, must-revalidate
+# The hand-over pack's box (handover-pack.js, sales item 93): a customer's page loads it as its More menu opens
+/handover-pack.js
+  Cache-Control: no-cache, must-revalidate
 # The pitch pack's build box (prospects-pack.js): Prospects loads it on the first press
 /prospects-pack.js
   Cache-Control: no-cache, must-revalidate

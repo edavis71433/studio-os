@@ -36,9 +36,11 @@ export interface LeftRow {
   /** the publish check's field and place, so the editor's Fix opens the very place (presence-core.js blockerOpen) */
   field?: string;
   at?: { page: string; index: number };
+  /** builder item 1205: a copied service, question or part of the set-up, where it is changed */
+  go?: string;
   fix?: LeftFix[];
 }
-export interface LeftCheck { field: string; message: string; at?: { page: string; index: number } }
+export interface LeftCheck { field: string; message: string; at?: { page: string; index: number }; go?: string }
 export interface LeftFacts {
   /** the publish check's blockers and warnings on the draft (validateSnapshot plus the publish stops) */
   blockers: readonly LeftCheck[];
@@ -117,7 +119,7 @@ export function siteLeft(f: LeftFacts): LeftList {
   for (const b of blockers) {
     if (groupOf(String(b.field || '')) || seen.has(b.message)) continue;
     seen.add(b.message);
-    add({ key: `check:${n++}`, stage: 'golive', title: b.message, why: '', done: false, blocks: true, action: 'Fix', href: '#publish', field: String(b.field || ''), ...(b.at ? { at: b.at } : {}) });
+    add({ key: `check:${n++}`, stage: 'golive', title: b.message, why: '', done: false, blocks: true, action: 'Fix', href: '#publish', field: String(b.field || ''), ...(b.at ? { at: b.at } : {}), ...(b.go ? { go: b.go } : {}) });
   }
   // 2. the first publish
   const stopped = rows.some((r) => r.blocks && !r.done);

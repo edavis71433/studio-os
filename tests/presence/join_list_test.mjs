@@ -72,7 +72,7 @@ const ctx = { esc, attr, safeHref, formEndpoint: EP };
   const fx = fullFixture('business-classic');
   const files = await renderSnapshot(fx, { baseUrl: 'https://shop.example', formEndpoint: EP });
   const home = String(files['index.html']);
-  ok('on a published page the box carries the page’s sender, so it sends in the page with its ticket', home.includes(`action="${attr(EP)}"><input type="hidden" name="form_kind" value="signup">`) && home.includes(senderTag(EP)));
+  ok('on a published page the box carries the page’s sender, so it sends in the page with its ticket', home.includes(`action="${attr(EP)}"><input type="hidden" name="form_kind" value="signup">`) && home.includes(senderTag(EP, false)));
 }
 
 // ═══ B · joining ═══

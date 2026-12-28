@@ -18,6 +18,7 @@ import { packFor } from '../writer/pack.ts';
 import { ASSET_SPECS, VISUAL_KINDS, isVisualKind, VISUAL_HONESTY } from '../visual/contract.ts';
 import { brandSnapshotFrom, planGeneration, runVariations } from '../visual/generate.ts';
 import { imageModel, visualConfigured } from '../visual/model.ts';
+import { pictureRefused, pictureWorked } from '../visual/refusal.ts';
 import { saveVisualPlan, attachVariations, listVisualPlans, getVisualPlan, decideVisualPlan, promoteToLibrary, withPreviews } from '../visual/store.ts';
 import { checkAiCeiling, ceilingDenial, recordImageUsage } from '../commerce/metering.ts';
 
@@ -71,8 +72,9 @@ export async function handleVisualGenerate(req: Request, site: SiteRow, principa
   const run = await runVariations(plan, model, count);
   if (!run.ok) {
     await svc(`presence_visual_plans?id=eq.${row.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed' }) });
-    return json({ error: run.reason || 'failed', message: run.reason === 'not_available' ? NOT_AVAILABLE : 'That didn’t come through — nothing was saved. Please try again.' }, run.reason === 'not_available' ? 503 : 502, cors);
+    return await pictureRefused(site, run.refusal, 'make', cors);   // builder item 1091
   }
+  await pictureWorked(site);
   // builder item 746 (review L16 #10): only options really kept count, and are charged
   const kept = await attachVariations(site.id, row.id, run.images, run.model, plan.width, plan.height);
   if (!kept.length) {
@@ -105,7 +107,8 @@ async function regenerate(site: SiteRow, id: string, extraInstruction: string, c
   const subject = extraInstruction ? `${existing.brief}; ${extraInstruction}` : existing.brief;
   const plan = planGeneration({ kind: existing.kind, subject, brand: existing.brand_snapshot });
   const run = await runVariations(plan, model, count);
-  if (!run.ok) return json({ error: run.reason || 'failed', message: run.reason === 'not_available' ? NOT_AVAILABLE : 'That didn’t come through — your earlier options are untouched.' }, run.reason === 'not_available' ? 503 : 502, cors);
+  if (!run.ok) return await pictureRefused(site, run.refusal, extraInstruction ? 'change' : 'more', cors);   // builder item 1091
+  await pictureWorked(site);
   // builder item 746 (review L16 #10): "More options" answered success, and charged, with nothing stored
   const kept = await attachVariations(site.id, id, run.images, run.model, plan.width, plan.height);
   if (!kept.length) return json({ error: 'save_failed', message: 'The new options didn’t save, so nothing was charged. Your earlier options are untouched.' }, 502, cors);

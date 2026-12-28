@@ -181,15 +181,44 @@
       return Array.isArray(a) ? a.filter(function (r) { return r && r.label && typeof r.href === 'string' && SAFE_HREF.test(r.href); }).slice(0, 5) : [];
     } catch (_) { return []; }
   }
-  function pushRecent(label, href) {
+  // builder item 1063: whose place this is. The record page says who it shows and every other name it answers to
+  // (#pagehead's data-rec); an entry from ⌘K, or from before, only has its address to go by.
+  function recentRefs(r) {
+    if (r.who) return [r.who];
+    var out = []; String(r.href).replace(/[?&](client_id|client|contact|deal|project)=([0-9a-f-]{36})/gi, function (_, k, id) { out.push(k + ':' + id); });
+    return out;
+  }
+  function keepRecents(list) { try { localStorage.setItem(RECENTS_KEY, JSON.stringify(list.slice(0, 5))); } catch (_) { /* private mode: recents are a nicety, never load-bearing */ } }
+  // One place for each customer, the newest: two deals and a project of theirs took three, all under one name.
+  function pushRecent(label, href, refs) {
     label = String(label == null ? '' : label).trim(); href = String(href == null ? '' : href);
     if (!label || !SAFE_HREF.test(href)) return;
-    try {
-      var list = readRecents().filter(function (r) { return r.href !== href; });
-      list.unshift({ label: label, href: href, at: Date.now() });
-      localStorage.setItem(RECENTS_KEY, JSON.stringify(list.slice(0, 5)));
-    } catch (_) { /* private mode: recents are a nicety, never load-bearing */ }
+    var known = refs && refs.length ? refs : recentRefs({ href: href });
+    var list = readRecents().filter(function (r) { return r.href !== href && !recentRefs(r).some(function (x) { return known.indexOf(x) >= 0; }); });
+    list.unshift({ label: label, href: href, at: Date.now(), who: refs && refs[0] });
+    keepRecents(list);
   }
+  // …and a name leaves the list with its record: deleted, or gone with an import that was taken back, on this
+  // computer or by a teammate. Asked where the list is seen; an answer that doesn't come takes nothing off.
+  window.ddsRecentsGone = function () {
+    var list = readRecents(), of = [];
+    list.forEach(function (r) { of = of.concat(recentRefs(r)); });
+    if (!of.length) return Promise.resolve([]);
+    return api('/crm/recent?of=' + of.join(',')).then(function (r) {
+      var gone = (r && r.ok && r.body && r.body.data && r.body.data.gone) || [];
+      var out = list.filter(function (x) { var refs = recentRefs(x); return refs.length && refs.every(function (k) { return gone.indexOf(k) >= 0; }); }).map(function (x) { return x.href; });
+      if (!out.length) return out;
+      keepRecents(readRecents().filter(function (x) { return out.indexOf(x.href) < 0; }));
+      [].forEach.call(document.querySelectorAll('.dds-nav a.rec, #rail-recents a'), function (a) {
+        if (out.indexOf(a.getAttribute('href')) < 0) return;
+        var box = a.parentNode, next = a.nextElementSibling || a.previousElementSibling, head = box.querySelector('.grp');
+        if (a === document.activeElement && next && next.focus) next.focus();
+        a.remove();
+        if (head && !box.querySelector('a.rec') && head.textContent === 'Recent') head.remove();
+      });
+      return out;
+    }).catch(function () { return []; });
+  };
   // crm.html renders the record name into #pagehead (renderShell) — poll for it
   // once per record-open and cache {name, canonical record URL}. Read-only; no
   // crm.html change needed. 'Client' is renderShell's placeholder name — skip it.
@@ -205,7 +234,7 @@
     (function poll() {
       var h = document.getElementById('pagehead');
       var t = h && h.textContent ? h.textContent.trim() : '';
-      if (t && t !== 'Client') { pushRecent(t, href); return; }
+      if (t && t !== 'Client') { pushRecent(t, href, (h.getAttribute('data-rec') || '').split(',').filter(Boolean)); return; }
       if (++tries < 25) setTimeout(poll, 400);
     })();
   }
@@ -865,7 +894,7 @@
     function esc3(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function first(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
     function initials(n) { var w = String(n || '').trim().split(/\s+/).filter(Boolean); return (Array.from(w[0] || '?')[0] + (w.length > 1 ? Array.from(w[w.length - 1])[0] : '')).toUpperCase(); }
-    function key(ids) { var k = ['deal_id', 'contact_id', 'client_id']; for (var i = 0; i < k.length; i++) if (ids && ids[k[i]]) return k[i] + '=' + encodeURIComponent(ids[k[i]]); return ''; }
+    function key(ids) { return ['deal_id', 'contact_id', 'client_id'].filter(function (k) { return ids && ids[k]; }).map(function (k) { return k + '=' + encodeURIComponent(ids[k]); }).join('&'); }
     function style() {
       if (styled) return; styled = true;
       var st = document.createElement('style');
@@ -880,7 +909,7 @@
         + '.dm-t{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;min-width:0}.dm-t .dm-sr{align-self:auto}'
         + '.dm-f{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}'
         + '.dm-n{flex:1 1 220px;margin:0;display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.45;color:var(--soft,#5c5468)}.dm-n svg{flex:0 0 auto;margin-top:1px}.dm-n span{overflow-wrap:anywhere}'
-        + '.dm-go{font:inherit;font-size:14px;font-weight:600;border:0;border-radius:999px;padding:10px 22px;min-height:40px;background:var(--p,#5b3fa0);color:#fff;cursor:pointer;margin-left:auto}.dm-go:disabled{opacity:.65;cursor:default}'
+        + '.dm-go{font:inherit;font-size:14px;font-weight:600;border:0;border-radius:999px;padding:10px 22px;min-height:40px;background:var(--p,#5b3fa0);color:#fff;cursor:pointer;margin-left:auto}.dm-go:hover{color:#fff}.dm-go:disabled{opacity:.65;cursor:default}'
         + '.dm-err{margin:0;font-size:13px;color:var(--bad,#a3423a)}.dm-err:empty{display:none}.dm-hint{margin:0;font-size:12.5px;color:var(--soft,#5c5468)}'
         + '.dm-say{margin:0;font-size:13.5px;line-height:1.5;color:var(--soft,#5c5468)}.dm-say button{font:inherit;font-size:13px;font-weight:600;margin-left:6px;border:1px solid var(--line,#e6e1ee);border-radius:999px;padding:4px 12px;min-height:32px;background:var(--card,#fff);color:var(--ink,#1b1525);cursor:pointer}'
         // white on the dark theme's light purple reads 2.3:1: dark text on the filled parts
@@ -891,9 +920,9 @@
         + '@media (pointer:coarse){.dm-s,.dm-sr,.dm-go,.dm-say button{min-height:44px}}'
         // sales item 203: the files an email carries, as links
         + '.dm-fhint{margin:0;font-size:12.5px;color:var(--soft,#5c5468)}.dm-fhint[hidden]{display:none}'
-        + '.dm-files{display:flex;flex-direction:column;gap:6px}.dm-files[hidden]{display:none}.dm-fr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
+        + '.dm-files{display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}.dm-files[hidden]{display:none}.dm-fr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
         + '.dm-att{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line,#e6e1ee);border-radius:999px;padding:6px 12px;min-height:32px;background:var(--card,#fff);color:var(--ink,#1b1525);cursor:pointer}.dm-att:disabled{opacity:.6;cursor:default}'
-        + '.dm-fl{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.dm-fl:empty{display:none}.dm-fl li{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 6px 4px 12px;border-radius:999px;background:var(--p-soft,#efe9fa);color:var(--ink,#1b1525)}'
+        + '.dm-fl{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.dm-fl:empty{display:none}.dm-fl .dm-a{white-space:normal}.dm-fl li{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 6px 4px 12px;border-radius:16px;background:var(--p-soft,#efe9fa);color:var(--ink,#1b1525)}'
         + '.dm-fl button{font:inherit;font-size:15px;line-height:1;border:0;background:none;color:var(--soft,#5c5468);cursor:pointer;padding:2px 6px;border-radius:999px}'
         + '.dm-pick{border:1px solid var(--line,#e6e1ee);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;background:var(--card,#fff)}.dm-pick[hidden]{display:none}'
         + '.dm-pick input{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line,#e6e1ee);border-radius:9px}.dm-pick ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}'
@@ -905,8 +934,8 @@
         + '@media (pointer:coarse){.dm-track{min-height:44px}}';
       document.head.appendChild(st);
     }
-    // host: where the box draws. o: { req(path, method, body) → {ok, status, body}, ids: one of
-    // {deal_id} {contact_id} {client_id}, idp: the field ids' start (idp+'Subject', idp+'Body'),
+    // host: where the box draws. o: { req(path, method, body) → {ok, status, body}, ids: one or more of
+    // deal_id, contact_id, client_id, idp: the field ids' start (idp+'Subject', idp+'Body'),
     // values: {subject, body} typed before, focus: put the caret in it once drawn, onSent(data, firstName),
     // tools(row, {body, subj, form, go}): a page's own controls beside the saved replies (sales item 94's Draft it for me) }
     function open(host, o) {
@@ -949,9 +978,11 @@
         // sales item 203: files from Files or the computer, carried as links (the server checks each is this site's own)
         var files = [], maxFiles = Number(d.files_max) || 0, fl = form.querySelector('.dm-fl'), pick = form.querySelector('.dm-pick'), fin = form.querySelector('.dm-in');
         var kb = function (b) { b = Number(b) || 0; return b <= 0 ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; };
-        var theirFile = function (c) { return c + '’s file'; };   // sales item 391
+        // sales item 391: whose a file is. 518: a copy whose original is gone is nobody's to name
+        var lostFile = function (f) { return f.unknown || f.whose === 'unknown'; };
+        var whoseFile = function (f) { return lostFile(f) ? 'We can’t tell whose this is' : f.customer ? f.customer + '’s file' : ''; };
         function paintFiles() {
-          fl.innerHTML = files.map(function (f, i) { return '<li>' + esc3(f.name) + (kb(f.bytes) ? ' <span class="dm-a">' + kb(f.bytes) + '</span>' : '') + (f.customer ? ' <span class="dm-a">' + esc3(theirFile(f.customer)) + '</span>' : '') + '<button type="button" data-unfile="' + i + '" aria-label="Take ' + esc3(f.name) + ' off this email">×</button></li>'; }).join('');
+          fl.innerHTML = files.map(function (f, i) { return '<li><span>' + esc3(f.name) + (kb(f.bytes) ? ' <span class="dm-a">' + kb(f.bytes) + '</span>' : '') + (whoseFile(f) ? ' <span class="dm-a">' + esc3(whoseFile(f)) + '</span>' : '') + '</span><button type="button" data-unfile="' + i + '" aria-label="Take ' + esc3(f.name) + ' off this email">×</button></li>'; }).join('');
           form.querySelector('.dm-fhint').hidden = !files.length;
           Array.prototype.forEach.call(fl.querySelectorAll('[data-unfile]'), function (b) { b.onclick = function () { files.splice(Number(b.getAttribute('data-unfile')), 1); paintFiles(); form.querySelector('[data-att="files"]').focus(); }; });
         }
@@ -998,20 +1029,20 @@
             pick.innerHTML = '<input type="search" placeholder="Find a file" aria-label="Find a file in Files"><div class="dm-pl"></div>';
             var q = pick.querySelector('input'), box = pick.querySelector('.dm-pl'); letters();
             var part = function (title, rows) {
-              return rows.length ? '<p class="dm-ph">' + esc3(title) + '</p><ul>' + rows.slice(0, MOST).map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + (a.customer ? '<span class="dm-whose">' + esc3(theirFile(a.customer)) + '</span>' : '') + '</button></li>'; }).join('') + '</ul>'
+              return rows.length ? '<p class="dm-ph">' + esc3(title) + '</p><ul>' + rows.slice(0, MOST).map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + (a.customer ? '<span class="dm-whose">' + esc3(whoseFile(a)) + '</span>' : '') + '</button></li>'; }).join('') + '</ul>'
                 + (rows.length > MOST ? '<p class="dm-say">' + MOST + ' of ' + rows.length + ' shown. Type part of a name to find the rest.</p>' : '') : '';
             };
             var draw = function () {
               var t = q.value.trim().toLowerCase();
               var hit = all.filter(function (a) { return !t || finds(a.name, t); });
               var of = function (w) { return hit.filter(function (a) { return a.whose === w; }); };
-              var theirs = of('theirs'), ours = of('studio'), others = hit.filter(function (a) { return a.whose !== 'theirs' && a.whose !== 'studio'; });
+              var theirs = of('theirs'), ours = of('studio'), others = hit.filter(function (a) { return a.whose !== 'theirs' && a.whose !== 'studio'; }), lost = others.filter(lostFile);
               box.innerHTML = (part(whom ? whom + '’s files' : 'Their files', theirs) + part('Your own files', ours) || '<p class="dm-say">' + (t ? 'Nothing of theirs or yours by that name.' : 'No files of theirs or your own yet.') + '</p>')
-                + (others.length ? '<button type="button" class="dm-att dm-oth" aria-expanded="' + showOthers + '">' + (showOthers ? 'Hide' : 'Show') + ' other customers’ files (' + others.length + ')</button>' + (showOthers ? part('Other customers’ files', others) : '') : '')
+                + (others.length ? '<button type="button" class="dm-att dm-oth" aria-expanded="' + showOthers + '">' + (showOthers ? 'Hide' : 'Show') + (lost.length ? ' files that may be other customers’ (' : ' other customers’ files (') + others.length + ')</button>' + (showOthers ? part('Other customers’ files', others.filter(function (a) { return !lostFile(a); })) + part('We can’t tell whose these are', lost) : '') : '')
                 + (got.more ? '<p class="dm-say">These are your newest files. Older ones aren’t shown here.</p>' : '');
               var oth = box.querySelector('.dm-oth');
               if (oth) oth.onclick = function () { showOthers = !showOthers; draw(); var o2 = box.querySelector('.dm-oth'); o2.focus({ preventScroll: true }); if (showOthers) pick.scrollTop += o2.getBoundingClientRect().top - pick.getBoundingClientRect().top - 8; };   // the files just shown, in view
-              Array.prototype.forEach.call(box.querySelectorAll('[data-pickfile]'), function (b) { b.onclick = function () { var a = all.filter(function (x) { return x.id === b.getAttribute('data-pickfile'); })[0]; if (a) addFile({ media_id: a.id, name: a.name || 'A file', bytes: a.bytes, customer: a.customer || '' }); pick.hidden = true; form.querySelector('[data-att="files"]').focus(); }; });
+              Array.prototype.forEach.call(box.querySelectorAll('[data-pickfile]'), function (b) { b.onclick = function () { var a = all.filter(function (x) { return x.id === b.getAttribute('data-pickfile'); })[0]; if (a) addFile({ media_id: a.id, name: a.name || 'A file', bytes: a.bytes, customer: a.customer || '', unknown: lostFile(a) }); pick.hidden = true; form.querySelector('[data-att="files"]').focus(); }; });
             };
             q.addEventListener('input', draw); draw(); q.focus();
           }, function () { pick.innerHTML = '<p class="dm-say">Files couldn’t load just now.</p>'; });
@@ -1043,7 +1074,9 @@
           var one = list.length === 1, n = function (f) { return '“' + (f.name || 'A file') + '”'; };
           var ask = window.ddsConfirm || (window.ddsKit && window.ddsKit.confirm);
           if (!ask) return Promise.resolve(false);
-          return ask({ title: one ? 'This is ' + theirFile(list[0].customer) : 'These files are other customers’', text: (one ? n(list[0]) + ' would go to ' + (to.name || to.email) + '.' : list.map(function (f) { return n(f) + ' is ' + theirFile(f.customer) + '.'; }).join(' ')) + ' Send ' + (one ? 'it' : 'them') + ' anyway?', yes: 'Send ' + (one ? 'it' : 'them') + ' anyway', no: 'Don’t send' });
+          var lost = list.some(lostFile), whom = ' would go to ' + (to.name || to.email) + '.';
+          return ask({ title: !one ? 'These files ' + (lost ? 'may be' : 'are') + ' other customers’' : lost ? 'We can’t tell whose file this is' : 'This is ' + whoseFile(list[0]),
+            text: (!one ? list.map(function (f) { return lostFile(f) ? 'We can’t tell whose ' + n(f) + ' is.' : n(f) + ' is ' + whoseFile(f) + '.'; }).join(' ') : lost ? n(list[0]) + ' may be another customer’s. It' + whom : n(list[0]) + whom) + ' Send ' + (one ? 'it' : 'them') + ' anyway?', yes: 'Send ' + (one ? 'it' : 'them') + ' anyway', no: 'Don’t send' });
         }
         function send(okFiles) {
           if (go.disabled) return;
@@ -1971,7 +2004,7 @@
         if (b.getAttribute('data-sec') === 'customers') {
           var cs = null; (nav || []).forEach(function (x) { if (x.key === 'customers') cs = x; });
           var m0 = sec.querySelector('.menu');
-          if (cs && m0) m0.innerHTML = sectionMenuHtml(cs, activeItemKey(location.pathname, nav));
+          if (cs && m0) { m0.innerHTML = sectionMenuHtml(cs, activeItemKey(location.pathname, nav)); if (m0.querySelector('a.rec')) window.ddsRecentsGone(); }
         }
         sec.classList.add('open'); b.setAttribute('aria-expanded', 'true');
         if (focusFirst) { var f = sec.querySelector('.menu a'); if (f) f.focus(); }
@@ -2442,7 +2475,7 @@
   // Studio level: the needs-you rows (one per thing, money first) + the feed's news.
   function studioBellRows(d, ny) {
     // builder list item 126: a client site's new enquiries fold into one line in the bell,
-    // naming the site, the number and one link ("3 new enquiries on Bacchus Kitchen");
+    // naming the site, the number and one link ("3 new enquiries on Juniper Kitchen");
     // Home keeps a row for each, with its own Reply
     var all = (ny.rows || []).concat(ny.rest || []), bySite = {}, folded = {}, needs = [];
     all.forEach(function (n) { if (n && n.kind === 'enquiry' && n.site_id) (bySite[n.site_id] = bySite[n.site_id] || []).push(n); });
@@ -2459,7 +2492,7 @@
     var news = shapeBellRows({ notices: (d.notices || []).filter(function (n) { return n.tier === 'update'; }) }, false);
     // builder list item 47: news per client site, each naming the site and opening the right
     // place inside it; the server carries ?client=. Item 126: the server folds repeats and
-    // words each line (title), and names its one link (link): "3 new bookings on Bacchus Kitchen"
+    // words each line (title), and names its one link (link): "3 new bookings on Juniper Kitchen"
     var perSite = (ny.news || []).map(function (n) {
       return { id: 'news:' + String(n.id || n.site_id + ':' + n.kind), at: n.at || '', href: n.href || ('/today.html?client=' + encodeURIComponent(n.site_id)), title: n.title || ((n.name ? n.name + ' — ' : '') + (n.headline || '')), sub: n.title ? (n.sub || '') : (n.body || ''), go: n.link || '', tier: 'update', priority: false, clearable: false };
     });
@@ -3697,6 +3730,7 @@
     if (pendingBell !== null) { setAttention(Number(pendingBell)); pendingBell = null; }
     else if (!keptAt && studioTotals() && CTX.attention_stale) setTimeout(function () { if (!bellFromPage()) readStudioTotal(false); }, 1200);
     try { trackCrmRecent(); } catch (_) { /* recents are best-effort */ }
+    if (document.querySelector('.dds-nav .sec.open a.rec')) window.ddsRecentsGone();   // the menu of the section you are in is open from the start
     // PERF: /portal/context is the single most expensive boot read (~17
     // queries incl. 3× auth). The shell already has it — publish it so
     // a page can reuse it instead of firing an identical second request.

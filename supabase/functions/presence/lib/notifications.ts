@@ -39,8 +39,16 @@ export function notifHref(kind: string, projectId: string | null, detail: Record
   }
 }
 
+/** What a studio put right on a project, kept in its history under the kind 'note' and never shown to the client
+ *  (builder items 1072 and 1062). */
+const PUT_RIGHT: Record<string, string> = {
+  step_off: 'A step was taken off', step_back: 'A step was put back',
+  ask_off: 'What was asked of the client was taken back', ask_back: 'What was taken back was asked of the client again',
+};
+
 /** A short human label for an activity event. Pure. */
-export function notifLabel(kind: string): string {
+export function notifLabel(kind: string, detail?: Record<string, unknown> | null): string {
+  if (kind === 'note' && PUT_RIGHT[String(detail?.did ?? '')]) return PUT_RIGHT[String(detail!.did)];
   const m: Record<string, string> = {
     project_created: 'Project started',
     status_change: 'Project status changed',

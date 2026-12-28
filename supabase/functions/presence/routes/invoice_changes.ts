@@ -217,7 +217,9 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // as sent, and the reminder sweep's net then made it a live pay link.
   if (amountChanges && (inv.stripe_url || inv.first_sent_at)) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
   const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges || 'lines' in v.patch ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}${sameLink(inv)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
-  const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+  let up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }).catch(() => ({ ok: false, status: 0, json: null, text: '' }));
+  // sales item 468: saved, and only the answer got lost. "Nothing changed" wasn't so, and the client never heard of the new date. Its moment is this save's own
+  if (!up.ok && (up.status === 0 || up.status >= 500)) { const now = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(patch.updated_at))}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}&limit=1`).catch(() => null); if (now?.ok && rows(now)[0]) up = now; }
   if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen', 'send_on_due']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed while you were editing it (it may have been paid). Reload and take another look.' }, 409, cors);
@@ -245,7 +247,9 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   const no = invoiceNo(inv.number);
   // the deal's history keeps each change, old and new
   const { dealEvent } = await import('./sales.ts');
-  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, { detail: { invoice_id: id, number: inv.number ?? null, purpose: String(inv.purpose || 'service'), amount_cents: Math.round(Number(updated.amount_cents) || 0), changes: v.changes, words: told } });
+  // (sales item 468: written again when no answer came, one line under its own id: a late fee's days count from a due date's change)
+  const line = { id: crypto.randomUUID(), detail: { invoice_id: id, number: inv.number ?? null, purpose: String(inv.purpose || 'service'), amount_cents: Math.round(Number(updated.amount_cents) || 0), changes: v.changes, words: told } };
+  if (inv.deal_id && !(await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, line))) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, line);
   // one already sent goes again, as corrected, with the same number
   let resent = false;
   if (wasSent(inv) && b.resend !== false && updated.stripe_url && inv.deal_id) {

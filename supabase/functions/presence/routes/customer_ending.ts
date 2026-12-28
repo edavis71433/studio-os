@@ -7,6 +7,8 @@
 //   retainer   every retainer on their deals cancelled at the end of the period already paid for;
 //              one they never approved has its link switched off
 //   recurring  every recurring invoice stopped
+//              (either of these two: a job of one of their other people is named with that person, and
+//              ended or left running by a press of its own, never by the first press, sales item 453)
 //   report     their monthly report off, and the reminders about what waits for them off
 //   pack       their hand-over pack emailed (routes/handover_pack.ts), or handed over another way
 //   site       their website stays up until the day: builder item 534's "Client is leaving" on
@@ -25,7 +27,8 @@
 //   POST   /sales/customers/:id/ending/:step    { how } press one step's button
 // Before migration 0395 there's nowhere to keep it, and it says so.
 import { json } from '../../_shared/http.ts';
-import { dealsOfCustomer } from '../lib/customer_invoices.ts';
+import { dealsOfCustomer, dealsOfCustomerForStudio, nobodySignsIn } from '../lib/customer_invoices.ts';
+import { ownPeople } from '../lib/own_person.ts';
 import { mustRows, ReadFailed, svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { tableMissing as missingTable } from '../lib/table_missing.ts';   // builder item 868
@@ -34,6 +37,7 @@ import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../
 import { normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { shortDay, longDay } from '../lib/client_leaving.ts';
+import { TRASH_DAYS } from '../lib/site_trash.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { stripeConfigured, cancelSubscriptionAtPeriodEnd, deactivatePaymentLink } from '../commerce/stripe.ts';
 import { mergeRetainerState, retainerSubscriptionIds, cancelRetainerSubscriptions, updateRetainer, type RetainerState } from '../commerce/retainers.ts';
@@ -70,14 +74,15 @@ export interface EndingRow {
 export interface EndingFacts {
   /** the studio's zone (builder item 735): a moment on the list is said as its day there */
   tz?: string;
+  /** whose, on any of these three: the name of one of their people whose own job it is on (sales item 453), '' for theirs */
   /** their invoices: on their deals, or naming them */
-  invoices: Array<{ id: string; number?: number | null; title?: string | null; amount_cents?: number | null; status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null; deal_id?: string | null }>;
+  invoices: Array<{ id: string; number?: number | null; title?: string | null; amount_cents?: number | null; status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null; deal_id?: string | null; whose?: string }>;
   /** the deal a final invoice goes on (their newest that made them a customer, else their newest), null: they have none */
   bill_deal: string | null;
-  retainers: Array<{ deal_id: string; title: string; status: string; amount_cents: number; interval: string; ends_at?: string | null; extras: number }>;
-  recurring: Array<{ id: string; deal_id: string; title: string; status: string }>;
+  retainers: Array<{ deal_id: string; title: string; status: string; amount_cents: number; interval: string; ends_at?: string | null; extras: number; whose?: string }>;
+  recurring: Array<{ id: string; deal_id: string; title: string; status: string; whose?: string }>;
   /** their workspace (one per customer record): a website of ours (hosted), or not */
-  workspace: { id: string; hosted: boolean } | null;
+  workspace: { id: string; hosted: boolean; published?: boolean; offline?: boolean } | null;
   /** their workspace on the studio's Sites list, and its last day there (builder item 534); null: not on it */
   on_list: { status: string; leaving_until: string | null } | null;
   /** the studio's switch for invoice reminders, and whether they are in the Trash, where none goes: null when not read */
@@ -91,7 +96,8 @@ export interface EndingFacts {
   /** the steps whose read failed: they are never ticked, or pressed, on a guess (sales item 388) */
   unread?: Partial<Record<EndingStepKey, true>>;
 }
-export interface StepButton { how: string; label: string; href?: string; confirm?: string }
+/** `day`: the button wants a day picked beside it, sent as `until` (sales item 467). */
+export interface StepButton { how: string; label: string; href?: string; confirm?: string; day?: boolean }
 export interface StepView { key: EndingStepKey; title: string; done: boolean; none: boolean; words: string; buttons: StepButton[] }
 
 const money = (cents: unknown) => '$' + ((Number(cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: (Number(cents) || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -106,6 +112,8 @@ export function addDays(day: string, n: number): string {
 const sentInvoice = (i: { status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null }) =>
   !!(i.first_sent_at || i.stripe_url || Number(i.link_gen) > 0 || i.processing_since);
 
+const OFF = 'Their website is offline.', SITES_SAYS = 'Sites says so, and tells you when their domain moves to its new host.';
+
 /** Why a last day can't be kept, in a sentence, or null when it can. `today` is YYYY-MM-DD. Pure. */
 export function lastDayProblem(day: unknown, today: string): string | null {
   const d = String(day ?? '').trim();
@@ -115,10 +123,21 @@ export function lastDayProblem(day: unknown, today: string): string | null {
   return null;
 }
 
+// Sales item 453: somebody else's plan or recurring invoice, told apart from theirs and pressed by its own id
+/** What was left running on a step, by id. */
+const keptOn = (m?: StepMark | null) => new Set((Array.isArray(m?.kept) ? m!.kept as unknown[] : []).map(String));
+const brief = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+/** "Robin Helper’s Side job", short enough for a button. */
+const theirsBrief = (r: { whose?: string; title?: string }, none: string) => `${brief(r.whose || '', 26)}’s ${brief(r.title || none, 30)}`;
+const own = (r: { whose?: string }) => (r.whose ? `${r.whose}’s own, ` : '');
+const leftWords = (rs: Array<{ whose?: string; title?: string }>, none: string) => rs.map((r) => `${own(r)}${r.title || none}, keeps running, as you said.`);
+const runsOn = (r: EndingFacts['retainers'][number]) => (r.status !== 'canceled' && !r.ends_at) || r.extras > 0;
+const goesOut = (r: EndingFacts['recurring'][number]) => r.status === 'active' || r.status === 'paused';
+
 /** The list, one line per step: done or not, nothing to do, its words and its buttons. Pure. */
-export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
+export function endingSteps(e: EndingRow, f: EndingFacts, today = ''): StepView[] {   // `today`: the studio's own day, which tells a last day still ahead from one gone by
   const marks = e.steps || {};
-  const when = shortDay(e.last_day);
+  const when = shortDay(e.last_day), over = !!today && today > e.last_day;
   const view = (key: EndingStepKey, done: boolean, none: boolean, words: string, buttons: StepButton[] = []): StepView => ({ key, title: STEP_TITLES[key], done, none, words, buttons: done ? [] : buttons });
   const out: StepView[] = [];
   const unread = f.unread || {}, UNREAD = 'We couldn’t read this just now, so we can’t say if it’s done. Refresh to check again.';
@@ -126,11 +145,12 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   // ── the final invoice ──
   if (unread.invoice) out.push(view('invoice', false, false, UNREAD));
   else {
-    const since = f.invoices.filter((i) => i.first_sent_at && String(i.first_sent_at) >= String(e.started_at)).sort((a, b) => String(b.first_sent_at).localeCompare(String(a.first_sent_at)))[0];
+    const theirs = f.invoices.filter((i) => !i.whose);   // one on another person's own job isn't their final invoice, though it is in what they owe
+    const since = theirs.filter((i) => i.first_sent_at && String(i.first_sent_at) >= String(e.started_at)).sort((a, b) => String(b.first_sent_at).localeCompare(String(a.first_sent_at)))[0];
     // sales item 393: a payment on its way isn't waiting to be paid; it is said on its own, as the portal does
     const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i) && !i.processing_since);
     const way = f.invoices.filter((i) => String(i.status || 'open') === 'open' && i.processing_since).reduce((n, i) => n + (Number(i.amount_cents) || 0), 0);
-    const draft = f.invoices.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
+    const draft = theirs.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
     const owed = (open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${[money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0)) + '.', remindWordsAll(f.invoice_reminders, f.in_trash, open.map((i) => (f.reminders_held ? f.reminders_held[i.id] ?? null : '')))].filter(Boolean).join(' ')}` : '') + (way > 0 ? ` A payment of ${money(way)} is on its way.` : '');
     if (since) out.push(view('invoice', true, false, `${invName(since)} went ${dayWords(since.first_sent_at, f.tz)}.${owed}`));
     else if (marks.invoice?.how === 'nothing') out.push(view('invoice', true, false, `You said there’s nothing more to bill.${owed}`));
@@ -149,20 +169,24 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   if (unread.retainer) out.push(view('retainer', false, false, UNREAD));
   else {
     const live = f.retainers.filter((r) => r.status !== 'canceled' || r.extras > 0);
-    const running = live.filter((r) => (!r.ends_at && r.status !== 'canceled') || r.extras > 0);
+    const left = keptOn(marks.retainer), ends = live.filter(runsOn), running = ends.filter((r) => !r.whose), apart = ends.filter((r) => r.whose && !left.has(r.deal_id));
     const ending = live.filter((r) => !!r.ends_at && r.status !== 'canceled' && !r.extras);
     const per = (r: { interval: string }) => (r.interval === 'year' ? 'a year' : 'a month');
     if (!live.length) out.push(view('retainer', true, true, f.retainers.length ? 'Every retainer is cancelled.' : 'No retainer.'));
     else {
-      const endWords = ending.map((r) => `${r.title || 'Their retainer'} ends ${dayWords(r.ends_at, f.tz)}, then nothing more is charged.`).join(' ');
-      if (!running.length) out.push(view('retainer', true, false, endWords));
+      const endWords = [...ending.map((r) => `${r.title || 'Their retainer'} ends ${dayWords(r.ends_at, f.tz)}, then nothing more is charged.`), ...leftWords(ends.filter((r) => r.whose && left.has(r.deal_id)), 'a retainer')].join(' ');
+      if (!running.length && !apart.length) out.push(view('retainer', true, false, endWords));
       else {
-        const runWords = running.map((r) => `${r.title || 'Their retainer'}, ${money(r.amount_cents)} ${per(r)}${r.status === 'pending' ? ', waiting for their approval' : r.status === 'past_due' ? ', its last charge failed' : ''}${r.extras > 0 ? (r.status === 'canceled' || r.ends_at ? ', a second approval of it still charging' : ', and a second approval of it') : ''}`).join('; ');
-        const onlyLinks = running.every((r) => r.status === 'pending');
-        out.push(view('retainer', false, false, `Still running: ${runWords}.${endWords ? ' ' + endWords : ''}`, [{
-          how: 'end', label: onlyLinks ? 'Switch the approval link off' : 'Cancel at the period’s end',
-          confirm: onlyLinks ? 'Their approval link stops working, so it can never start charging. Nothing has been charged.' : 'It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded. It can’t be undone; a new retainer would need their approval again.',
-        }]));
+        const runWords = [...running, ...apart].map((r) => `${own(r)}${r.title || 'Their retainer'}, ${money(r.amount_cents)} ${per(r)}${r.status === 'pending' ? ', waiting for their approval' : r.status === 'past_due' ? ', its last charge failed' : ''}${r.extras > 0 ? (r.status === 'canceled' || r.ends_at ? ', a second approval of it still charging' : ', and a second approval of it') : ''}`).join('; ');
+        const ask = (onlyLinks: boolean) => (onlyLinks ? 'Their approval link stops working, so it can never start charging. Nothing has been charged.' : 'It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded. It can’t be undone; a new retainer would need their approval again.');
+        const onlyLinks = running.every((r) => r.status === 'pending'), named = apart.length ? (running.length === 1 ? brief(running[0].title || 'their retainer', 40) : 'their own') : '';
+        out.push(view('retainer', false, false, `Still running: ${runWords}.${endWords ? ' ' + endWords : ''}`, [
+          ...(running.length ? [{ how: `end:${running.map((r) => r.deal_id)}`, label: onlyLinks ? `Switch the approval link off${named ? ` for ${named}` : ''}` : `Cancel ${named ? named + ' ' : ''}at the period’s end`, confirm: ask(onlyLinks) }] : []),
+          ...apart.flatMap((r) => [
+            { how: `end:${r.deal_id}`, label: r.status === 'pending' ? `Switch off the link for ${theirsBrief(r, 'retainer')}` : `Cancel ${theirsBrief(r, 'retainer')}${running.length ? ' too' : ''}`, confirm: `This one is ${r.whose}’s own. ${ask(r.status === 'pending')}` },
+            { how: `keep:${r.deal_id}`, label: `Leave ${theirsBrief(r, 'retainer')} running` },
+          ]),
+        ]));
       }
     }
   }
@@ -170,11 +194,16 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   // ── recurring invoices ──
   if (unread.recurring) out.push(view('recurring', false, false, UNREAD));
   else {
-    const running = f.recurring.filter((r) => r.status === 'active' || r.status === 'paused');
-    if (!running.length) out.push(view('recurring', true, !marks.recurring, marks.recurring ? 'Stopped. No more invoices go out on a schedule.' : 'No recurring invoices.'));
-    else out.push(view('recurring', false, false, `${plural(running.length, 'recurring invoice still runs', 'recurring invoices still run')}: ${running.map((r) => r.title || 'Recurring invoice').join(', ')}.`, [{
-      how: 'stop', label: running.length === 1 ? 'Stop it' : 'Stop them', confirm: 'No more invoices go out on a schedule. Invoices already sent stay as they are.',
-    }]));
+    const left = keptOn(marks.recurring), going = f.recurring.filter(goesOut), running = going.filter((r) => !r.whose), apart = going.filter((r) => r.whose && !left.has(r.id));
+    const stopped = !!marks.recurring && marks.recurring.how !== 'keep', stay = leftWords(going.filter((r) => r.whose && left.has(r.id)), 'a recurring invoice').join(' ');
+    if (!running.length && !apart.length) out.push(view('recurring', true, !stopped && !stay, stay ? `${stopped ? 'Stopped. ' : ''}${stay}` : stopped ? 'Stopped. No more invoices go out on a schedule.' : 'No recurring invoices.'));
+    else out.push(view('recurring', false, false, `${plural(running.length + apart.length, 'recurring invoice still runs', 'recurring invoices still run')}: ${apart.length ? [...running, ...apart].map((r) => `${own(r)}${r.title || 'Recurring invoice'}`).join('; ') : running.map((r) => r.title || 'Recurring invoice').join(', ')}.${stay ? ' ' + stay : ''}`, [
+      ...(running.length ? [{ how: `stop:${running.map((r) => r.id)}`, label: running.length > 1 ? (apart.length ? 'Stop their own' : 'Stop them') : apart.length ? `Stop ${brief(running[0].title || 'their own', 40)}` : 'Stop it', confirm: 'No more invoices go out on a schedule. Invoices already sent stay as they are.' }] : []),
+      ...apart.flatMap((r) => [
+        { how: `stop:${r.id}`, label: `Stop ${theirsBrief(r, 'recurring invoice')}${running.length ? ' too' : ''}`, confirm: `This one is ${r.whose}’s own. No more invoices go out on its schedule. Invoices already sent stay as they are.` },
+        { how: `keep:${r.id}`, label: `Leave ${theirsBrief(r, 'recurring invoice')} running` },
+      ]),
+    ]));
   }
 
   // ── the monthly report and the reminders ── (the portal's step is unread only when their workspace is)
@@ -203,19 +232,36 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   }
 
   // ── the website stays up until the day (builder item 534) ──
+  // a website taken offline on Sites already is never said to be up, or to stay up
+  const made = f.workspace?.published !== false, off = made && !!f.workspace?.offline, up = made && !off;
   if (nothingHere || f.workspace?.hosted === false) out.push(view('site', true, true, 'No website of yours to keep up.'));
   else if (unread.site) out.push(view('site', false, false, UNREAD));
   else if (!f.on_list) out.push(view('site', true, true, 'Their website isn’t on your Sites list, so there’s nothing to keep up from here.'));
   else if (f.on_list.status === 'trashed') out.push(view('site', true, true, 'Their website is already in the Trash.'));
-  else if (f.on_list.leaving_until === e.last_day) out.push(view('site', true, false, `It stays up until ${when}. Sites says so, and tells you when their domain moves to its new host.`));
+  // sales item 467: once the day has passed there is nothing left to keep up until; the step asks what becomes of the
+  // website, and each answer finishes it. It asked for the day gone by, which Sites refuses, for good.
+  else if (over && f.on_list.leaving_until && f.on_list.leaving_until >= e.last_day) out.push(view('site', true, false, f.on_list.leaving_until >= today
+    ? `${off ? OFF : `It stays up until ${shortDay(f.on_list.leaving_until)}.`} ${SITES_SAYS}`
+    : `${off ? OFF : `It stayed up until ${shortDay(f.on_list.leaving_until)}.`} Sites tells you when it can go to the Trash.`));
+  else if (over && marks.site?.how === 'leave' && marks.site.for === e.last_day) out.push(view('site', true, false, up ? 'You left it up as it is.' : 'You left it as it is.'));
+  else if (over) {
+    out.push(view('site', false, false, up ? 'Their website is still up. Move it to the Trash, keep it up until a later day, or leave it as it is.' : `Their website ${made ? 'is offline' : 'was never published'}, and it’s still on Sites. Move it to the Trash, or leave it as it is.`, [
+      { how: 'trash', label: 'Move it to the Trash', confirm: `${up ? 'It goes offline now: visitors see a short “temporarily offline” page, and its owner is emailed. ' : made ? 'Its owner is emailed. ' : ''}You can restore it from the Trash on Sites for ${TRASH_DAYS} days. After that it’s deleted for good.` },
+      ...(up ? [{ how: 'keep', label: 'Keep it up until then', day: true }] : []),
+      { how: 'leave', label: 'Leave it as it is' },
+    ]));
+  }
+  else if (f.on_list.leaving_until === e.last_day) out.push(view('site', true, false, `${off ? OFF : `It stays up until ${when}.`} ${SITES_SAYS}`));
+  else if (off) out.push(view('site', true, true, 'Their website is offline already, so there’s nothing to keep up.'));
   else out.push(view('site', false, false, f.on_list.leaving_until ? `Sites has ${shortDay(f.on_list.leaving_until)} as its last day.` : 'Sites doesn’t know their last day yet, so nothing keeps it up for them.', [{ how: 'keep', label: `Keep it up until ${when}` }]));
 
   // ── their portal, open for the pack ──
   if (nothingHere) out.push(view('portal', true, true, 'They have no portal.'));
   else if (unread.portal) out.push(view('portal', false, false, UNREAD));
   else {
-    const want = addDays(e.last_day, PORTAL_MORE_DAYS);
-    if (e.portal_until && e.portal_until >= want) out.push(view('portal', true, false, `Open until ${shortDay(e.portal_until)} for their pack. Delete customer waits until then.`));
+    const want = addDays(e.last_day, PORTAL_MORE_DAYS), until = e.portal_until && e.portal_until >= want ? e.portal_until : want;
+    if (over && until < today) out.push(view('portal', true, !e.portal_until, `It closed after ${shortDay(until)}.`));   // sales item 467: nor is it asked to stay open until a day gone by
+    else if (e.portal_until && e.portal_until >= want) out.push(view('portal', true, false, `Open until ${shortDay(e.portal_until)} for their pack. Delete customer waits until then.`));
     else out.push(view('portal', false, false, `Keep it open until ${shortDay(want)} so they can download their pack.`, [{ how: 'keep', label: `Keep it open until ${shortDay(want)}` }]));
   }
   return out;
@@ -250,14 +296,31 @@ export async function openEnding(studioSiteId: string, clientId: string): Promis
   return { row: one(q) as EndingRow | null, missing: false, failed: false };
 }
 
+/** Every job the studio's own pages count as this customer's, newest change first (sales item 453), with `whose` on one that is
+ *  one of their other people's: their name, else their address. Surely the customer's: what was made into them; when somebody
+ *  signs in, what the client's own rule gives (lib/customer_invoices.ts); while nobody does, their main contact's
+ *  (lib/own_person.ts), when it isn't only a guess who that is, or that rule gives it too.
+ *  Null when any of it couldn't be read: whose a job is, is never a guess where a press can stop a charge. */
+async function jobsToEnd(studioSiteId: string, clientId: string): Promise<any[] | null> {
+  const [jobs, sure] = await Promise.all([dealsOfCustomerForStudio(studioSiteId, clientId, { select: 'title,retainer,updated_at' }), dealsOfCustomer(clientId, { siteId: studioSiteId })]);
+  if (!jobs || !sure) return null;
+  const theirs = new Set(sure.map((d) => String(d.id))), made = (d: any) => String(d.converted_client_id || '') === clientId;
+  if (jobs.every(made)) return jobs;
+  const [who, quiet] = await Promise.all([ownPeople(studioSiteId, [clientId]).catch(() => null), nobodySignsIn(clientId)]);
+  if (!who || quiet === null) return null;
+  const main = who.of.get(clientId), lead = String(main?.own?.id || ''), given = (d: any) => theirs.has(String(d.id));
+  const own = (d: any) => made(d) || (quiet ? String(d.contact_id) === lead && (!!main?.sure || given(d)) : given(d)), called = (p: any) => String(p?.name || p?.email || '').trim() || 'One of their people';
+  return jobs.map((d) => (own(d) ? d : { ...d, whose: called(who.byId.get(String(d.contact_id))) }));
+}
+
 /** Everything the list asks about one customer, read side by side. A step whose read failed says so: "none" would tell
  *  the studio there is nothing to stop while a monthly invoice keeps going out (sales item 388), and four chores ticked
  *  themselves on one lost read of their workspace, "Past client", with the pack not sent and their reminders on. */
 export async function endingFacts(studioSiteId: string, clientId: string, principal: Principal): Promise<EndingFacts> {
   const first = (path: string) => svc(path).then((r) => mustRows(r, 'their list')[0] || null).catch(() => undefined);   // undefined: not read
   const [theirDeals, wsRead, client, am] = await Promise.all([
-    dealsOfCustomer(clientId, { siteId: studioSiteId, select: 'title,retainer,updated_at' }),
-    first(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`),
+    jobsToEnd(studioSiteId, clientId),
+    first(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition,last_published_at,offline_at&limit=1`),
     first(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`),
     principal.jwt ? studioMember(principal, { stopOnFail: true }).catch(() => undefined) : Promise.resolve(null),
   ]);
@@ -271,7 +334,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
   const zone = studioZone(studioSiteId).catch(() => '');   // read beside the rest
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
-  const theirInvoices = svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id,client_says_paid,due_date,created_at&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice'));
+  const theirInvoices = svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id,customer_client_id,client_says_paid,due_date,created_at,send_on_due&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice'));
   const [invoices, recurring, onList, report, portal, pack, invoice_reminders, in_trash, reminders_held] = await Promise.all([
     theirInvoices,
     dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=1000`).catch(() => null).then(read('recurring')) : Promise.resolve([] as any[]),
@@ -282,17 +345,20 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     remindersOn(studioSiteId), customerInTrash(clientId, studioSiteId),
     theirInvoices.then((all) => heldReminders(studioSiteId, all.filter((i) => String(i.status || 'open') === 'open' && !i.processing_since))),
   ]);
+  // the final invoice goes on a job of theirs, or on any when they have none (sales item 453)
+  const whose = new Map(deals.map((d) => [String(d.id), String(d.whose || '')])), theirs = deals.filter((d) => !d.whose), bill = theirs.length ? theirs : deals;
   return {
-    invoices, unread, invoice_reminders, in_trash, reminders_held,
-    bill_deal: String((deals.find((d) => d.converted_client_id) || deals[0])?.id || '') || null,
+    invoices: invoices.map((i) => ({ ...i, whose: theirs.length && i.customer_client_id !== clientId ? whose.get(String(i.deal_id)) || '' : '' })), unread, invoice_reminders, in_trash, reminders_held,
+    bill_deal: String((bill.find((d) => d.converted_client_id) || bill[0])?.id || '') || null,
     retainers: deals.filter((d) => d.retainer && typeof d.retainer === 'object' && d.retainer.status).map((d) => ({
       deal_id: String(d.id), title: String(d.title || ''), status: String(d.retainer.status), amount_cents: Number(d.retainer.amount_cents) || 0,
       interval: String(d.retainer.interval || 'month'), ends_at: d.retainer.ends_at ? String(d.retainer.ends_at) : null,
       // L12 #4: a second approval Stripe hasn't stopped (sales item 117) still charges, whatever the retainer reads
       extras: Array.isArray(d.retainer.extra_subscription_ids) ? d.retainer.extra_subscription_ids.filter(Boolean).length : 0,
+      whose: String(d.whose || ''),
     })),
-    recurring: recurring.map((r) => ({ id: String(r.id), deal_id: String(r.deal_id), title: String(r.title || ''), status: String(r.status || '') })),
-    workspace: ws ? { id: String(ws.id), hosted: ws.edition !== 'monitor' } : null,
+    recurring: recurring.map((r) => ({ id: String(r.id), deal_id: String(r.deal_id), title: String(r.title || ''), status: String(r.status || ''), whose: whose.get(String(r.deal_id)) || '' })),
+    workspace: ws ? { id: String(ws.id), hosted: ws.edition !== 'monitor', published: !!ws.last_published_at, offline: !!ws.offline_at } : null,
     on_list: onList ? { status: String(onList.status || ''), leaving_until: onList.leaving_until ? String(onList.leaving_until).slice(0, 10) : null } : null,
     report_on: report, reminders_on: portal,
     pack: ws ? { sent_at: pack, can_email: !!String(client?.contact_email || client?.email || '').trim() } : null,
@@ -306,7 +372,7 @@ export async function leavingFacts(studioSiteId: string, clientId: string, princ
   const { row, failed } = await openEnding(studioSiteId, clientId);
   if (failed) throw new Error('read failed');
   if (!row) return null;
-  const next = endingSteps(row, await endingFacts(studioSiteId, clientId, principal)).find((s) => !s.done);
+  const next = endingSteps(row, await endingFacts(studioSiteId, clientId, principal), today).find((s) => !s.done);
   return { ended: today > row.last_day, last_day: row.last_day, chore: next ? { key: next.key, words: next.words } : null };
 }
 
@@ -314,7 +380,7 @@ export async function leavingFacts(studioSiteId: string, clientId: string, princ
 async function listAnswer(studioSiteId: string, clientId: string, row: EndingRow | null, principal: Principal, today: string, extra: Record<string, unknown> = {}) {
   if (!row) return { ending: null, status: endingStatus(null, null, today), steps: [] as StepView[], left: 0, today, ...extra };
   const facts = await endingFacts(studioSiteId, clientId, principal);
-  const steps = endingSteps(row, facts);
+  const steps = endingSteps(row, facts, today);
   const left = steps.filter((s) => !s.done).length;
   const doneAt = left === 0 ? (row.done_at || nowIso()) : null;
   if (!Object.keys(facts.unread || {}).length && (doneAt || null) !== (row.done_at || null)) await svc(`presence_customer_endings?id=eq.${row.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ done_at: doneAt }) }).catch(() => null);
@@ -392,7 +458,8 @@ async function stop(site: SiteRow, principal: Principal, clientId: string, row: 
   const notes: string[] = [];
   const facts = await endingFacts(site.id, clientId, principal).catch(() => null);
   if (!facts || facts.unread?.site) notes.push('We couldn’t read their website’s last day on Sites just now. If it still stands there, clear it with They’re staying.');
-  if (facts?.workspace && facts.on_list && facts.on_list.leaving_until === row.last_day) {
+  // the list's own day there, or the later one picked once that had passed (sales item 467)
+  if (facts?.workspace && facts.on_list?.leaving_until && [row.last_day, row.steps?.site?.until].includes(facts.on_list.leaving_until)) {
     const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
     if (am && can(am.role, 'manage_clients')) {
       const { leavingRoute } = await import('../agency/client_leaving.ts');
@@ -401,7 +468,8 @@ async function stop(site: SiteRow, principal: Principal, clientId: string, row: 
     } else notes.push('Sites still has their website’s last day: someone who looks after your clients’ sites can clear it there.');
   }
   if (facts?.retainers.some((r) => r.status !== 'canceled' && r.ends_at)) notes.push('A retainer set to end still ends. Set one up again on their deal if they keep paying you every month.');
-  if (facts && !facts.unread?.recurring && !facts.recurring.some((r) => r.status === 'active' || r.status === 'paused') && (row.steps || {}).recurring) notes.push('Stopped recurring invoices stay stopped. Start a new one on their deal if you need it.');
+  const stops = row.steps?.recurring;   // 'keep': only one was left running; a count: some were stopped here, and another may still run (sales item 453)
+  if (facts && !facts.unread?.recurring && stops && stops.how !== 'keep' && (Number(stops.count) > 0 || !facts.recurring.some((r) => !r.whose && goesOut(r)))) notes.push('Stopped recurring invoices stay stopped. Start a new one on their deal if you need it.');
   await history(site, clientId, `${await nameOf(clientId)} is staying: we called off ending our work together`, principal);
   return json({ data: { stopped: true, notes, status: endingStatus(null, null, today) } }, 200, cors);
 }
@@ -424,6 +492,14 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
   // a step whose read failed is never marked done: it would say "none was still running"
   if (facts.unread?.[key]) return refused(cors, 502, 'read_failed', `We couldn’t read ${['invoice', 'retainer', 'recurring'].includes(key) ? 'what’s still running' : 'this'} just now, so nothing changed. Try again in a moment.`);
 
+  // sales item 453: "end:<jobs>" and "stop:<invoices>" are for the ones the button named, whoever is their main contact by now, and
+  // "keep:<either>" for one that is somebody else's. An older page's bare "end" or "stop" is for what is surely theirs
+  const [act, only = ''] = how.split(':'), named = only ? new Set(only.split(',')) : null, before = keptOn(row.steps?.[key]), left = before.size ? { kept: [...before] } : {};
+  const changed = 'This list has changed since you opened it, so nothing was done. Look at what’s still running.';
+  const leave = async (r: { whose?: string; title?: string } | undefined, none: string) => (r
+    ? kept(await mark(row, key, { ...(row.steps?.[key] || { how: 'keep' }), by, kept: [...new Set([...before, only])] }), `Noted: ${own(r)}${r.title || none}, keeps running.`)
+    : answer(row, { said: changed }));
+
   if (key === 'invoice') {
     if (how !== 'nothing') return refused(cors, 400, 'bad_request', 'Make the final invoice on their deal; this button says there’s nothing more to bill.');
     return kept(await mark(row, 'invoice', { by, how: 'nothing' }), 'Noted: nothing more to bill.');
@@ -431,8 +507,9 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
 
   if (key === 'retainer') {
     // L12 #4: one set to end, or cancelled, whose second approval Stripe didn't stop is still charging
-    const live = facts.retainers.filter((r) => (r.status !== 'canceled' && !r.ends_at) || r.extras > 0);
-    if (!live.length) return answer(row, { said: 'No retainer is still running.' });
+    if (act === 'keep') return leave(facts.retainers.find((r) => r.whose && r.deal_id === only && runsOn(r)), 'a retainer');
+    const live = facts.retainers.filter((r) => runsOn(r) && (named ? named.has(r.deal_id) : !r.whose));
+    if (!live.length) return answer(row, { said: facts.retainers.some(runsOn) ? changed : 'No retainer is still running.' });
     if (!stripeConfigured()) return refused(cors, 503, 'unavailable', 'Stripe isn’t connected here, so the retainer can’t be cancelled from here.');
     const done: string[] = [], stillCharging: string[] = [], mainCharging: string[] = [];
     for (const r of live) {
@@ -476,16 +553,18 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
       if (!failed.length) done.push(r.title || 'their retainer');
       if (prior.status !== 'canceled' && !prior.ends_at) {
         const { dealEvent } = await import('./sales.ts');
-        await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? dayWords(next.ends_at, facts.tz) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
+        await dealEvent(site.id, r.deal_id, 'recurring_invoice', principal, { detail: { of: 'retainer', action: 'ending', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? dayWords(next.ends_at, facts.tz) : 'at the period’s end'}: we’re ending our work together` } }).catch(() => {});
       }
     }
     // the step is done only when nothing is left charging: a press again stops what Stripe refused
     if (mainCharging.length || stillCharging.length) return refused(cors, 502, 'cancel_failed', `${done.length ? `Done for ${done.join(' and ')}. ` : ''}${mainCharging.length ? `Stripe didn’t stop the subscription of ${mainCharging.join(' and ')} just now, so it may still charge. ` : ''}${stillCharging.length ? `Stripe didn’t stop the second approval of ${stillCharging.join(' and ')} just now, so it is still charging. ` : ''}Press again in a moment.`);
-    return kept(await mark(row, 'retainer', { by, how: 'end', deals: live.map((r) => r.deal_id) }), done.length ? `Done for ${done.join(' and ')}. Nothing more is charged after the period they’ve paid for.` : 'No retainer is still running.');
+    return kept(await mark(row, 'retainer', { by, how: 'end', deals: live.map((r) => r.deal_id), ...left }), done.length ? `Done for ${done.join(' and ')}. Nothing more is charged after the period they’ve paid for.` : 'No retainer is still running.');
   }
 
   if (key === 'recurring') {
-    const running = facts.recurring.filter((r) => r.status === 'active' || r.status === 'paused');
+    if (act === 'keep') return leave(facts.recurring.find((r) => r.whose && r.id === only && goesOut(r)), 'a recurring invoice');
+    const running = facts.recurring.filter((r) => goesOut(r) && (named ? named.has(r.id) : !r.whose));
+    if (!running.length && facts.recurring.some(goesOut)) return answer(row, { said: changed });
     const { handleRecurringAction } = await import('./recurring_invoices.ts');
     let stopped = 0;
     for (const r of running) {
@@ -493,7 +572,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
       if (!res.ok) { const j = await res.json().catch(() => ({})); return refused(cors, res.status === 409 ? 409 : 502, 'stop_failed', `${r.title || 'A recurring invoice'} didn’t stop: ${(j && j.message) || 'try again in a moment.'}${stopped ? ` ${plural(stopped, 'other one', 'others')} did.` : ''}`); }
       stopped++;
     }
-    return kept(await mark(row, 'recurring', { by, how: 'stop', count: stopped }), stopped ? `Stopped ${plural(stopped, 'recurring invoice', 'recurring invoices')}.` : 'None was still running.');
+    return kept(await mark(row, 'recurring', { by, how: 'stop', count: stopped, ...left }), stopped ? `Stopped ${plural(stopped, 'recurring invoice', 'recurring invoices')}.` : 'None was still running.');
   }
 
   if (key === 'report') {
@@ -522,13 +601,23 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
 
   if (key === 'site') {
     if (!facts.workspace || !facts.workspace.hosted || !facts.on_list || facts.on_list.status === 'trashed') return answer(row, { said: 'There’s no website of yours to keep up.' });
+    const over = today > row.last_day;   // sales item 467
+    if (over && how === 'leave') return kept(await mark(row, 'site', { by, how: 'leave', for: row.last_day }), 'Noted: their website stays as it is.');
     const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
-    if (!am || !can(am.role, 'manage_clients')) return refused(cors, 403, 'forbidden', 'Only someone who looks after your clients’ sites can set a website’s last day.');
+    if (!am || !can(am.role, 'manage_clients')) return refused(cors, 403, 'forbidden', how === 'trash' ? 'Only someone who looks after your clients’ sites can move one to the Trash.' : 'Only someone who looks after your clients’ sites can set a website’s last day.');
+    if (over && how === 'trash') {   // Sites' own Move to trash
+      const { trashClientSite } = await import('../agency/sites.ts');
+      const t = await trashClientSite(facts.workspace.id, am, principal, { id: site.id });
+      if (!t.ok) return refused(cors, t.status, t.error, t.message);
+      return kept(await mark(row, 'site', { by, how: 'trash' }), `Their website is in the Trash${t.data.offline ? ' and offline' : ''}. Restore it from Sites within ${TRASH_DAYS} days.`);
+    }
+    if (over && b.until === undefined) return answer(row, { said: 'Their last day has passed, so this step asks something else now.' });   // a page opened before the day
+    const until = over ? String(b.until).trim() : row.last_day;
     const { leavingRoute } = await import('../agency/client_leaving.ts');
     // builder item 534's own route, without its email: the pack is its own step here
-    const r = await leavingRoute(new Request('https://local/leaving', { method: 'POST', body: JSON.stringify({ until: row.last_day, pack: false }) }), 'POST', facts.workspace.id, am, principal, { id: site.id }, {});
+    const r = await leavingRoute(new Request('https://local/leaving', { method: 'POST', body: JSON.stringify({ until, pack: false }) }), 'POST', facts.workspace.id, am, principal, { id: site.id }, {});
     if (!r.ok) { const j = await r.json().catch(() => ({})); return refused(cors, r.status, (j && j.error) || 'write_failed', (j && j.message) || 'That didn’t save. Try again.'); }
-    return kept(await mark(row, 'site', { by, how: 'keep', until: row.last_day }), `Their website stays up until ${shortDay(row.last_day)}. Sites says so, and its daily watch tells you when their domain moves.`);
+    return kept(await mark(row, 'site', { by, how: 'keep', until }), `Their website stays up until ${shortDay(until)}. Sites says so, and its daily watch tells you when their domain moves.`);
   }
 
   // portal

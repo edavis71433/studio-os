@@ -78,19 +78,34 @@ export function siteReach(c: ReachContent | null | undefined): SiteReach {
   return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '', dial: dialNumber(tel) };
 }
 
-const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err{border-left:3px solid #b42318;padding-left:10px}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0));outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
+const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err,.ps-why{border-left:3px solid #b42318;padding-left:10px}.ps-why{display:block;margin-top:6px;font-weight:400}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0));outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
 
+/** Builder item 1183: what is wrong, in words, under the box it is about. The browser's own note was the only thing
+ *  that said it, and a page that glides (every template's does) closed the note on its way to the box: the cursor stood
+ *  there with no words at all. why(box, words, own) writes them under the box (under the question itself when it has
+ *  several boxes), ties them to it for a screen reader, and puts the first one of a press in view; unsay(box) takes them
+ *  away. `own`: words of ours, which go as soon as somebody types there; the browser's stay until the box is right.
+ *  It moves to the box once every reason of the press is written, and at once: Safari stops a glide when words land above
+ *  it, and on some pages it stops every glide after they have landed.
+ *  150: the bar a phone's page can keep at its foot (64, and 34 more on an iPhone) and two lines of words above it.
+ *  `cls` is the look of the words: the sender's, or the booking form's in the site's own styles. */
+const whyJs = (cls: string): string => `var NO=0,ON=0;
+function unsay(e){if(!e.why)return;e.why.remove();e.why=0;e.removeAttribute('aria-invalid');if(e.was)e.setAttribute('aria-describedby',e.was);else e.removeAttribute('aria-describedby');}
+function why(e,t,own){unsay(e);e.own=own;var g=e.closest('fieldset'),b=g&&g.querySelector('legend')||e.closest(e.type==='checkbox'?'label':'.nl-row')||e,s=el('span','${cls}',t);s.id='${cls}-'+(++NO);if(document.activeElement===e)s.setAttribute('role','alert');b.parentNode.insertBefore(s,b.nextSibling);
+e.why=s;e.was=e.getAttribute('aria-describedby');e.setAttribute('aria-describedby',(e.was?e.was+' ':'')+s.id);e.setAttribute('aria-invalid','true');
+if(ON)return;ON=1;e.focus({preventScroll:true});setTimeout(function(){ON=0;var r=b.getBoundingClientRect();if(r.top<90||r.bottom>innerHeight-150)b.scrollIntoView({block:'center',behavior:'instant'});},0);}`;
 /** The page's sender: one per page, for every form that posts to the site's address. */
-export function senderTag(endpoint: string): string {
-  return `${STYLE}<script>${senderJs(endpoint).replace(/<\//g, '<\\/')}</script>`;
+export function senderTag(endpoint: string, photos = true): string {
+  return `${STYLE}<script>${senderJs(endpoint, photos).replace(/<\//g, '<\\/')}</script>`;
 }
 /** The sender's style, for a page that loads the sender from a file (builder item 514's button). */
 export const SENDER_CSS = STYLE.replace(/^<style>|<\/style>$/g, '');
 /** Builder item 474: a form marked data-one-of ("email phone") needs one of those boxes filled, and
  *  says so before anything is sent (the server refuses it too: need_contact, the not-sent page's own words). */
 /** The sender's code by itself: the page's own copy (senderTag) or, on a page with no form of its
- *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). */
-export function senderJs(endpoint: string): string {
+ *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). `photos`: a form on the page
+ *  asks for photos or files; a page with none doesn't carry the lines that send them (builder item 1183). */
+export function senderJs(endpoint: string, photos = true): string {
   const js = `(function(){
 if(!window.fetch||!window.FormData||!document.addEventListener)return;
 var EP=${JSON.stringify(endpoint).replace(/</g, '\\u003c')},WAIT=${SEND_WAIT_MS},B=document.body;
@@ -108,41 +123,46 @@ function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
 function busy(f,on){var b=btnOf(f);if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b.tagName==='INPUT'?b.value:b.textContent);b.disabled=true;if(b.tagName==='INPUT')b.value='Sending…';else b.textContent='Sending…';}}
 else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null){if(b.tagName==='INPUT')b.value=l;else b.textContent=l;}b.disabled=false;}}}
-function tooBig(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++){var fs=ins[i].files||[];for(var j=0;j<fs.length;j++)if(fs[j].size>${FILE_MAX_MB}*1048576)return {input:ins[i],name:fs[j].name};}return null;}
-function firstBad(f){var es=f.elements;for(var i=0;i<es.length;i++){var e=es[i];if(!e.willValidate||e.disabled)continue;
+${photos ? `function tooBig(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++){var fs=ins[i].files||[];for(var j=0;j<fs.length;j++)if(fs[j].size>${FILE_MAX_MB}*1048576)return {input:ins[i],name:fs[j].name};}return null;}
+` : ''}${whyJs('ps-why')}
+function bad(f){var es=f.elements,n=0,two=(f.getAttribute('data-one-of')||'').split(' '),none=two[0]&&!two.some(function(x){return es[x]&&es[x].value.trim();});for(var i=0;i<es.length;i++){var e=es[i];
+if(none&&e.name===two[0]){why(e,'Leave an email or a phone number, so we can reply.',n=1);continue;}if(!e.willValidate)continue;
 var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;var s=e.closest?e.closest('.ff-step'):null;if(s&&s.hidden)continue;
-if(e.checkValidity&&!e.checkValidity())return e;}return null;}
-function fail(f,kind,msg,field){busy(f,false);var p=note(f);p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);
-if(field){var e=f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.focus){try{e.focus();}catch(_){}}}}
-function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
-function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
+if(!e.checkValidity())n=1;}return n;}
+function fail(f,kind,msg,field){busy(f,false);var p=note(f),e=field&&f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.offsetParent){p.textContent='';why(e,msg,1);return;}
+p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);}
+${photos ? `function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
+` : ''}function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
 f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
-var bad=firstBad(f);if(bad){if(bad.reportValidity)bad.reportValidity();else if(bad.focus)bad.focus();return;}
-var need=(f.getAttribute('data-one-of')||'').split(' ').filter(Boolean);if(need.length&&!need.some(function(n){var e=f.elements[n];return e&&String(e.value||'').trim();})){fail(f,'check','Leave an email or a phone number, so we can reply.',need[0]);return;}
-var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.');try{big.input.focus();}catch(_){}return;}
-var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
+if(bad(f))return;
+${photos ? `var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.',big.input.name);return;}
+` : ''}var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);
-var ac=window.AbortController?new AbortController():null,over=false,x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,cap=0;
-var slow=setTimeout(function(){if(!over)p.textContent=files?'Sending your photos…':'Still sending…';},6000);
+var ac=window.AbortController?new AbortController():null,over=false,${photos ? 'x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,' : ''}cap=0;
+var slow=setTimeout(function(){if(!over)p.textContent=${photos ? "files?'Sending your photos…':" : ''}'Still sending…';},6000);
 function end(){over=true;clearTimeout(slow);clearTimeout(cap);}
-function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();if(x)x.abort();fail(f,'gone');},WAIT);}
+function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();${photos ? 'if(x)x.abort();' : ''}fail(f,'gone');},WAIT);}
 arm();
-function up(fd,again){return new Promise(function(res,rej){var moved=false;x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
+${photos ? `function up(fd,again){return new Promise(function(res,rej){var moved=false;x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
 x.upload.onprogress=function(e){if(over)return;moved=true;arm();if(e.lengthComputable&&e.total)p.textContent='Sending your photos… '+Math.min(99,Math.floor(e.loaded*100/e.total))+'%';};
 x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onabort=function(){rej(new Error('send'));};
 x.onerror=function(){if(over||moved||again)return rej(new Error('send'));setTimeout(function(){if(over)return rej(new Error('send'));up(fd,true).then(res,rej);},${SEND_RETRY_MS});};x.send(fd);});}
-ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
-if(files)return up(fd);
-return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
+` : ''}ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
+${photos ? 'if(files)return up(fd);\n' : ''}return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
 .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});});})
 .then(function(o){if(over||!o)return;end();var d=o.j&&o.j.data;
 if(o.s>=200&&o.s<300&&d&&d.ok){if(d.redirect){location.href=d.redirect;return;}busy(f,false);sent(f,d.message);return;}
 if(o.s===400&&o.j&&o.j.message){fail(f,'check',o.j.message,o.j.field);return;}
 fail(f,o.s===429?'busy':(o.s===404?'closed':'gone'));})
 .catch(function(){if(over)return;end();fail(f,'gone');});}
+document.querySelectorAll('form[action="'+EP+'"]').forEach(function(f){f.noValidate=true;});
 document.addEventListener('submit',function(ev){var f=ev.target;if(f&&f.getAttribute&&f.getAttribute('action')===EP)send(f,ev);},false);
-document.addEventListener('focusin',function(ev){var f=ev.target&&ev.target.form;if(f&&f.getAttribute('action')===EP)ticket().catch(function(){});},false);
+function mine(ev){var f=ev.target&&ev.target.form;return f&&f.getAttribute('action')===EP?f:0;}
+document.addEventListener('focusin',function(ev){if(mine(ev))ticket().catch(function(){});},false);
+document.addEventListener('invalid',function(ev){var e=ev.target,f=mine(ev);if(!f)return;ev.preventDefault();if(f.querySelector('[name="'+e.name+'"]')===e)why(e,e.validationMessage);},true);
+document.addEventListener('input',function(ev){var f=mine(ev),n=ev.target.name;if(!f)return;var two=' '+f.getAttribute('data-one-of')+' ';function of(x){return two.indexOf(' '+x+' ')>=0;}
+f.querySelectorAll('[aria-invalid]').forEach(function(e){if(e.own?e.name===n||of(e.name)&&of(n):e.validity.valid)unsay(e);});},false);
 })();`;
   return js;
 }
@@ -258,6 +278,7 @@ var NOT_BOOKED='Your booking didn’t go through, so nothing is booked yet. Plea
 var TK='',TKAT=0;
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 var V=0;   // which step the stage shows: an answer that lands after the visitor moved on draws nothing
+${whyJs('bk-why')}
 function clr(){V++;while(stage.firstChild)stage.removeChild(stage.firstChild);}
 function msg(t){clr();var p=el('p','bk-msg',t);stage.appendChild(p);return p;}
 function call(u,o){var ac=window.AbortController?new AbortController():null;if(ac)o.signal=ac.signal;var t=setTimeout(function(){if(ac)ac.abort();},WAIT);
@@ -308,7 +329,8 @@ function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span
 function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form'),z=zone(S.slot);f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])+(z?' '+z:'')));var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and we’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');hp.setAttribute('aria-hidden','true');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
 function again(t,o){btn.disabled=false;btn.textContent='Confirm booking';err.textContent=t;if(!o||o.s>=500)reach(err,'You can also');}
 function send(second,more){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,address:ad?ad.i.value:'',email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true,more);}return o;},function(e){if(more||(e&&e.name==='AbortError'))throw e;return new Promise(function(r){setTimeout(r,${SEND_RETRY_MS});}).then(function(){return send(second,true);});});}
-f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(ad&&!ad.i.value.trim()){err.textContent='Please add the address for the visit.';ad.i.focus();return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else if(o.j&&o.j.error==='closed')shut(o.j.message);else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
+function has(q){return !!q.i.value.trim();}f.noValidate=true;f.addEventListener('input',function(ev){var t=ev.target===ph.i?em.i:ev.target;if(t.own||t.validity.valid)unsay(t);});
+f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!has(nm))why(nm.i,'Please add your name.');if(ad&&!has(ad))why(ad.i,'Please add the address for the visit.');if(!has(em)&&!has(ph))why(em.i,'Leave an email or a phone number, so we can confirm.',1);else if(!em.i.validity.valid)why(em.i,em.i.validationMessage);if(f.querySelector('[aria-invalid]'))return;btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else if(o.j&&o.j.error==='closed')shut(o.j.message);else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
 function link(t,u){var a=el('a',null,t);a.href=u;a.target='_blank';a.rel='noopener';return a;}
 function done(r){clr();var d=el('div','bk-done');if(!r||r.status!=='held')d.appendChild(el('p','bk-done-ic','✓'));d.appendChild(el('p','bk-done-msg',(r&&r.message)||'Thanks — your booking request was received.'));
 var P=(r&&r.pay)||{};if(String(P.url||'').indexOf('https://')===0){var y=el('p','bk-msg'),z=link(P.label||'Pay online',P.url);z.className='btn bk-pay';y.appendChild(z);d.appendChild(y);}
@@ -438,7 +460,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
   if (!formMark && !bookMark) return fileMap;
   const reach = siteReach(content);
   const onBody = (reach.tel ? ` data-reach-tel="${attr(reach.tel)}"` : '') + (reach.dial ? ` data-reach-dial="${attr(reach.dial)}"` : '') + (reach.mail ? ` data-reach-mail="${attr(reach.mail)}"` : '');
-  const tag = site.formEndpoint ? senderTag(site.formEndpoint) : '';
+  const tag = (html: string) => senderTag(String(site.formEndpoint), html.includes('type="file"'));   // builder item 1183: the lines that send photos, only where a form asks for some
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
     const hasForm = typeof contents === 'string' && path.endsWith('.html') && !!formMark && contents.includes(formMark);
@@ -447,7 +469,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
     let html = contents as string;
     // functions, not strings: a "$&" or "$'" in a phone or email would be read as a pattern (review Dec 13, L09 #6)
     if (onBody) html = html.replace(/<body(?=[\s>])/, () => `<body${onBody}`);
-    if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag}</body>`);
+    if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag(html)}</body>`);
     if (hasForm) html = formStylesOnce(html);   // item 763: one style block a page
     out[path] = html;
   }

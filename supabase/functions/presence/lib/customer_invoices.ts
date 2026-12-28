@@ -5,15 +5,23 @@ import { normEmail } from './contact_email.ts';
 
 const list = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
 
-/** The one rule for "this customer's deals" (sales items 383, 388): their portal, their record, the statement and End our
- *  work together all ask here, so they can't disagree. A deal is theirs when it was made into them (Start building), or, not
- *  made into anyone yet, when its person is linked to them and has the email they sign in with. A customer can have several
- *  people, and one signs in: another person's own work waits for Start building to say whose it is (it showed, could be paid
- *  and could be cancelled in the wrong portal). A customer nobody has invited yet has no sign-in of their own (a Co-owner or
- *  Staff seat on their site may still sign in, and sees what the owner would): until they do, the one person linked to them is
- *  them, and with two or more it waits as above. Their other addresses ("Also writes from") are theirs too (sales item 404). Never an email or a phone alone: those can be shared. The person and the deal
- *  must be the same business's, and neither removed. Newest change first, `select` beside the columns the rule reads. Null
- *  when it couldn't be read, so "none" is never a failed read. */
+// ── Two rules for "whose deal is it", each with its own names ───────────────────────────────────────────────────────────
+// THE CLIENT'S RULE is strict: dealsOfCustomer, dealOfCustomer, customerOfDeal, customersOfDeals, customersOfPeople and
+// waitingInvoicesOf. It decides what a client's portal shows, lets them pay and cancel, and what is emailed to them. It is
+// what a caller gets when it doesn't choose.
+// THE STUDIO'S RULE is wider and asked for by name, with the studio's own site: dealsOfCustomerForStudio,
+// customersOfPeopleForStudio and customersOfDealsForStudio (sales item 453). Only for a page the studio alone opens, never
+// for anything a client can open, pay, cancel or be sent. tests/presence/second_person_453_test.mjs names who may ask for it.
+
+/** The client's rule for "this customer's deals" (sales items 383, 388): their portal and the statement ask here, so they
+ *  can't disagree. A deal is theirs when it was made into them (Start building), or, not made into anyone yet, when its
+ *  person is linked to them and has the email they sign in with. A customer can have several people, and one signs in:
+ *  another person's own work waits for Start building to say whose it is (it showed, could be paid and could be cancelled in
+ *  the wrong portal). A customer nobody has invited yet has no sign-in of their own (a Co-owner or Staff seat on their site
+ *  may still sign in, and sees what the owner would): until they do, the one person linked to them is them, and with two or
+ *  more it waits as above. Their other addresses ("Also writes from") are theirs too (sales item 404). Never an email or a
+ *  phone alone: those can be shared. The person and the deal must be the same business's, and neither removed. Newest change
+ *  first, `select` beside the columns the rule reads. Null when it couldn't be read, so "none" is never a failed read. */
 export async function dealsOfCustomer(clientId: string, o: { siteId?: string; select?: string; filter?: string } = {}): Promise<any[] | null> {
   if (!UUID_RE.test(clientId)) return [];
   const site = o.siteId ? `&site_id=eq.${o.siteId}` : '';
@@ -22,7 +30,25 @@ export async function dealsOfCustomer(clientId: string, o: { siteId?: string; se
   const emails = signIn.get(clientId);   // null: nobody signs in to them yet
   const signs = await whoSignsIn(people, () => emails);
   if (!signs) return null;
-  const siteOf = new Map(people.filter((p) => UUID_RE.test(String(p.id)) && (emails === null ? people.length === 1 : signs.has(String(p.id)))).map((p) => [String(p.id), String(p.site_id)]));
+  return dealsWith(clientId, site, people.filter((p) => emails === null ? people.length === 1 : signs.has(String(p.id))), o);
+}
+
+/** The studio's rule (sales item 453): this customer's deals on the studio's own pages: their record, what they owe, their
+ *  next step, Analytics. A deal is theirs when it was made into them, or, not made into anyone yet, when its person is linked
+ *  to them on the studio's site (`studioSiteId`), however many people are linked and whoever signs in. By the client's rule a
+ *  second person put on a customer nobody signs in to yet took every open job, and what they owe, off the studio's pages.
+ *  Never another studio's, and neither the person nor the deal removed. Null when it couldn't be read, or without a site. */
+export async function dealsOfCustomerForStudio(studioSiteId: string, clientId: string, o: { select?: string; filter?: string } = {}): Promise<any[] | null> {
+  if (!UUID_RE.test(studioSiteId)) return null;
+  if (!UUID_RE.test(clientId)) return [];
+  const site = `&site_id=eq.${studioSiteId}`;
+  const people = list(await svc(`presence_contacts?client_id=eq.${clientId}${site}&deleted_at=is.null&select=id,site_id&limit=200`).catch(() => null));
+  return people && dealsWith(clientId, site, people, o);
+}
+
+/** The deals made into this customer, and those of `people` made into nobody. The person and the deal must be the same business's. */
+async function dealsWith(clientId: string, site: string, people: any[], o: { select?: string; filter?: string }): Promise<any[] | null> {
+  const siteOf = new Map(people.filter((p) => UUID_RE.test(String(p.id))).map((p) => [String(p.id), String(p.site_id)]));
   const theirs = `converted_client_id.eq.${clientId}`;
   const who = siteOf.size ? `or=(${theirs},contact_id.in.(${[...siteOf.keys()].join(',')}))` : `converted_client_id=eq.${clientId}`;
   const cols = [...new Set(['id', 'site_id', 'contact_id', 'converted_client_id', ...(o.select || '').split(',').filter(Boolean)])].join(',');
@@ -44,13 +70,33 @@ export async function customerOfDeal(siteId: string, deal: { converted_client_id
   return whose && (whose.get(id) || '');
 }
 
+type Whose = ((d: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined) => string) | null;
+const unstarted = (deals: Array<{ converted_client_id?: unknown; contact_id?: unknown }>) => deals.filter((d) => !d.converted_client_id).map((d) => String(d.contact_id || ''));
+const byPerson = (whose: Map<string, string> | null): Whose => whose && ((d) => String(d?.converted_client_id || whose.get(String(d?.contact_id || '')) || ''));
+
 /** The same rule for a list of deals (sales item 395): who each belongs to, '' for nobody's. Null when it couldn't be read. */
-export async function customersOfDeals(siteId: string, deals: Array<{ converted_client_id?: unknown; contact_id?: unknown }>): Promise<((d: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined) => string) | null> {
-  const whose = await customersOfPeople(siteId, deals.filter((d) => !d.converted_client_id).map((d) => String(d.contact_id || '')));
-  return whose && ((d) => String(d?.converted_client_id || whose.get(String(d?.contact_id || '')) || ''));
+export async function customersOfDeals(siteId: string, deals: Array<{ converted_client_id?: unknown; contact_id?: unknown }>): Promise<Whose> {
+  return byPerson(await customersOfPeople(siteId, unstarted(deals)));
 }
 
-/** The same rule for many people at once: each contact's customer, one that isn't theirs by the rule left out. */
+/** The studio's rule for a list of deals (sales item 453): the customer each is on the studio's own pages. */
+export async function customersOfDealsForStudio(studioSiteId: string, deals: Array<{ converted_client_id?: unknown; contact_id?: unknown }>): Promise<Whose> {
+  return byPerson(await customersOfPeopleForStudio(studioSiteId, unstarted(Array.isArray(deals) ? deals : [])));
+}
+
+/** The studio's rule for many people at once: each contact's customer, whoever else is linked to them and whoever signs in. */
+export async function customersOfPeopleForStudio(studioSiteId: string, contactIds: string[]): Promise<Map<string, string> | null> {
+  if (!UUID_RE.test(studioSiteId)) return null;
+  const out = new Map<string, string>(), ids = [...new Set(contactIds)].filter((x) => UUID_RE.test(x));
+  for (let k = 0; k < ids.length; k += 100) {
+    const people = list(await svc(`presence_contacts?site_id=eq.${studioSiteId}&id=in.(${ids.slice(k, k + 100).join(',')})&client_id=not.is.null&deleted_at=is.null&select=id,client_id&limit=100`).catch(() => null));
+    if (!people) return null;
+    for (const p of people) out.set(String(p.id), String(p.client_id));
+  }
+  return out;
+}
+
+/** The client's rule for many people at once: each contact's customer, one that isn't theirs by the rule left out. */
 export async function customersOfPeople(siteId: string, contactIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>(), ids = [...new Set(contactIds)].filter((x) => UUID_RE.test(x));
   for (let k = 0; k < ids.length; k += 100) {
@@ -105,6 +151,12 @@ export async function keepSignInAddress(siteId: string, person: { id: string; em
   if (!signs) return false;
   if (!signs.get(client)?.has(was)) return true;
   return await svc('presence_person_emails?on_conflict=site_id,email', { method: 'POST', headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' }, body: JSON.stringify({ site_id: siteId, email: was, contact_id: person.id, added_by: 'email changed' }) }).then((r) => r.ok, () => false);
+}
+
+/** Nobody signs in to this customer yet: the state in which the client's rule asks how many people are linked. Null when unread. */
+export async function nobodySignsIn(clientId: string): Promise<boolean | null> {
+  const got = await signInEmails([clientId]).catch(() => null);
+  return got && got.get(clientId) === null;
 }
 
 /** The emails each customer signs in with; null for one nobody signs in to yet (no email and no person of their own on file,

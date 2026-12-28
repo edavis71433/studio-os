@@ -14,6 +14,7 @@ import { UUID_RE } from './uuid.ts';
 import { normEmail } from './contact_email.ts';
 import { otherAddresses } from './customer_invoices.ts';
 import { raiseNotice, clearNotice } from './notice.ts';
+import { noteNotMain, ownPeople } from './own_person.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 
 type Row = Record<string, any>;
@@ -56,15 +57,26 @@ export async function takeOldOwnerOff(clientId: string, oldEmails: string[], me:
   const lone = !theirs.length && others.filter(live).length === 1;
   const guessed = !also ? [] : others.filter((p) => !theirs.includes(p) && (String(p.id) === first || lone));
   const going = [...theirs, ...guessed], left = others.filter((p) => live(p) && !going.includes(p));
+  // sales item 453: whoever goes is their main contact no more. The job that made them a customer still names the old owner,
+  // on them or not, and their name and phone stood beside the new owner's address
+  const onJob = first && !people.some((p) => String(p.id) === first) ? await read(`presence_contacts?id=eq.${first}&select=id,site_id,email&limit=1`) : [];
+  const gone = [...going, ...(onJob || []).filter((p) => normEmail(p.email) !== me)];
+  const noted = (await Promise.all([...new Set(gone.map((p) => S(p.site_id)))].map((site) => notTheirs(site, clientId, gone.filter((p) => S(p.site_id) === site).map((p) => String(p.id)), me)))).every(Boolean);
   if (going.length) {
     const some = await unlink(clientId, going.map((p) => String(p.id)));
     if (!some) return { guessed: [], ask: 'unread', still: [] };
     const still = going.filter((p) => live(p) && some.includes(String(p.id)));
     if (still.length) return { guessed: [], ask: 'stuck', still: still.map(callName) };
   }
-  const ask = !left.length ? '' : !deals || !also ? 'unread' : !going.length ? 'unsure' : '';
+  // …and when that couldn't be read or kept, the studio is asked, also with nobody left on them
+  const ask = !deals || !onJob || !noted ? 'unread' : !left.length ? '' : !also ? 'unread' : !going.length ? 'unsure' : '';
   return { guessed: guessed.filter(live).map(callName), ask, still: ask === 'unsure' ? left.map(callName) : [] };
 }
+/** Keeps that these people are the customer's main contact no more, trying twice. False when it didn't save. */
+const notTheirs = async (siteId: string, clientId: string, ids: string[], by: string): Promise<boolean> => {
+  for (let i = 0; i < 2; i++) if (await noteNotMain(siteId, clientId, ids, by).catch(() => false)) return true;
+  return false;
+};
 /** Takes these people off the customer, trying twice. Answers the ids still on it, read back when no save was confirmed (an
  *  answer that got lost may have saved); null when that couldn't be read either. */
 async function unlink(clientId: string, ids: string[], siteId = ''): Promise<string[] | null> {
@@ -133,8 +145,12 @@ export async function newOwnerQuestions(studioSiteId: string, clientId: string):
   const mine = said?.[String(t.id)] || {}, base = { transfer_id: String(t.id), owner: { name: S(who?.[0]?.name) || email, email }, since: t.decided_at ? String(t.decided_at) : null };
   if (!payers || !said || !linked) return { ...base, bills: [], people: [], unread: true };
   const bills = payers.filter((p) => p.ask && !(mine.keep || []).includes(p.id));
-  const also = mine.people === 'ask' ? await otherAddresses(linked) : null;   // unread, the new owner may be listed too: the studio knows them
-  const people = mine.people === 'ask' ? linked.filter((p) => normEmail(p.email) !== email && !also?.get(String(p.id))?.includes(email)).map((p) => ({ id: String(p.id), name: callName(p), email: S(p.email) })) : [];
+  // whoever is still named as theirs without being on them (the job that made them says so) is asked about too
+  const named = mine.people === 'ask' ? await ownPeople(studioSiteId, [clientId]).then((x) => x.of.get(clientId)?.own || null, () => undefined) : null;
+  if (named === undefined) return { ...base, bills: [], people: [], unread: true };
+  const could: Row[] = named && !linked.some((p) => String(p.id) === String(named.id)) ? [...linked, named] : linked;
+  const also = mine.people === 'ask' ? await otherAddresses(could) : null;   // unread, the new owner may be listed too: the studio knows them
+  const people = mine.people === 'ask' ? could.filter((p) => normEmail(p.email) !== email && !also?.get(String(p.id))?.includes(email)).map((p) => ({ id: String(p.id), name: callName(p), email: S(p.email) })) : [];
   return bills.length || people.length ? { ...base, bills, people } : null;
 }
 
@@ -144,13 +160,16 @@ export async function tellStudioOfNewOwner(t: { id: string }, clientId: string, 
   const studio = await studioOf(clientId);
   if (!studio) return { payers: [] };
   if (off.ask) {
-    await save(studio.siteId, t.id, (cur) => ({ ...cur, people: 'ask' }), me);
+    const kept = await save(studio.siteId, t.id, (cur) => ({ ...cur, people: 'ask' }), me);
+    // what couldn't be read or kept a moment ago may leave nothing to ask: a notice whose record asks nothing could never be cleared
+    const asks = off.ask === 'unread' && kept ? await newOwnerQuestions(studio.siteId, clientId).catch(() => undefined) : undefined;
+    const nothing = asks === null || (!!asks && !asks.unread && !asks.people.length);
     const them = andList(off.still), risk = `heir next job would go to ${business}, where the new owner sees it. Say who left, on the record of ${business}.`;
     // each body starts with a word that may be small: Home joins it to the headline, and "oak Bakery" isn't a name
     const [headline, body] = off.ask === 'stuck' ? [`${them} ${off.still.length > 1 ? 'are' : 'is'} still listed with ${business}`, `The site has a new owner, but we couldn’t take ${them} off. T${risk}`]
       : off.ask === 'unread' ? [`Check who is listed with ${business}`, `The site has a new owner, but we couldn’t check whether the old one is still listed. T${risk}`]
       : [`Is the old owner still listed with ${business}?`, `The site has a new owner, and we can’t tell whether that leaves ${them} there. If one of them has left, t${risk}`];
-    await raiseNotice({ ...studio, kind: 'deal_followup', period: peoplePeriod(t.id, clientId), headline, body });
+    if (!nothing) await raiseNotice({ ...studio, kind: 'deal_followup', period: peoplePeriod(t.id, clientId), headline, body });
   }
   // sales item 408: somebody came off who may still work there. Their next job would make a second customer
   if (off.guessed.length) {
@@ -193,7 +212,7 @@ export async function answerNewOwner(
   if (Array.isArray(b.left)) {
     const ids = [...new Set(b.left.map(String))];
     if (!q.people.length || ids.some((x) => !q.people.some((p) => p.id === x))) return gone;
-    if (ids.length) { const on = await unlink(clientId, ids, site.id); if (!on || on.length) return failed; }
+    if (ids.length) { const on = await unlink(clientId, ids, site.id); if (!on || on.length || !(await notTheirs(site.id, clientId, ids, by))) return failed; }
     if (!(await save(site.id, q.transfer_id, (cur) => ({ ...cur, people: 'done' }), by))) return failed;
     const names = q.people.filter((p) => ids.includes(p.id)).map((p) => p.name);
     message = names.length ? `${andList(names)} ${names.length > 1 ? 'are' : 'is'} off this customer.` : 'Saved. Nobody was taken off.';

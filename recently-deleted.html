@@ -197,10 +197,11 @@ async function restore(btn){
   const note=(kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.people_note)||'';   // builder item 868: a person of theirs who couldn't come back, and keeps a row of their own here
   // sales item 221: a deal's proposal, estimate or agreement that went with it goes back out with it
   const out=kind==='deal'&&r.ok&&r.body&&r.body.data&&r.body.data.put_back;
+  const alone=(kind==='project'&&r.ok&&r.body&&r.body.data&&r.body.data.note)||'';   // sales item 501: its customer is gone for good
   if(st&&st.restored===false)toast(`${row.name||row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}${note?' '+note:''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else if(note)toast(`${row.name||row.title} is back in Customers${st&&st.restored?', with their website':''}. ${note}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else if(r.ok&&row.via==='merge')toast(`${row.title} is back in Contacts, on their own again${row.into?`, with what moved to ${row.into}`:''}.`,false,{label:'Open',onClick:()=>{location.href=row.open;}});   // sales item 271
-  else if(r.ok)toast(`${row.name||row.title} is back in ${row.home}${kind==='customer'&&/ and their /.test(row.title)?', with their people':''}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  else if(r.ok)toast(`${row.name||row.title} is back in ${row.home}${kind==='customer'&&/ and their /.test(row.title)?', with their people':''}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}${alone?'. '+alone:''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else toast(`${row.title} was already back.`);
   if(note){await load();const h=$('main').querySelector('h1');if(h)h.focus();}
 }

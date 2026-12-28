@@ -475,6 +475,13 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
    page, and how each will look. A link's row is its words, where it goes and Remove; its address, when it goes
    to another website, takes the row under them. The footer's picture is drawn in the page's ink, like most footers. */
 .fp-k{margin:var(--dds-s2,8px) 0 var(--dds-s1,4px);font-size:13px;font-weight:600;color:var(--ink)}
+/* builder item 1191: a network's name beside its box; the card keeps its room until social-links.js has drawn them */
+.soc:empty{height:400px}
+.soc .field{display:grid;grid-template-columns:92px 1fr;align-items:center;gap:0 10px;margin-bottom:8px}
+.soc .field label{margin:0}
+.soc .field-err{grid-column:2}
+.soc .field:last-child{margin-bottom:16px}
+@media (max-width:560px){.soc:empty{height:600px}.soc .field{grid-template-columns:1fr;gap:4px}.soc .field-err{grid-column:1}}   /* the whole address shows */
 .fp-card>.hint{margin-top:0}
 .fp-links{display:grid;gap:10px;margin-bottom:10px}
 .fp-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -2084,6 +2091,10 @@ html.plan-watch #svWords{display:none}
 .ritual .blocklist{list-style:none;margin:var(--dds-s3,12px) 0 0;padding:0;border-top:1px solid var(--hair)}
 .ritual .blocklist li{display:flex;align-items:center;justify-content:space-between;gap:var(--dds-s4,16px);padding:10px 0;border-bottom:1px solid var(--hair);font-size:14px;color:var(--ink);line-height:1.5}
 .ritual .blocklist button{flex:none;min-height:32px}
+/* builder item 1205: a long sentence with two answers has the row's whole width, and they go under it */
+.ritual .blocklist .rit-two{flex-wrap:wrap;justify-content:flex-start;row-gap:0}
+.ritualwrap .blocklist li.rit-two .rit-msg{flex:1 0 calc(100% - 32px)}
+.ritualwrap.as-card .blocklist .rit-two button{margin:6px 8px 2px 0}
 .pubbtn{width:100%;padding:var(--dds-s3,12px);border-radius:var(--r);background:var(--plum);color:var(--fill-ink);font-size:14px;font-weight:600;border:none;margin-top:var(--dds-s7,32px);transition:background var(--dur) var(--ease)}
 .pubbtn:hover{background:color-mix(in srgb,var(--plum) 86%,#000)}
 /* the schedule panel is open: "Schedule it" is the one filled button, publish-now steps back */

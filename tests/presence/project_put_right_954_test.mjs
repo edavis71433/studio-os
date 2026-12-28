@@ -308,9 +308,9 @@ const feedOf = (w) => quiet(() => W.buildPortalFeed(w.jwt, w.site, w.principal))
 {
   fresh();
   const r = await H.onIt(A(), BAD);
-  ok('what is on it is counted: files, OKs asked for, messages, steps and the deal’s invoices', r.status === 200 && JSON.stringify(r.body?.data) === JSON.stringify({ files: 1, asks: 2, messages: 2, steps: 1, invoices: 1 }), r.text);
+  ok('what is on it is counted: files, OKs asked for, messages, steps and the deal’s invoices, and what of theirs waits for an answer (1039)', r.status === 200 && JSON.stringify(r.body?.data) === JSON.stringify({ files: 1, asks: 2, messages: 2, steps: 1, invoices: 1, waiting: { messages: 1, newest: '2026-12-21T18:00:00Z' } }), r.text);
   const empty = await H.onIt(A(), RUN);
-  ok('…nothing on it is 0 of each', empty.status === 200 && Object.values(empty.body?.data || { x: 1 }).every((n) => n === 0), empty.text);
+  ok('…nothing on it is 0 of each, and nothing waits', empty.status === 200 && JSON.stringify(empty.body?.data) === JSON.stringify({ files: 0, asks: 0, messages: 0, steps: 0, invoices: 0, waiting: null }), empty.text);
   for (const t of ['presence_deliverables', 'presence_approvals', 'presence_project_messages', 'presence_invoices', 'presence_deals']) {
     failWhen = (m, u) => u.includes(`/rest/v1/${t}?`);
     const x = await H.onIt(A(), BAD);

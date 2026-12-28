@@ -138,6 +138,8 @@
   .up-who .segs{border:0;gap:8px;overflow:visible;border-radius:0}
   .pasttoo{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;font-size:14px;cursor:pointer}
   .pasttoo input{width:20px;height:20px;flex:none;margin:0}
+  .pasttoo .d{display:block;font-size:12.5px;color:var(--soft)}
+  .outnote{display:none;font-size:12.5px;color:var(--soft);margin:8px 2px 0;line-height:1.45}
   /* each list is a card to pick; #segs outranks the shell's segmented-control .seg (a grey pill) */
   .up-who #segs .seg{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;font:inherit;font-size:14px;font-weight:500;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--dds-r-lg,12px);padding:10px 12px;box-shadow:none;cursor:pointer}
   .up-who #segs .seg:hover{border-color:color-mix(in srgb,var(--p) 40%,var(--line))}
@@ -207,6 +209,7 @@
     .up-who #segs .seg{flex:0 0 auto;width:auto;border-radius:999px;padding:8px 14px;align-items:center;min-height:44px;white-space:nowrap}
     .up-who #segs .seg .d,.up-who #segs .seg .dot{display:none}
     .up-who #segs .seg .n{margin-left:6px}
+    .outnote{display:block}
     .up-acts{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:5;background:var(--card);margin:var(--dds-s4,16px) calc(-1 * var(--dds-s5,20px)) calc(-1 * var(--dds-s5,20px));padding:10px var(--dds-s5,20px);border-top:1px solid var(--line);border-radius:0 0 var(--dds-r-lg,10px) var(--dds-r-lg,10px)}
     .up-acts .grow{display:none}
     .up-acts.unpinned{position:static}
@@ -389,7 +392,7 @@ function render(){
     <section class="card up-who" aria-labelledby="whoH">
       <div class="card-h"><span class="cic" aria-hidden="true">${IC.users}</span><h2 id="whoH">Who gets it</h2></div>
       <p class="hint plain">Anyone who has unsubscribed is left out automatically.</p>
-      <div class="segs" id="segs">${segsHtml()}</div>${pastHtml()}${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">'+(DRAFT&&DRAFT.id&&DRAFT.id===LIST_GONE?'The list this was for isn’t here any more. Pick who gets it.':'Nobody is picked yet, so nothing can be sent.')+'</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
+      <div class="segs" id="segs">${segsHtml()}</div>${outHtml()}${pastHtml()}${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">'+(DRAFT&&DRAFT.id&&DRAFT.id===LIST_GONE?'The list this was for isn’t here any more. Pick who gets it.':'Nobody is picked yet, so nothing can be sent.')+'</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
       ${lastLine()}
     </section>
     <section class="card up-write" aria-labelledby="writeH">
@@ -539,14 +542,17 @@ function paintLive(){
     <div class="mail-body">${body?liveBody(fillTokens(body)):'<p class="mail-ph">Your message shows here as you write it.</p>'}</div>
     <div class="mail-foot">You’re getting this from ${esc(BIZ||'your business')} · <u>Unsubscribe</u></div>`;
 }
-// builder item 909: "Your customers" with past ones ticked is the same card under another key (lib/broadcast.ts)
+// builder item 909: "Your customers" with past ones ticked is the same card under another key (lib/broadcast.ts); item 440 of the
+// sales list: one archived on Sites is a past one too, and one in the Trash is in neither (the card's own words say how many)
 const segOf=(k)=>{const s=SEGMENTS.find(x=>x.key===k);if(s)return s;const c=SEGMENTS.find(x=>x.past_key&&x.past_key===k);return c?{...c,key:k,label:c.label+', past ones too',count:c.past_count}:k==='customers_all'?SEGMENTS.find(x=>x.key==='customers')||null:null;};
 const segOn=(s)=>s.key===SEL||(s.key==='customers'&&SEL==='customers_all');
 const custSel=()=>SEL==='customers'||SEL==='customers_all';
 function pastHtml(){
   const c=SEG_OK&&custSel()?SEGMENTS.find(x=>x.key==='customers'):null;if(!c||!(c.past>0))return '';
-  return `<label class="pasttoo"><input type="checkbox" id="pastToo"${SEL==='customers_all'?' checked':''}> <span>Send it to ${c.past===1?'1 past customer':c.past+' past customers'} too</span></label>`;
+  return `<label class="pasttoo"><input type="checkbox" id="pastToo"${SEL==='customers_all'?' checked':''}> <span>Send it to ${c.past===1?'1 past customer':c.past+' past customers'} too<span class="d">Their last day has passed, or their website is archived on Sites.</span></span></label>`;
 }
+// on a phone the lists are chips without their words, so who the picked one leaves out is said under them
+const outHtml=()=>{const c=SEG_OK&&SEL?segOf(SEL):null;return c&&c.left_out?`<p class="outnote">${esc(c.description)}</p>`:'';};
 // audience picker — or its honest failure notice when the segments read failed
 function segsHtml(){
   if(!SEG_OK)return `<div class="notice" id="segNotice"><span>Your lists couldn’t load just now, so a send can’t be counted honestly yet.</span> <button class="ghost sm" id="segRetry" type="button">Try again</button></div>`;
@@ -685,14 +691,15 @@ function opensHtml(e){
     <p class="opens-why">A rough count: some email apps open every message by themselves, and others block the counter.</p>`;
 }
 // sales item 230: "All contacts" leaves out people who came in by an import or from Prospects
-// until they reply, book or buy, and says how many
-function coldWords(d){const n=Number(d&&d.cold_left_out)||0;return n?` · ${n} from an import or Prospects left out until they reply, book or buy`:'';}
+// until they reply, book or buy, and says how many; items 440 and 451: "Your customers", the ones in the Trash and the ones with no address
+function outWords(d){const n=Number(d&&d.cold_left_out)||0,t=Number(d&&d.trash_left_out)||0,m=Number(d&&d.no_email)||0;return (n?` · ${n} from an import or Prospects left out until they reply, book or buy`:'')+(t?` · ${t} left out: ${t===1?'their website is':'their websites are'} in the Trash`:'')+(m?` · ${m} with no email address left out`:'');}
 function detailHtml(d){
   const b=(d&&d.broadcast)||{};
   let counts='';
   if(b.status==='sent')counts=`${b.sent_count||0} sent${b.skipped_count?' · '+b.skipped_count+' skipped':''}${b.failed_count?' · '+b.failed_count+' failed':''}${b.sent_at?' · '+when(b.sent_at):''}`;
-  else if(b.status==='scheduled')counts=`${onItsWay(b)} · ${d.recipient_count||0} on the list today`;
-  else counts=`${d.recipient_count||0} ${d.recipient_count===1?'person':'people'} would get this today${d.suppressed_count?' · '+d.suppressed_count+' unsubscribed and left out':''}${coldWords(d)}`;
+  else if(b.status==='scheduled')counts=onItsWay(b)+(d.recipient_count===null?'':` · ${d.recipient_count||0} on the list today`);   // null: it couldn't be counted
+  else if(d.recipient_count===null)counts='We couldn’t count who would get this just now';
+  else counts=`${d.recipient_count||0} ${d.recipient_count===1?'person':'people'} would get this today${d.suppressed_count?' · '+d.suppressed_count+' unsubscribed and left out':''}${outWords(d)}`;
   // The API doesn't expose per-address failures — the honest line is the count.
   const failed=(b.status==='sent'&&b.failed_count)?`<p class="failnote">${b.failed_count} address${b.failed_count===1?'':'es'} couldn’t be reached — everyone else got it.</p>`:'';
   return `<div class="kv"><b>${esc(d.audience_label||'')}</b> · ${esc(counts)}</div>${failed}${opensHtml(b.status==='sent'?d.engagement:null)}
@@ -925,7 +932,7 @@ function checkPreview(){
 function stageFor(id,d,opts){
   opts=opts||{};
   PV=null;   // a Reschedule card is not the composer's (doPreview sets its own after this)
-  const cnt=d.recipient_count||0;
+  const cnt=d.recipient_count||0,unread=d.recipient_count===null;   // who gets it couldn't be read: never "0 people"
   // builder item 531: the mailing address at the foot of each email; none, and Send waits (an older server says nothing)
   const mail=d.mailing&&typeof d.mailing==='object'?d.mailing:null;
   const noAddr=!!(mail&&mail.ok===false);
@@ -933,18 +940,18 @@ function stageFor(id,d,opts){
   const needAddr=noAddr?`<div class="notice" id="needAddr" role="status"><span>${mail.from==='unknown'?'We couldn’t check your mailing address just now, so this can’t go yet. Preview it again in a moment.':'Add a mailing address first. The law asks every update to carry one at its foot: a street address or a P.O. box.'}</span>${mail.from==='unknown'?'':` <a class="link" href="${esc(settingsHref())}">Add it in Settings</a>`}</div>`:'';
   const who=d.broadcast&&d.broadcast.audience?String(d.audience_label||''):'';
   STAGE_WHO={id,label:who,cnt};
-  const skip=(d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'')+(d.cold_left_out?` <span class="sub">${esc(coldWords(d))}</span>`:'');
+  const skip=(d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'')+(outWords(d)?` <span class="sub">${esc(outWords(d))}</span>`:'');
   const later=!!opts.scheduleFirst;
   const laterLabel=opts.laterLabel||'Schedule';
   // sales item 359: a greyed button always says why (Schedule greyed for an empty list said nothing)
-  const sendLabel=(l)=>!cnt?'No one to send to':noAddr?'Needs a mailing address':l?laterLabel:'Send now';
+  const sendLabel=(l)=>unread?'Can’t send yet':!cnt?'No one to send to':noAddr?'Needs a mailing address':l?laterLabel:'Send now';
   let pre='';
   const sat=d.broadcast&&d.broadcast.scheduled_at;
   if(later&&sat){const dt=new Date(sat);const pad=(n)=>String(n).padStart(2,'0');pre=`${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;}
   $('stage').innerHTML=`<div class="card">
     <div class="card-h"><span class="cic" aria-hidden="true">${IC.mail}</span><h2>Preview & send</h2></div>
     <p class="hint">This is exactly what lands in their inbox.</p>
-    <div class="count">${cnt} ${cnt===1?'person':'people'} will get this${who?` <span class="sub">· ${esc(who)}</span>`:''}${skip}</div>
+    <div class="count">${unread?'We couldn’t count who gets this just now, so it can’t go yet. Preview it again in a moment.':`${cnt} ${cnt===1?'person':'people'} will get this${who?` <span class="sub">· ${esc(who)}</span>`:''}${skip}`}</div>
     <div class="preview"><div class="subj">Subject: <b>${esc(d.preview_subject||'')}</b></div><iframe id="pvframe" title="Email preview" sandbox=""></iframe></div>
     ${footLine}${needAddr}
     <label for="when">When</label>

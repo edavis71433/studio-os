@@ -23,12 +23,12 @@ async function B(path, method, body) { const r = await fetch(TARGET + path, { me
 const tag = 'life-' + Date.now();
 const pdf = new TextEncoder().encode('%PDF-1.4\nlifecycle\n%%EOF');
 
-// 1) a converted customer has a project (deal → idempotent handoff)
+// 1) a deal has a project (deal → idempotent handoff), under a name its client may read (sales item 476)
 const contact = await A('/sales/contacts', 'POST', { name: 'Lifecycle Co', email: `${tag}@example.com` });
 const deal = await A('/sales/deals', 'POST', { title: `${tag} engagement`, contact_id: contact.body?.data?.id });
 const proj = await A('/projects', 'POST', { deal_id: deal.body?.data?.id });
 const projectId = proj.body?.data?.id;
-ok('1. a converted deal has a project (handoff)', proj.status === 201 && projectId && proj.body?.data?.deal_id === deal.body?.data?.id);
+ok('1. a deal has a project (handoff), and it doesn’t carry the deal’s title', proj.status === 201 && projectId && proj.body?.data?.deal_id === deal.body?.data?.id && !!proj.body?.data?.name && !proj.body.data.name.includes(tag));
 // A project made from a deal starts with the delivery checklist (Nov 2026), so step 14 counts
 // what the steps below add to the report as it stands now.
 const before = (await A(`/projects/${projectId}/report`)).body?.data?.summary || {};

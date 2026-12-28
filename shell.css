@@ -758,8 +758,8 @@ html.dds-app dialog .row2{flex-wrap:wrap}
 
 /* ── Phase 4 (delete safety): a toast that carries ONE action (Undo) ───────── */
 .dds-toast.has-act{pointer-events:auto}
-.dds-toast .act{margin-left:6px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:var(--dds-r-sm,6px);padding:var(--dds-s1) 10px;cursor:pointer}
-.dds-toast .act:hover{background:rgba(255,255,255,.26)}
+.dds-toast .act{margin-left:6px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:rgba(0,0,0,.14);border:1px solid rgba(255,255,255,.35);border-radius:var(--dds-r-sm,6px);padding:var(--dds-s1) 10px;cursor:pointer}   /* builder item 1039: darker than its message, never lighter: white on the lightened green read 4.2 to 1 */
+.dds-toast .act:hover{background:rgba(0,0,0,.26)}
 .dds-toast .act:focus-visible{outline:2px solid #fff;outline-offset:1px}
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .dds-toast.ok .act{color:#171320;background:rgba(23,19,32,.12);border-color:rgba(23,19,32,.45)}

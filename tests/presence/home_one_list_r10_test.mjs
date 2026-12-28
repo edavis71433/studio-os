@@ -166,13 +166,17 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
     presence_invoices: [{ ...w.presence_invoices[0], id: id('1e000000', 8), deal_id: D8, amount_cents: 45000 }],
     presence_deal_tasks: [{ ...w.presence_deal_tasks[0], id: T8, deal_id: D8, title: 'Send the menu' }],
   };
-  const d = await needsOf(over);
-  const all = rowsOf(d), of = (k) => all.find((r) => String(r.key).startsWith(k));
-  for (const [what, key] of [['the invoice not sent', `unsent:${id('1e000000', 8)}`], ['the to-do', `task:${T8}`], ['the next step that is late', `deal:${D8}`], ['the next job', `next:${D7}`]])
-    ok(`395: ${what} on it is under the customer`, of(key)?.name === 'Harbor Labs', JSON.stringify(of(key) || all.map((r) => r.key)));
-  ok('395: …and the invoice and the to-do are the customer’s own rows, so their record and Plan my week find them', [`unsent:${id('1e000000', 8)}`, `task:${T8}`].every((k) => of(k)?.client_id === cc(1) && of(k)?.site_id === cs(1)), JSON.stringify([of('unsent:'), of('task:')]));
-  ok('395: nothing on the list calls them Rhea Stone', !all.some((r) => r.name === 'Rhea Stone'), JSON.stringify(all.map((r) => [r.key, r.name])));
-  ok('395: read in full, the list says nothing is missing', d.partial === false, JSON.stringify(d.partial));
+  // sales 453: nobody signs in for them yet, and a second person was put on their record
+  const second = { ...over, clients: over.clients.map((c) => (c.id === cc(1) ? { ...c, email: null, contact_email: null } : c)), presence_contacts: [...over.presence_contacts, { id: id('c7000000', 2), site_id: SITE, client_id: cc(1), name: 'Sol Quist', company: 'Harbor Labs', email: 'sol@home.test', phone: '', deleted_at: null, updated_at: ago(5) }] };
+  for (const [n, o] of [['395', over], ['453, a second person on them', second]]) {
+    const d = await needsOf(o);
+    const all = rowsOf(d), of = (k) => all.find((r) => String(r.key).startsWith(k));
+    for (const [what, key] of [['the invoice not sent', `unsent:${id('1e000000', 8)}`], ['the to-do', `task:${T8}`], ['the next step that is late', `deal:${D8}`], ['the next job', `next:${D7}`]])
+      ok(`${n}: ${what} on it is under the customer`, of(key)?.name === 'Harbor Labs', JSON.stringify(of(key) || all.map((r) => r.key)));
+    ok(`${n}: …and the invoice and the to-do are the customer’s own rows, so their record and Plan my week find them`, [`unsent:${id('1e000000', 8)}`, `task:${T8}`].every((k) => of(k)?.client_id === cc(1) && of(k)?.site_id === cs(1)), JSON.stringify([of('unsent:'), of('task:')]));
+    ok(`${n}: nothing on the list calls them Rhea Stone or Sol Quist`, !all.some((r) => /Rhea Stone|Sol Quist/.test(r.name)), JSON.stringify(all.map((r) => [r.key, r.name])));
+    ok(`${n}: read in full, the list says nothing is missing`, d.partial === false, JSON.stringify(d.partial));
+  }
   db.reset(world(over)); db.fail.add('presence_contacts'); A.forgetKeptNeeds?.();
   const r2 = await call(`/agency/needs-you?fresh=1&today=${TODAY}`); db.fail.clear();
   ok('395: whose it is unread: the row is still there, and the list says it may be missing something', rowsOf(r2.body?.data || {}).some((r) => r.key === `unsent:${id('1e000000', 8)}`) && r2.body?.data?.partial === true, JSON.stringify([r2.body?.data?.partial, rowsOf(r2.body?.data || {}).map((r) => r.key)]));
@@ -272,10 +276,17 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   ok('S5: the conversations couldn’t be read: partial, never "nothing waiting" alone', s5.partial === true && !rowsOf(s5).some((r) => r.kind === 'message'), JSON.stringify({ partial: s5.partial }));
   // sales item 403: whose one of the invoices is can't be read (the only read that failed)
   const PX = id('d1000000', 9), whose = { presence_contacts: [{ id: PX, site_id: SITE, client_id: cc(3), name: 'Nora', email: 'nora@home.test', deleted_at: null, created_at: ago(9000) }], presence_person_emails: [], presence_deals: world().presence_deals.map((d) => ({ ...d, contact_id: PX, converted_client_id: null, converted_site_id: null })) };
-  const seen = []; for (const broken of [false, true]) { db.reset(world(whose)); A.forgetKeptNeeds?.(); if (broken) db.fail.add('presence_person_emails'); seen.push((await call(`/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data?.partial); db.fail.clear(); }
-  ok('403: an invoice whose customer couldn’t be read: Home’s list says that part of it couldn’t be checked', seen[1] === true && seen[0] === false, JSON.stringify(seen));
+  // Home asks whose more than once: each of those reads fails on its own, and the list must say so for each
+  const inner = globalThis.fetch, asks = /presence_contacts\?site_id=eq\.[^&]+&id=in\.[^&]+&client_id=not\.is\.null/, seen = []; let asked = 0;
+  for (let broken = 0; broken <= Math.max(1, asked); broken++) {
+    db.reset(world(whose)); A.forgetKeptNeeds?.(); let k = 0;
+    globalThis.fetch = (u, i) => (asks.test(String(u?.url || u)) && ++k === broken ? Promise.resolve(Response.json({ message: 'boom' }, { status: 500 })) : inner(u, i));
+    try { seen.push((await call(`/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data?.partial); } finally { globalThis.fetch = inner; }
+    if (!broken) asked = k;
+  }
+  ok('403: an invoice whose customer couldn’t be read: Home’s list says that part of it couldn’t be checked', asked > 0 && seen.length === asked + 1 && seen[0] === false && seen.slice(1).every((x) => x === true), JSON.stringify([asked, seen]));
   // …and only the money list's own read fails: which of those customers are still the studio's. Nothing else says it
-  const inner = globalThis.fetch, mine = []; let hit = 0;
+  const mine = []; let hit = 0;
   for (const broken of [false, true]) {
     db.reset(world({ ...whose, clients: (world().clients || []).map((c) => (c.id === cc(3) ? { ...c, email: 'nora@home.test' } : c)) })); A.forgetKeptNeeds?.();
     if (broken) globalThis.fetch = (u, i) => (/presence_service_links\?agency_site_id=eq\.[^&]+&customer_client_id=in\./.test(String(u?.url || u)) ? (hit++, Promise.resolve(Response.json({ message: 'boom' }, { status: 500 }))) : inner(u, i));

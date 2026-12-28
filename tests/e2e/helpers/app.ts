@@ -1,5 +1,6 @@
 import { test, expect, Locator, Page, Route } from '@playwright/test';
 import NAV_FIXTURES from './nav-fixtures.json';
+import { kindGroups } from '../../../supabase/functions/presence/lib/design_gallery.ts';
 
 // ── The hermetic app harness ─────────────────────────────────────────────────
 // Every signed-in page does two network things: (1) loads supabase-js from a CDN
@@ -35,6 +36,14 @@ window.supabase = {
   },
 };
 `;
+
+/** builder item 1192: a read of the settings brings the kinds of business, as the server's does (routes/content.ts
+ *  handleSettings), so the pickers in Business details and Settings offer what the app offers. */
+export function withKinds(method: string, path: string, body: unknown): unknown {
+  const data = (body as { data?: unknown } | null)?.data;
+  if (method !== 'GET' || path !== '/settings' || !data || typeof data !== 'object' || Array.isArray(data) || 'kinds' in data) return body;
+  return { ...(body as object), data: { ...data, kinds: kindGroups() } };
+}
 
 export const OWNER_SESSION = {
   access_token: 'e2e-token',
@@ -275,6 +284,7 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
       const sent = () => { try { return route.request().postDataJSON(); } catch { return null; } };
       let body = typeof answer === 'function' ? answer(sent()) : answer;
       if (path === '/portal/context') body = oneSectionEach(body);
+      body = withKinds(method, path, body);
       // builder item 37: GET /site?with=… brings the editor's lists beside the site. The pretend
       // server brings none, so the page reads each list on its own, through whatever answers a
       // test set up for it; a test of the one read answers /site with its own `parts`.

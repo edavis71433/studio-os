@@ -7,7 +7,6 @@
 // on it, when one fails or a column isn't there yet (before APPLY-0167).
 import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
-import { clientWorkName } from './client_words.ts';
 import type { DocContext, DocParty, DocPayment } from './documents.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
@@ -98,7 +97,7 @@ export async function docContextFor(siteId: string, kind: 'proposal' | 'contract
     billToForDeal(siteId, dealId),
     kind === 'invoice' && row?.id ? partPayments(siteId, String(row.id)) : Promise.resolve([] as DocPayment[]),
     // sales item 273: "For" names the work as the client knows it (the proposal's headline), never the deal's title
-    clientWorkName(siteId, dealId),
+    import('./client_words.ts').then((m) => m.clientWorkName(siteId, dealId)).catch(() => ''),   // loads with a document: the 15-minute job reads this file for its emails' looks
     // sales item 145: only when money came back (the row says so), so a plain receipt costs no extra read
     kind === 'invoice' && row?.id && (Number(row?.refunded_cents) > 0 || row?.dispute_status) ? invoiceReturns(siteId, String(row.id)) : Promise.resolve([] as Array<{ cents: number; at: string | null; kind: string; method?: string }>),
     // sales item 412: its page online, for the PDF that can't write a name in another alphabet

@@ -82,6 +82,11 @@ ok('convert: the deal is now won + carries converted_client_id', dealWon.body?.d
 const d2 = await A('/sales/deals', 'POST', { title: `${tag} not-ready`, expected_value_cents: 1000 });
 const conv2 = await A(`/sales/deals/${d2.body?.data?.id}/convert`, 'POST', { plan: 'business_os_only' });
 ok('convert: a fresh lead is refused (409 not_ready — sign/accept first)', conv2.status === 409 && conv2.body?.error === 'not_ready');
+// sales item 495: nobody on the deal and nothing signed. The name is asked for; a customer is never saved under the deal's
+// title. Convert looked for it on the deal's agreements, proposals and estimates first, and a read that failed would be a 502
+for (const to of ['qualified', 'proposal', 'contract']) await A(`/sales/deals/${d2.body?.data?.id}/stage`, 'POST', { to });
+const conv2b = await A(`/sales/deals/${d2.body?.data?.id}/convert`, 'POST', {});
+ok('convert: a deal with nobody on it and nothing signed asks for their name (422 needs_name)', conv2b.status === 422 && conv2b.body?.error === 'needs_name', `${conv2b.status} ${JSON.stringify(conv2b.body).slice(0, 200)}`);
 
 // ═══ PART B — public token path (link, accept, sign, version integrity). Runs only
 //     when a link secret is configured; otherwise honestly reported as skipped. ═══
@@ -126,6 +131,24 @@ if (!secretPresent) {
   const detail3 = await A(`/sales/deals/${deal3}`);
   const kinds = new Set((detail3.body?.data?.events || []).map((e) => e.kind));
   ok('history: closing events recorded (sent/decided/signed)', kinds.has('proposal_sent') && kinds.has('proposal_decided') && kinds.has('contract_signed'));
+
+  // ── what a client reads for the work, and the name they are saved under (sales items 273, 476, 488 and 495) ──
+  // Nobody is on this deal, so everything they are called comes from what they accepted and signed (lib/client_words.ts),
+  // read here on the real tables. The deal's title is the studio's own label and stands in none of it.
+  const said = (r) => `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`;
+  const deal4 = (await A('/sales/deals', 'POST', { title: `${tag} nobody-deal` })).body?.data?.id;
+  const prop4 = (await A(`/sales/deals/${deal4}/proposals`, 'POST', { title: 'A new website', line_items: [{ label: 'Website', qty: 1, unit_cents: 200000 }] })).body?.data?.id;
+  const send4 = await A(`/sales/proposals/${prop4}/send`, 'POST', {});
+  const accept4 = await P(`/sales/proposals/${prop4}/decide`, 'POST', { decision: 'accepted', token: tokenOf(send4.body?.url), name: 'Kim Approver' });
+  const words = await A('/sales/templates', 'POST', { kind: 'contract', name: `${tag} words`, title: 'Service agreement', body: 'We will build {{deal_title}}.' });
+  const con4 = await A(`/sales/deals/${deal4}/contracts`, 'POST', { template_id: words.body?.data?.id });
+  ok('agreement: a saved one names the work as the accepted proposal does', accept4.ok && con4.status === 201 && con4.body?.data?.body === 'We will build A new website.', `${said(accept4)} ${said(words)} ${said(con4)}`);
+  const sendC4 = await A(`/sales/contracts/${con4.body?.data?.id}/send`, 'POST', {});
+  const sign4 = await P(`/sales/contracts/${con4.body?.data?.id}/sign`, 'POST', { token: tokenOf(sendC4.body?.url), presented_hash: sendC4.body?.content_hash, signer_name: 'Sam Signer', signer_email: `${tag}-c@example.com` });
+  const conv4 = await A(`/sales/deals/${deal4}/convert`, 'POST', {});
+  ok('convert: with nobody on the deal, the customer is saved under the name they signed with', sign4.ok && conv4.ok && conv4.body?.data?.name === 'Sam Signer', `${said(sign4)} ${said(conv4)}`);
+  const proj4 = await A(`/projects/${conv4.body?.data?.project_id}`);
+  ok('convert: …and their project is called what the accepted proposal is called', proj4.ok && proj4.body?.data?.project?.name === 'A new website', said(proj4));
 }
 
 const passed = results.filter((r) => r.p).length;

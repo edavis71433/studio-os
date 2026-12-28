@@ -23,12 +23,12 @@ import { isImageMime, STILL_OPENS } from './media_facts.ts';
 import { missingColumnSignal } from './inbound_email.ts';
 import { OPEN_PIXEL } from './email_engagement.ts';
 import { publicBase } from '../../_shared/public_base.ts';
+import { IMAGE_LINE_RE } from './update_words.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const BOOKING_TOKEN_RE = /\{\{\s*booking_link\s*\}\}/gi;
 export const BOOKING_LINE_RE = /^\{\{\s*booking_link\s*\}\}$/i;
-// a blog post's photo line may carry a caption in quotes after the id (lib/blog.ts); an email shows the photo alone
-export const IMAGE_LINE_RE = /^!\[([^\]\n]{0,200})\]\(media:([0-9a-f-]{36})(?:\s+"[^"\n]{0,200}")?\)$/i;
+export { IMAGE_LINE_RE };
 export const LINK_LINE_RE = /^\[([^\]\n]{1,80})\]\((https:\/\/[^\s)]+)\)$/i;
 export const EMAIL_IMAGE_WIDTH = 1200;
 
