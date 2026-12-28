@@ -65,7 +65,7 @@ skip=""
 for name in studio imgproxy mailpit inbucket realtime logflare vector supavisor postgres-meta edge-runtime; do
   if printf '%s' "$known" | grep -qE "[[,]$name[],]"; then skip="$skip${skip:+,}$name"; fi
 done
-if ! scratch_start "$WORK/start.log" ${skip:+-x "$skip"}; then tail -40 "$WORK/start.log"; fail "It didn't start (above)."; fi
+if ! scratch_start "$WORK/start.log" ${skip:+-x "$skip"}; then tail -n 40 "$WORK/start.log"; fail "It didn't start (above)."; fi
 supabase status -o env > "$WORK/stack.env" 2> /dev/null
 value() { sed -nE "s/^$1=\"?([^\"]*)\"?\$/\1/p" "$WORK/stack.env" | head -1; }
 API=$(value API_URL); KEY=$(value SERVICE_ROLE_KEY); URL=$(value DB_URL)
@@ -120,7 +120,27 @@ step() {   # start, load or ask; its words go into a file of the third name
   env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT ${3:+BACKUP_PASSPHRASE="$3"} bash "$REPO/scripts/restore-rehearsal.sh" "$1" > "$WORK/$2.txt" 2>&1 || rc=$?
   said "$2"; return "$rc"
 }
-inside() { echo "What it kept to itself (every row here is made up):"; tail -60 "$HERE"/said-*.txt 2> /dev/null || true; }
+inside() { echo "What it kept to itself (every row here is made up):"; tail -n 60 "$HERE"/said-*.txt || true; }
+# Where a copy that was refused stops, and in Postgres's own words. The weekly run never says those, because they can quote a
+# row; here every row is made up. Each statement of the copy is tried by itself in the scratch database, which goes right after:
+# first the roles and the structure, then each table's rows. A table or a column moved on in newer.sql is refused here too,
+# since nothing is left out of it.
+why() {
+  local part n=0
+  rm -rf "$WORK/why"; mkdir -p "$WORK/why"
+  crypt -d -in "$1" | gzip -dc | awk -v to="$WORK/why/" '
+    BEGIN { file = to "0000-the-roles-and-the-structure.sql"; print "SET client_min_messages = warning;" > file }
+    /^COPY .* FROM stdin;$/ && !inside { if (file != "") close(file); file = sprintf("%s%04d-rows.sql", to, ++n); print "SET session_replication_role = replica;" > file; inside = 1 }
+    file != "" { print > file }
+    inside && $0 == "\\." { inside = 0; close(file); file = sprintf("%s%04d-after.sql", to, ++n) }'
+  echo "What the scratch database says to each part of that copy (every row in it is made up):"
+  for part in "$WORK"/why/*.sql; do
+    psql "$URL" -X -q -b -v VERBOSITY=verbose -f "$part" 2>&1 > /dev/null | sed -E "s|^psql:$WORK/why/||" | grep -vE '^(LOCATION|CONTEXT):' > "$WORK/said-why.txt" || true
+    [ -s "$WORK/said-why.txt" ] || continue
+    case "$part" in *-rows.sql) sed -n '2s/ (.*//p' "$part"; head -n 3 "$WORK/said-why.txt" ;; *) head -n 60 "$WORK/said-why.txt" ;; esac | cut -c1-300 | sed 's/^/  /'
+    n=$((n + 1)); [ "$n" -lt 30 ] || break
+  done
+}
 say "The weekly rehearsal: starting an empty scratch database"
 mkdir -p "$HERE/copy"
 step start start || { inside; fail "The rehearsal's own scratch database didn't start (above)."; }
@@ -132,13 +152,14 @@ crypt -d -in "$copy" | gzip -dc | awk '
   rows && $0 == "\\." { rows = 0 }
   rows { print $0 "\tmade up"; next }
   { print }
-  END { exit !found }' | gzip -n | crypt -salt -out "$HERE/copy/$(basename "$copy")" || fail "That copy couldn't be made."
+  END { exit !found }' | gzip -n | crypt -salt -out "$WORK/odd.enc" || fail "That copy couldn't be made."
+cp "$WORK/odd.enc" "$HERE/copy/$(basename "$copy")"
 if step load refused "$PASS"; then fail "A copy whose rows have a column its structure doesn't was loaded all the same."; fi
-grep -qF 'It stopped in the rows of public.presence_sites.' "$WORK/refused.txt" && grep -qF 'public.presence_sites.owner_email' "$WORK/refused.txt" || { inside; fail "It was refused, but not by name (above)."; }
+grep -qF 'It stopped in the rows of public.presence_sites.' "$WORK/refused.txt" && grep -qF 'public.presence_sites.owner_email' "$WORK/refused.txt" || { inside; why "$WORK/odd.enc"; fail "It was refused, but not by name (above)."; }
 
 say "The whole copy"
 cp "$copy" "$HERE/copy/"
-step load load "$PASS" || { inside; fail "The made-up copy didn't come back whole (above). Would the real one?"; }
+step load load "$PASS" || { inside; why "$copy"; fail "The made-up copy didn't come back whole (above). Would the real one?"; }
 grep -qF 'Loaded: everything of ours came back with the rows the copy says and nothing more' "$WORK/load.txt" || fail "It didn't say that everything of ours came back."
 step ask ask || { inside; fail "The app's server didn't answer for the made-up client (above)."; }
 
