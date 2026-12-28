@@ -17,6 +17,7 @@ import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
+import { heldQuestions, type HeldQuestion } from './forms.ts';   // builder item 1242
 import { sectionTitle } from './section_words.ts';
 import type { OffSection } from './section_changes.ts';   // builder item 857
 import { placeMapFor, placeMapAddress } from './place_map_core.ts';   // builder item 749 (the small pure part)
@@ -163,13 +164,15 @@ export function composeBlocks(
   ref: MediaRefFn,
   extras?: BlockResolveExtras,
   keepEmpty = false,
-): { blocks: SiteBlock[]; src: number[]; cut: number[]; off: OffSection[] } {
+): { blocks: SiteBlock[]; src: number[]; cut: number[]; off: OffSection[]; held: Array<HeldQuestion & { at: number }> } {
   const r1 = resolveLinkedBlocksTracked(raw, lookup);
   const vm = validateBlocksWithMap(r1.blocks);
   const m = resolveBlockMediaTracked(vm.blocks, ref, extras);
   const blocks = m.blocks, src = m.src.map((i) => r1.src[vm.map[i].src_index]);
   // builder item 667: the stored sections whose words the check cut, for the publish check to name
   const cut = vm.blocks.flatMap((b, i) => (wordsCut(r1.blocks[vm.map[i].src_index], b) ? [r1.src[vm.map[i].src_index]] : []));
+  // builder item 1242: the questions a form leaves out because they aren't finished, for the publish check to name
+  const held = r1.blocks.flatMap((b, i) => heldQuestions(b).map((q) => ({ at: r1.src[i], ...q })));
   // builder item 857: the stored sections that draw nothing as the site stands (a map with no address to show, a
   // gallery with no photos), so the publish check can say one stopped showing, not that it was removed
   const off = (Array.isArray(raw) ? raw : []).flatMap((row, i): OffSection[] => {
@@ -178,7 +181,7 @@ export function composeBlocks(
     const type = String((b as { type?: unknown } | null)?.type || '');
     return type ? [{ type, ...(title ? { title } : {}) }] : [];
   });
-  if (!keepEmpty) return { blocks, src, cut, off };
+  if (!keepEmpty) return { blocks, src, cut, off, held };
   // Item 259: for the builder's canvas only, a section that validation or the photo step
   // dropped because it has nothing to show yet comes back as a placeholder in its place, with
   // its stored index, so the owner sees it, finds it in Layers and can fill it in.
@@ -193,7 +196,7 @@ export function composeBlocks(
     rows.push({ b: { type: 'empty', of: type, ...(title ? { title } : {}) } as SiteBlock, i: at });
   });
   rows.sort((x, y) => x.i - y.i);
-  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i), cut, off };
+  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i), cut, off, held };
 }
 
 // Wave-1 G7: per-page SHARE image — the owner stores a media ID in
@@ -457,7 +460,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     const title = (String(p?.title || '').trim().slice(0, 80)) || slug;
     const pc = compose(Array.isArray(p?.blocks) ? p.blocks : []);
     // items 48 and 120: who can see it, and whether it shows the header and footer (absent = as before)
-    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...(pc.cut.length ? { blocks_cut: pc.cut } : {}), ...(pc.off.length ? { blocks_off: pc.off } : {}), ...pageShowFields(p) };
+    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...(pc.cut.length ? { blocks_cut: pc.cut } : {}), ...(pc.off.length ? { blocks_off: pc.off } : {}), ...(pc.held.length ? { blocks_held: pc.held } : {}), ...pageShowFields(p) };
     return p?.hideNav === true ? { ...base, hideNav: true } : base;
   }).filter((p): p is { slug: string; title: string; blocks: SiteBlock[]; blocks_src: number[]; hideNav?: boolean } & PageShow => !!p);
 
@@ -537,6 +540,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       blocks_src: homeBlocks.src,
       ...(homeBlocks.cut.length ? { blocks_cut: homeBlocks.cut } : {}),   // builder item 667
       ...(homeBlocks.off.length ? { blocks_off: homeBlocks.off } : {}),   // builder item 857
+      ...(homeBlocks.held.length ? { blocks_held: homeBlocks.held } : {}),   // builder item 1242
       // Multi-page: only present when the owner has custom pages (absent = byte-identical).
       ...(customPages.length ? { pages: customPages } : {}),
       // Editable global nav — only present when the owner set one (absent = default nav).

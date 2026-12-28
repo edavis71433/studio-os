@@ -16,7 +16,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=18","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","social":"/social-links.js?v=1","tools":"/presence-tools.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=19","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","social":"/social-links.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -7779,13 +7779,13 @@ function ddsRebuildSidMap() {
   DDS_SIDMAP = map;
 }
 // ── actions (all REUSE the existing editor logic) ──
-function eeEditBlock(bi, tab) {                  // open this one section's editor, on one of its tabs
+function eeEditBlock(bi, tab, q) {               // open this one section's editor, on one of its tabs, or a form at one of its questions
   if (typeof bi === "number" && bi < 0) return;   // item 314: nothing was added (a built-in page)
   STK_ITEM = null;   // item 57: the section's card, not one of its blocks'
   closePreview(); go("design");
   if (!$("blocksCard")) mountBlocksCard();
   const blk = BLOCKS_WORK && BLOCKS_WORK[bi];
-  if (blk && blk.type === "form") { openSettingsPanel("forms"); return; }   // forms have their own builder
+  if (blk && blk.type === "form") { openSettingsPanel("forms", null, { form: blk.id, q }); return; }   // forms have their own builder
   const def = blk && BLOCK_DEFS.find((d) => d.type === blk.type);
   BLOCK_SOLO = bi;
   INS_TAB = (tab === "style" || tab === "layout" || tab === "when") ? tab : "content";
@@ -7976,7 +7976,7 @@ function blockerOpen(b) {
     Promise.resolve(slug === DC_PAGE || dcSwitchPage(slug)).then((ok) => {
       if (!ok) return;
       if (!BLOCKS_WORK) BLOCKS_WORK = currentBlocks();   // Edit opened just now: its list, as the section card would load it
-      if (BLOCKS_WORK[i]) eeEditBlock(i);
+      if (BLOCKS_WORK[i]) eeEditBlock(i, null, b.at.q);
     });
     return true;
   }
@@ -8023,13 +8023,13 @@ function noteOpen(f) {
 // page's starter lines too), the stand-in photo, a link to a part that is gone, a site no email
 // reaches. The gentle notes (no search title yet, no booking link, nothing on a page yet) stay off.
 const RIT_QUIET = new Set(["sample_words", "identity.seo_title", "identity.booking_url", "offerings", "faqs"]);
-function renderWorthALook(list) {
+function renderWorthALook(list, held) {
   const box = $("ritBlockers"); if (!box) return;
-  const rows = (Array.isArray(list) ? list : []).filter((w) => w && w.message && !RIT_QUIET.has(String(w.field || "")));
+  const rows = (Array.isArray(list) ? list : []).filter((w) => w && w.message && !RIT_QUIET.has(String(w.field || "")) && (!held || w.held));
   const seen = new Set(), uniq = rows.filter((w) => { if (seen.has(w.message)) return false; seen.add(w.message); return true; });
   if (!uniq.length) return;
   const shown = uniq.slice(0, 8);
-  box.appendChild(el("p", "blockprose rit-worth", uniq.length === 1 ? "One thing worth a look before visitors see it. It can publish as it is:" : uniq.length + " things worth a look before visitors see them. They can publish as they are:"));
+  box.appendChild(el("p", "blockprose rit-worth", held ? "Not finished yet, so not on the website:" : uniq.length === 1 ? "One thing worth a look before visitors see it. It can publish as it is:" : uniq.length + " things worth a look before visitors see them. They can publish as they are:"));
   const ul = el("ul", "blocklist rit-warn"); ul.id = "ritWorth";
   shown.forEach((w) => {
     const li = el("li");
@@ -8175,7 +8175,7 @@ async function loadRitual(toSchedule) {
       const promise = el("p", null, "Publishing replaces your live site all at once — never partially, never halfway. Every version is kept, and any of them can come back.");
       promise.style.cssText = "font-family:var(--serif);font-style:italic;font-size:12.5px;color:var(--ink-2);text-align:center;margin-top:22px;line-height:1.7";
       acts.appendChild(promise);
-    }
+    } else renderWorthALook(c.warning_list, true);   // builder item 1242: nothing waits, but a question still without its words is no change
     // G5: pending scheduled changes (+ "publish later" when publishable)
     renderRitualSchedule(acts, c.blockers === 0 && (c.count > 0 || c.first_publish), toSchedule === true);
   } catch (err) {

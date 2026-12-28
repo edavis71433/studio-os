@@ -4319,6 +4319,16 @@ function ffRuleFocus(fi, ri, sel, left = 20, was = document.activeElement) {
   n.focus();
   if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1, was));
 }
+// Builder item 1242: the publish list's Fix lands in the question it names. The card may still be on its way: asked again
+// at each drawing, two seconds at most.
+function ffQuestionFocus(id, q, left = 120) {
+  const box = [...document.querySelectorAll("#formsCard [data-form]")].find((x) => x.dataset.form === id), row = box && box.querySelectorAll(".ff-q")[q];
+  const n = row && row.querySelector(row.querySelector("input").value ? "textarea" : "input");
+  if (n && n.offsetParent) { n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); }
+  if (left && (!n || document.activeElement !== n)) requestAnimationFrame(() => ffQuestionFocus(id, q, left - 1));
+}
+// Builder item 1242: a question the page leaves out, and what it waits for (lib/forms.ts heldFor)
+const ffHeld = (f) => (!(f.label || "").trim() ? "words" : FF_CHOICE.includes(f.type) && !(f.choices || []).some((c) => String(c).trim()) ? "choices" : "");
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
@@ -4338,7 +4348,7 @@ function renderFormsCard() {
 
   FORMS_WORK.forEach((form, fi) => {
     form.fields = form.fields || []; form.rules = form.rules || [];
-    const panel = el("div"); panel.style.cssText = "border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:12px 14px;margin-top:12px";
+    const panel = el("div"); panel.dataset.form = form.id; panel.style.cssText = "border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:12px 14px;margin-top:12px";
     const head = el("div"); head.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px";
     const nm = el("div", null, form.title || "Form"); nm.style.cssText = "flex:1;font-weight:600;font-size:13px";
     const rm = el("button", null, "Remove form"); rm.type = "button"; rm.style.cssText = FF_BTN;
@@ -4360,10 +4370,11 @@ function renderFormsCard() {
 
     // fields
     form.fields.forEach((fld, xi) => {
-      const row = el("div"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
+      const row = el("div", "ff-q"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
+      const wait = el("div", "hint"), held = () => { const w = ffHeld(FORMS_WORK[fi].fields[xi]); wait.hidden = !w; wait.textContent = w ? "Visitors don’t see this question until it has " + w + "." : ""; }; wait.setAttribute("role", "status");
       const top = el("div"); top.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
       const lab = el("input"); lab.type = "text"; lab.placeholder = "Question / label"; lab.value = fld.label || ""; lab.style.cssText = FF_IN + ";flex:1;min-width:150px;margin:0"; capOn("form", { "fields.0.label": lab }, { under: top });
-      lab.addEventListener("change", () => commitField(fi, xi, { label: lab.value.trim() }));
+      lab.addEventListener("change", () => { commitField(fi, xi, { label: lab.value.trim() }); held(); });
       const typeSel = ffSel(FF_TYPES, fld.type || "text", (v) => { commitField(fi, xi, { type: v }); renderFormsCard(); });
       top.append(lab, typeSel);
       const up = icoBtn("up", "Move this field up", null, 14), dn = icoBtn("down", "Move this field down", null, 14), del = icoBtn("x", "Remove this field", null, 14);
@@ -4372,7 +4383,7 @@ function renderFormsCard() {
       up.addEventListener("click", () => { const fs = FORMS_WORK[fi].fields; [fs[xi - 1], fs[xi]] = [fs[xi], fs[xi - 1]]; renderFormsCard(); });
       dn.addEventListener("click", () => { const fs = FORMS_WORK[fi].fields; [fs[xi + 1], fs[xi]] = [fs[xi], fs[xi + 1]]; renderFormsCard(); });
       del.addEventListener("click", () => { FORMS_WORK[fi].fields.splice(xi, 1); renderFormsCard(); });
-      top.append(up, dn, del); row.appendChild(top);
+      top.append(up, dn, del); row.append(top, wait); held();
 
       // per-field options
       const opts = el("div"); opts.style.cssText = "margin-top:7px;display:flex;flex-direction:column;gap:5px";
@@ -4382,7 +4393,7 @@ function renderFormsCard() {
       reqL.append(req, document.createTextNode("Required")); opts.appendChild(reqL);
       if (FF_CHOICE.includes(fld.type)) {
         const ch = el("textarea"); ch.placeholder = "One choice per line"; ch.value = (fld.choices || []).join("\n"); ch.rows = Math.max(2, (fld.choices || []).length); ch.style.cssText = FF_IN + ";margin:0"; capOn("form", { "fields.0.choices.0": ch }, { lines: true });
-        ch.addEventListener("change", () => commitField(fi, xi, { choices: ch.value.split("\n").map((s) => s.trim()).filter(Boolean) }));
+        ch.addEventListener("change", () => { commitField(fi, xi, { choices: ch.value.split("\n").map((s) => s.trim()).filter(Boolean) }); held(); });
         opts.appendChild(ch);
         if (fld.type === "checkbox") {
           const mL = el("label"); mL.style.cssText = reqL.style.cssText; const m = el("input"); m.type = "checkbox"; m.checked = !!fld.multiple; m.style.cssText = "width:auto;margin:0";
@@ -5115,7 +5126,7 @@ function dcHFMark(which) {
 }
 const PANEL_TITLES = { styles: "Look", sections: "All sections", forms: "Forms", header: "Header", footer: "Footer" };   // builder item 800: the menu calls it Look
 const PANEL_SUBS = { styles: "Changes show as you pick", sections: "Ready-made layouts and saved sections", forms: "Forms on this page", header: "On every page", footer: "On every page" };
-function openSettingsPanel(mode, title) {
+function openSettingsPanel(mode, title, at) {
   const p = $("settingsPanel"), sc = $("dcScrim"); if (!p) return;
   const m = PANEL_TITLES[mode] || mode === "section" || mode === "core" ? mode : "styles";
   if (PANEL_MODE === "section" && m !== "section") BLOCK_SOLO = null;
@@ -5145,6 +5156,7 @@ function openSettingsPanel(mode, title) {
   if (m === "header" || m === "footer") renderHFCard(m);
   dcHFMark(m === "header" || m === "footer" ? m : null);
   dcColourAids();
+  if (at && at.q != null) ffQuestionFocus(at.form, at.q);
   setTimeout(() => { try {
     // already in a field in this panel: leave them there, or the words go nowhere
     const ae = document.activeElement;

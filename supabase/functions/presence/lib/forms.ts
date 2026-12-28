@@ -136,12 +136,36 @@ const slug = (x: unknown, n: number): string =>
 const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
 const numOrUndef = (x: unknown): number | undefined => { const n = Number(x); return Number.isFinite(n) ? n : undefined; };
 
+const choicesOf = (f: any): string[] => arr(f?.choices).map((c) => s(c, CAP.choice)).filter(Boolean).slice(0, MAX_CHOICES);
+// FB-2 multi-step: a whole step number of 1 or more (capped); anything else is step 1.
+const stepOf = (f: any): number | undefined => { const n = numOrUndef(f?.step); return n !== undefined && n >= 1 ? Math.min(MAX_STEPS, Math.trunc(n)) : undefined; };
+/** Builder item 1242: what a question still waits for: its words, or a list's choices. '' when it is finished. Pure. */
+const heldFor = (f: any): '' | 'words' | 'choices' => (!s(f?.label, CAP.label) ? 'words' : CHOICE_TYPES.includes(f?.type) && !choicesOf(f).length ? 'choices' : '');
+/** Builder item 1242: one unfinished question of a section's forms, for the publish list: `form` its form's
+ *  name, `q` its place there (from 0), `label` its words when only its choices are missing. `none` says the
+ *  form has no finished question at all, `mute` that nobody can send the form without this one. */
+export interface HeldQuestion { form: string; q: number; label?: string; none?: true; mute?: true }
+/** Builder item 1242: the unfinished questions of a stored section: a Form's own, or those of the forms in a
+ *  Blocks section. Pure. */
+export function heldQuestions(block: unknown): HeldQuestion[] {
+  const b = block as any, forms = b?.type === 'form' ? [b] : b?.type === 'stack' ? arr(b.items).filter((it) => it?.kind === 'form').map((it) => it.form) : [];
+  return forms.flatMap((f: any): HeldQuestion[] => {
+    const fields = arr(f?.fields), waits = fields.map(heldFor), form = s(f?.title, CAP.title) || 'Contact form';
+    if (!waits.some(Boolean)) return [];
+    if (waits.every(Boolean)) return [{ form, q: 0, none: true }];
+    const reply = (x: any) => x?.type === 'email' || x?.type === 'phone', mute = !fields.some((x, i) => reply(x) && !waits[i]);
+    return fields.flatMap((x, q): HeldQuestion[] => (waits[q] ? [{ form, q, ...(waits[q] === 'choices' ? { label: s(x.label, CAP.label) } : {}), ...(mute && reply(x) ? { mute: true as const } : {}) }] : []));
+  });
+}
+
 // ═════════ normalizeFormDefinition — THE SAFETY GATE ═════════
 // Clones the normalizeQuestions pattern: caps field count, slugs unique keys,
-// validates per type. Choice types need choices; an unknown type is REJECTED
+// validates per type. An unknown type is REJECTED
 // (whitelist enforcement — an owner can only ever produce whitelisted fields).
 // Returns a fully-normalized, render-ready definition or a plain-language error.
-export function normalizeFormDefinition(raw: unknown):
+// Builder item 1242: a question that isn't finished (heldFor, above) is left out by itself, and the
+// form stays. `keep` leaves it in its place, for a copy somebody goes on with (lib/content_library.ts).
+export function normalizeFormDefinition(raw: unknown, keep = false):
   { ok: true; form: FormDefinition } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'A form needs at least one field.' };
   const r = raw as any;
@@ -152,14 +176,14 @@ export function normalizeFormDefinition(raw: unknown):
 
   const rawFields = arr(r.fields);
   if (rawFields.length === 0) return { ok: false, error: 'A form needs at least one field.' };
-  if (rawFields.length > MAX_FIELDS) return { ok: false, error: `A form can have at most ${MAX_FIELDS} fields.` };
+  const most = keep ? rawFields.length : rawFields.filter((f) => !heldFor(f)).length;
+  if (most > MAX_FIELDS) return { ok: false, error: `A form can have at most ${MAX_FIELDS} fields.` };
 
   const fields: FormField[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(), held = new Set<string>(), stepsHeld: number[] = [];
   for (let i = 0; i < rawFields.length; i++) {
     const f = rawFields[i] || {};
-    const label = s(f.label, CAP.label);
-    if (!label) return { ok: false, error: `Field ${i + 1} needs a label.` };
+    const label = s(f.label, CAP.label), waits = heldFor(f);
 
     // whitelist: an explicit type MUST be one we know — never fall through to code.
     const rawType = f.type == null ? 'text' : String(f.type);
@@ -174,22 +198,20 @@ export function normalizeFormDefinition(raw: unknown):
     // item 747: a repeated key stays within 40 characters, so a rule can name it
     for (let n = i; seen.has(key); n++) key = `${key.slice(0, CAP.id - String(n).length - 1)}_${n}`;
     seen.add(key);
+    if (waits && !keep) { held.add(key); stepsHeld.push(stepOf(f) ?? 1); continue; }
 
     const field: FormField = { key, label, type };
     if (f.required) field.required = true;
     const help = s(f.help, CAP.help); if (help) field.help = help;
     const placeholder = s(f.placeholder, CAP.placeholder); if (placeholder) field.placeholder = placeholder;
     // FB-2 multi-step: an integer step ≥ 1 (capped). Non-numeric/absent → step 1.
-    const st = numOrUndef(f.step);
-    if (st !== undefined && st >= 1) field.step = Math.min(MAX_STEPS, Math.trunc(st));
+    const st = stepOf(f); if (st !== undefined) field.step = st;
     // FB-2 prefill: opt-in whitelist (consent is never prefillable — a checkbox that
     // legally records agreement must be a deliberate act, never pre-ticked by a link).
     if (f.prefill && type !== 'consent' && type !== 'file') field.prefill = true;   // nor a file box (item 147): a page can't choose a visitor's files
 
     if (CHOICE_TYPES.includes(type)) {
-      const choices = arr(f.choices).map((c) => s(c, CAP.choice)).filter(Boolean).slice(0, MAX_CHOICES);
-      if (!choices.length) return { ok: false, error: `“${label}” needs at least one choice.` };
-      field.choices = choices;
+      field.choices = choicesOf(f);
       if (type === 'checkbox' && f.multiple) field.multiple = true;
     } else if (type === 'number') {
       const mn = numOrUndef(f.min); if (mn !== undefined) field.min = mn;
@@ -202,7 +224,8 @@ export function normalizeFormDefinition(raw: unknown):
     }
     fields.push(field);
   }
-  if (seen.size === 0) return { ok: false, error: 'A form needs at least one field.' };
+  if (!fields.length) return { ok: false, error: 'A form needs at least one finished field.' };
+  for (const k of held) seen.delete(k);   // a rule about a question that isn't there isn't there either
 
   // FB-2 multi-step normalization: remap the step numbers ACTUALLY used to a
   // contiguous 1..N (so "Step X of N" is always honest and a gap never leaves an
@@ -235,7 +258,9 @@ export function normalizeFormDefinition(raw: unknown):
   const form: FormDefinition = { type: 'form', id, title, kind, fields, rules };
   // FB-2 per-step headings — only meaningful (and only kept) on a multi-step form.
   if (multiStep) {
-    const titles = arr(r.step_titles).slice(0, usedSteps.length).map((t) => s(t, CAP.label));
+    // builder item 1242: a step whose only question waits is no step, and the others keep their own headings
+    const all = [...new Set([...usedSteps, ...stepsHeld])].sort((a, b) => a - b), named = arr(r.step_titles);
+    const titles = usedSteps.map((v) => named[all.indexOf(v)]).slice(0, named.length).map((t) => s(t, CAP.label));
     if (titles.some(Boolean)) form.step_titles = titles;
   }
   const confirm = s(r.confirmation_text, CAP.confirm); if (confirm) form.confirmation_text = confirm;

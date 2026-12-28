@@ -1,7 +1,7 @@
 // ── Builder item 716 (review Dec 13, L06 #14g): forms that can never be sent ─────────────────────
 // Kept apart from lib/forms.ts, which loads at every start: only a sections save reads this
 // (routes/content.ts, a dynamic import), so the start-up code stays small. Pure.
-import { normalizeFormDefinition } from './forms.ts';
+import { heldQuestions, normalizeFormDefinition } from './forms.ts';
 
 /** Builder item 716 (review Dec 13, L06 #14g): the forms in a sections save that ask for neither
  *  an email nor a phone. Such a form can never be sent (validateFormValues answers need_contact);
@@ -13,6 +13,8 @@ export function formsWithoutContact(save: { blocks?: unknown; pages?: unknown } 
     const r = raw && typeof raw === 'object' ? normalizeFormDefinition(raw) : null;
     if (!r || !r.ok || !r.form.fields.length) return;
     if (r.form.fields.some((f) => f.type === 'email' || f.type === 'phone')) return;
+    // builder item 1242: its email or phone question is there and waits for its words; the publish list says so
+    if (heldQuestions({ ...(raw as object), type: 'form' }).some((q) => q.mute)) return;
     out.push({ id: r.form.id, title: r.form.title || 'Untitled form', key: `${r.form.id}\u0000${JSON.stringify(r.form.fields)}` });
   };
   const walk = (blocks: unknown) => {
