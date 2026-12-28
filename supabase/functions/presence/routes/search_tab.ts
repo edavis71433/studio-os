@@ -21,7 +21,8 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { runAfterResponse } from '../lib/after_response.ts';
-import { siteOrigin, type SiteRow } from '../lib/site.ts';
+import { siteHosts, siteOrigin, type SiteRow } from '../lib/site.ts';
+import { openPages } from '../lib/page_access.ts';
 import { readSearchPages } from './analytics.ts';
 import { photosNeedingWords } from './photo_words.ts';
 import { searchTasks, pageMovers, normalizeFollowed, applyFollow, followedSeries, draftLlmsTxt, FOLLOW_MAX, LLMS_TXT_MAX, type SearchTask } from '../lib/search_tools.ts';
@@ -30,7 +31,7 @@ import { phraseTasks } from '../lib/search_tools.ts';
 import { nearMisses, type NearMiss } from '../lib/near_miss.ts';
 import { seenLittleClicked } from '../lib/seen_little.ts';
 import { readVisitDrop, lastWholeMonths, type VisitDrop } from '../lib/visit_drop.ts';
-import { vocabFor } from '../lib/industry_vocab.ts';
+import { siteVocab, vocabFor } from '../lib/industry_vocab.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
@@ -244,23 +245,32 @@ export async function handleFollowPut(req: Request, site: SiteRow, principal: Pr
   return json({ data: { ...(await followData(site, normalizeFollowed(saved).terms)), added } }, 200, cors);
 }
 
-/** GET /visibility/llms-draft: a first llms.txt from the business details and pages. */
+/** GET /visibility/llms-draft: a first llms.txt from the business details and pages. Builder item 1244: it names the pages
+ *  anyone may open and Google may list (lib/page_access.ts openPages), each by the menu's own word for it; a read that failed
+ *  is said, never a text with pages left out. `note`: what the saved text links to that not everyone can open. */
 export async function handleLlmsDraft(site: SiteRow, cors: Record<string, string>) {
-  const [identQ, locQ, setQ] = await Promise.all([
-    safe(svc(`presence_identity?site_id=eq.${site.id}&select=*&limit=1`)),   // * so the short description is there once 0182 is
-    safe(svc(`presence_locations?site_id=eq.${site.id}&select=address_line1,city,region,postal_code,phone&limit=1`)),
-    safe(svc(`presence_settings?site_id=eq.${site.id}&select=pages,pages_noindex&limit=1`)),
+  const of = (table: string, more: string) => safe(svc(`${table}?site_id=eq.${site.id}&${more}`));
+  const reads = await Promise.all([
+    of('presence_identity', 'select=*&limit=1'),   // * so the short description is there once 0182 is
+    of('presence_locations', 'select=address_line1,city,region,postal_code,phone&limit=1'),
+    of('presence_settings', 'select=*&limit=1'),
+    of('presence_faqs', 'deleted_at=is.null&is_visible=is.true&select=id&limit=1'),
+    of('presence_posts', 'deleted_at=is.null&status=eq.published&select=slug&order=published_at.desc'),
+    of('presence_redirects', 'select=from_path'),
   ]);
-  const ident = rows(identQ)[0] || {}, loc = rows(locQ)[0] || {}, set = rows(setQ)[0] || {};
-  const hidden = new Set(Array.isArray(set.pages_noindex) ? set.pages_noindex.map(String) : []);
-  const own = (Array.isArray(set.pages) ? set.pages : [])
-    .filter((p: any) => p && p.slug && !hidden.has(`page:${p.slug}`))
-    .map((p: any) => ({ title: String(p.title || p.slug), path: `/${String(p.slug).replace(/^\/|\/$/g, '')}/` }));
+  if (!reads.every(fresh)) return json({ error: 'read_failed', message: 'Your details and pages couldn’t be read just now. Nothing was changed. Try again in a minute.' }, 502, cors);
+  const [ident = {}, loc = {}, set = {}] = reads.slice(0, 3).map((r) => rows(r)[0]), [faqs, posts, redirects] = reads.slice(3).map(rows);
+  const c = { settings: { pages: Array.isArray(set.pages) ? set.pages : [], privacy: set.privacy_url ? { url: String(set.privacy_url) } : null }, faqs, posts, redirects };
+  const v = siteVocab(set.industry_key, site.template_slug), offGoogle = new Set(Array.isArray(set.pages_noindex) ? set.pages_noindex.map(String) : []);
+  const menu = new Map<string, string>();
+  for (const it of Array.isArray(set.nav) ? set.nav : []) for (const x of [it, ...(Array.isArray(it?.children) ? it.children : [])]) if (x?.label && !menu.has(String(x.href))) menu.set(String(x.href), String(x.label));
   const text = draftLlmsTxt({
     // builder list item 127: the short description is the line written for AI tools to quote, so it leads
     name: String(ident.business_name || ''), origin: siteOrigin(site), description: ident.short_description || ident.seo_description || ident.tagline || ident.description || null,
     city: loc.city, region: loc.region, phone: ident.phone || loc.phone, email: ident.email, street: loc.address_line1, postal: loc.postal_code,
-    pages: [{ title: 'Home', path: '/' }, ...own, { title: 'Contact', path: '/contact/' }],
+    pages: openPages(c, { path: v.offeringPath, label: v.offeringLabel }).filter((p) => !offGoogle.has(p.key)).map((p) => ({ title: menu.get(p.path) || p.title, path: p.path })),
   });
-  return json({ data: { text, max: LLMS_TXT_MAX } }, 200, cors);
+  const { closedLinks, closedWords } = await import('../lib/footer_words.ts');
+  const closed = closedWords(closedLinks(set.llms_txt, c, v.offeringPath, siteHosts(site)));
+  return json({ data: { text, max: LLMS_TXT_MAX, ...(closed ? { note: `This text ${closed}` } : {}) } }, 200, cors);
 }

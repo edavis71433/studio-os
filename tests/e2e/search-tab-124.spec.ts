@@ -50,11 +50,11 @@ const FOLLOW = { data: {
   max: 10, month: '2026-10', prior: '2026-09', connected: true,
 } };
 
-async function openSearch(page: Page, o: { vis?: unknown; follow?: unknown; settings?: Record<string, unknown> } = {}) {
+async function openSearch(page: Page, o: { vis?: unknown; follow?: unknown; settings?: Record<string, unknown>; note?: string; changes?: unknown; at?: string } = {}) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const puts: Array<{ path: string; body: any }> = [];
-  await installApp(page, { api: { ...PAGE_API, ...(o.settings ? { '/settings': { data: { ...PAGE_API['/settings'].data, ...o.settings } } } : {}), '/visibility': (o.vis ?? VIS()) as never, '/visibility/llms-draft': { data: { text: '# Maple & Main Realty\n\n> A Burbank real estate office.', max: 4000 } } } as never });
+  await installApp(page, { api: { ...PAGE_API, ...(o.settings ? { '/settings': { data: { ...PAGE_API['/settings'].data, ...o.settings } } } : {}), '/visibility': (o.vis ?? VIS()) as never, '/visibility/llms-draft': { data: { text: '# Maple & Main Realty\n\n> A Burbank real estate office.', max: 4000, ...(o.note ? { note: o.note } : {}) } }, ...(o.changes ? { '/changes': o.changes } : {}) } as never });
   let follow = (o.follow ?? FOLLOW) as any;
   await page.route(/\/functions\/v1\/presence\/visibility\/follow$/, async (route: Route) => {
     if (route.request().method() === 'PUT') {
@@ -70,7 +70,8 @@ async function openSearch(page: Page, o: { vis?: unknown; follow?: unknown; sett
     const body = route.request().postDataJSON(); puts.push({ path: '/settings', body });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...PAGE_API['/settings'].data, ...(o.settings || {}), ...body } }) });
   });
-  await page.goto('/presence.html#search');
+  await page.goto(`/presence.html#${o.at || 'search'}`);
+  if (o.at) return { errors, puts };
   await expect(page.locator('#view-search')).toBeVisible();
   await expect(page.locator('#svTools')).toBeVisible();
   return { errors, puts };
@@ -120,6 +121,32 @@ test.describe('The Search tab (builder list items 124 and 181)', () => {
     await page.locator('dialog.sv-dlg').getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('dialog.sv-dlg')).toHaveCount(0);
     expect(puts.find((p) => p.path === '/settings')?.body).toEqual({ llms_txt: '# Maple & Main Realty\n\n> Homes in Burbank.' });
+  });
+
+  // builder item 1244: a page the saved words name that went private since. Said, and never taken out of them
+  const KEPT = '# Maple & Main Realty\n\n- [Open houses](https://maple.example/open-houses/)', SAID = 'links to /open-houses/, which isn’t a page anyone can open.';
+  test('llms.txt: saved words that name a closed page say so, and stay as written', async ({ page }) => {
+    const { puts } = await openSearch(page, { settings: { llms_txt: KEPT }, note: `This text ${SAID}` }); await closeTip(page);
+    await page.locator('#svTools [data-tool="llms"]').click();
+    const dlg = page.locator('dialog.sv-dlg'), said = dlg.getByRole('status');
+    await expect(said).toHaveText(`This text ${SAID}`);
+    await expect(page.locator('#svLlms')).toHaveValue(KEPT);
+    await dlg.getByRole('button', { name: 'Start again from my details' }).click();
+    await expect(page.locator('#svLlms')).toHaveValue('# Maple & Main Realty\n\n> A Burbank real estate office.');
+    await expect(said).toHaveText('');
+    expect(puts).toEqual([]);
+  });
+
+  test('llms.txt: the publish list names the closed page, and its Fix opens the text @touch', async ({ page }) => {
+    const message = `Your text for AI tools ${SAID} Change it on the Google tab, under llms.txt.`;
+    await openSearch(page, { at: 'publish', settings: { llms_txt: KEPT }, note: `This text ${SAID}`,
+      changes: { data: { count: 1, first_publish: false, changes: [{ section: 'site', sentence: '“Open houses” is private now.' }], blockers: 0, warnings: 1, draft_hash: 'h1', warning_list: [{ field: 'settings.llms_txt', message }] } } });
+    await expect(page.locator('#ritActions .pubbtn')).toHaveText('Publish this change');
+    await page.locator('#ritWorth li', { hasText: message }).getByRole('button', { name: /^Fix/ }).click();
+    await expect(page.locator('#view-search')).toBeVisible();
+    await expect(page.locator('#svLlms')).toHaveValue(KEPT);
+    await expect(page.locator('#svLlms')).toBeFocused();
+    await expect(page.locator('dialog.sv-dlg').getByRole('status')).toHaveText(`This text ${SAID}`);
   });
 
   test('Hide from search: one switch, saved to the settings, said to take effect at publish', async ({ page }) => {

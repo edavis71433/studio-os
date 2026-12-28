@@ -38,6 +38,27 @@ export function companionKind(p: { serves?: string; access?: string } | null | u
   return p && !p.access && (p.serves === 'about' || p.serves === 'contact') ? p.serves : null;
 }
 
+/** Builder item 1244: may anyone open this page, and is it a page of its own? One of the owner's own pages, as saved or in
+ *  a snapshot: not private, not behind a password, not the sections under About or Contact (item 618: no address of its
+ *  own), not standing in for the privacy or accessibility page (item 623: named there), not the page a broken link shows
+ *  (item 121). The one answer for a list of a site's pages: the text for AI tools asks it; the sitemap, the site search
+ *  and the editor's lists of pages (items 1276 and 1269) are to ask it next. Pure. */
+export function openPage(p: unknown): boolean {
+  const s = pageShowFields(p);
+  return !!(p as { slug?: unknown } | null)?.slug && !s.access && !s.serves && !s.notFound;
+}
+/** Every page of a site anyone may open, once each: the built-in ones it draws (the questions and the updates only once it
+ *  has some), then the owner's own. `key` is the page's name in the settings (pages_noindex, page_seo). Posts have their own
+ *  lists. `offering` is the site's page of what it offers, by its trade (lib/industry_vocab.ts siteVocab). Pure. */
+export function openPages(c: { settings?: { pages?: unknown[] | null } | null; faqs?: unknown[] | null; posts?: unknown[] | null }, offering: { path: string; label: string }): Array<{ key: string; title: string; path: string }> {
+  const own = (c.settings?.pages || []).filter(openPage) as Array<{ slug: string; title?: string }>;
+  return [
+    { key: 'home', title: 'Home', path: '/' }, { key: 'offerings', title: offering.label, path: offering.path }, { key: 'about', title: 'About', path: '/about/' },
+    ...(c.faqs?.length ? [{ key: 'faq', title: 'FAQ', path: '/faq/' }] : []), ...(c.posts?.length ? [{ key: 'updates', title: 'Updates', path: '/updates/' }] : []),
+    { key: 'contact', title: 'Contact', path: '/contact/' }, ...own.map((p) => ({ key: `page:${p.slug}`, title: String(p.title || p.slug), path: `/${p.slug}/` })),
+  ];
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The display settings a stored page carries, cleaned for the snapshot. Absent fields stay

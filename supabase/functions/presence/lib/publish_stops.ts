@@ -7,12 +7,12 @@
 import { copiedBlockerFor } from './copied_record.ts';
 import { pageLockBlockers, lockIdsIn } from './page_access.ts';
 import { pageLocksFound } from '../routes/page_locks.ts';
-import { vocabFor } from './industry_vocab.ts';
+import { siteVocab } from './industry_vocab.ts';
 
 /** `loose`: a stop here can go without a change to the draft (copied set-up words, item 1205), so a count isn't kept. */
 type Validation = { ok: boolean; blockers: unknown[]; warnings?: unknown[]; loose?: true };
 
-export async function addPublishStops<V extends Validation>(siteId: string, content: unknown, mediaManifest: unknown[], v: V, hosts: string[] = []): Promise<V> {
+export async function addPublishStops<V extends Validation>(siteId: string, content: unknown, mediaManifest: unknown[], v: V, hosts: string[] = [], templateSlug?: string | null): Promise<V> {
   // item 145: nothing copied from another site goes live untouched unless the studio kept it
   const copied = await copiedBlockerFor(siteId, content as never, mediaManifest as never);
   if (copied.stop) { v.blockers.push(copied.stop); v.ok = false; }
@@ -22,11 +22,18 @@ export async function addPublishStops<V extends Validation>(siteId: string, cont
   if (found) for (const b of pageLockBlockers(content as never, found)) { v.blockers.push(b); v.ok = false; }
   // builder item 529: a footer link or own privacy page it can't use stops it; a missing page, or an own page that is
   // this website now (`hosts`), is said (lib/footer_words.ts, loaded only for a site that has them)
-  const s = (content as { settings?: { footer?: { links?: unknown[] }; privacy?: { url?: string }; industry?: string } })?.settings;
+  const s = (content as { settings?: { footer?: { links?: unknown[] }; privacy?: { url?: string }; industry?: string; llms_txt?: string } })?.settings;
   if (s?.footer?.links?.length || s?.privacy?.url) {
-    const fw = (await import('./footer_words.ts')).footerStops(content as never, vocabFor(s.industry).offeringPath, hosts);
+    const fw = (await import('./footer_words.ts')).footerStops(content as never, siteVocab(s.industry, templateSlug).offeringPath, hosts);
     for (const b of fw.stop) { v.blockers.push(b); v.ok = false; }
     for (const n of fw.note) v.warnings?.push(n);
+  }
+  // builder item 1244: the owner's own text for AI tools goes out as they wrote it, so a page it names that not everyone can
+  // open (gone, private, behind a password) is said here, never taken out of their words
+  if (s?.llms_txt) {
+    const { closedLinks, closedWords } = await import('./footer_words.ts');
+    const words = closedWords(closedLinks(s.llms_txt, content as never, siteVocab(s.industry, templateSlug).offeringPath, hosts));
+    if (words) v.warnings?.push({ field: 'settings.llms_txt', message: `Your text for AI tools ${words} Change it on the Google tab, under llms.txt.` });
   }
   return v;
 }

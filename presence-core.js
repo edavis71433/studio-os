@@ -8020,6 +8020,7 @@ function noteOpen(f) {
   if (head === "nav" || head === "announcement") { closeRitual(); go("design"); setTimeout(() => openSettingsPanel("header"), 80); return true; }
   if (head === "popup" || head === "links") { closeRitual(); go("design"); return true; }
   if (head === "page_seo") { closeRitual(); go("search"); return true; }
+  if (f === "settings.llms_txt") { closeRitual(); go("search"); setTimeout(() => svOpenTool("llms"), 300); return true; }   // item 1244
   if (head === "settings" && id === "cover") { closeRitual(); go("design"); setTimeout(() => chooseCoverPhoto(), 300); return true; }   // item 454: the chooser for the opening photo
   return false;
 }
@@ -10758,21 +10759,25 @@ function svOpenTool(k) {
     const ta = el("textarea"); ta.id = "svLlms"; ta.maxLength = (t.llms && t.llms.max) || 4000; ta.setAttribute("aria-label", "Your llms.txt"); ta.spellcheck = false;
     const cnt = el("div", "hint"); const paint = () => { cnt.textContent = `${(t.llms && t.llms.url) ? "Live at " + t.llms.url.replace(/^https?:\/\//, "") + " after you publish · " : ""}${svNum(ta.value.length)} of ${svNum(ta.maxLength)} characters`; };
     ta.addEventListener("input", paint);
-    d.body.append(ta, cnt);
+    const said = el("p", "hint"); said.setAttribute("role", "status");   // builder item 1244: a page the saved text names that not everyone can open
+    d.body.append(ta, cnt, said);
     const acts = el("div", "acts");
     const save = el("button", "pillbtn sm inked", "Save"); save.type = "button"; save.dataset.needs = "configure";
     const again = el("button", "pillbtn sm", "Start again from my details"); again.type = "button"; again.dataset.needs = "configure";
     acts.append(save, again);
     if (S.settings && S.settings.llms_txt) { const off = el("button", "pillbtn sm", "Take it down"); off.type = "button"; off.dataset.needs = "configure"; off.addEventListener("click", async () => { try { await settingsPut({ llms_txt: null }); toast("Taken down. It leaves the site when you publish."); scheduleChangesRefresh(); d.close(); loadSearch(); } catch (err) { toast(nice(err), true); } }); acts.appendChild(off); }
     d.body.appendChild(acts);
-    const draft = async () => { try { const r = await api("GET", "/visibility/llms-draft"); ta.value = (r.data && r.data.text) || ""; paint(); } catch (err) { toast(nice(err), true); } };
+    const draft = async () => { try { const r = await api("GET", "/visibility/llms-draft"); ta.value = (r.data && r.data.text) || ""; said.textContent = ""; paint(); } catch (err) { toast(nice(err), true); } };
     again.addEventListener("click", draft);
     save.addEventListener("click", async () => {
       save.disabled = true;
       try { await settingsPut({ llms_txt: ta.value.trim() || null }); toast("Saved. It goes live when you publish."); scheduleChangesRefresh(); d.close(); loadSearch(); }
       catch (err) { toast(nice(err), true); } finally { save.disabled = false; }
     });
-    if (S.settings && S.settings.llms_txt) { ta.value = S.settings.llms_txt; paint(); } else draft();
+    if (S.settings && S.settings.llms_txt) {
+      ta.value = S.settings.llms_txt; paint(); const kept = ta.value;
+      api("GET", "/visibility/llms-draft").then((r) => { if (ta.value === kept) said.textContent = (r.data && r.data.note) || ""; }).catch(() => {});
+    } else draft();
     setTimeout(() => ta.focus(), 30);
     return;
   }
