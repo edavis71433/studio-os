@@ -120,9 +120,10 @@ const DATA = `SET session_replication_role = replica;\n\nSET statement_timeout =
 
 // The copy job's real step, its command line swapped for one that prints the above.
 const copyStep = parseSteps(COPY_WF.slice(COPY_WF.indexOf('\n  copy:\n'), COPY_WF.indexOf('\n  elsewhere:\n'))).find((s) => s.run?.includes('openssl enc -aes-256-cbc'));
-async function makeCopy(name, { schema = SCHEMA, data = DATA } = {}) {
+const ROLES = 'SET client_encoding = \'UTF8\';\nALTER ROLE "anon" SET "statement_timeout" TO \'3s\';\nRESET ALL;\n';
+async function makeCopy(name, { roles = ROLES, schema = SCHEMA, data = DATA } = {}) {
   const work = `${fix}/${name}`; await Deno.mkdir(work);
-  for (const [k, v] of Object.entries({ roles: 'SET client_encoding = \'UTF8\';\n', schema, data })) await Deno.writeTextFile(`${work}/${k}.sql`, v);
+  for (const [k, v] of Object.entries({ roles, schema, data })) await Deno.writeTextFile(`${work}/${k}.sql`, v);
   await Deno.mkdir(`${work}/bin`);
   await Deno.writeTextFile(`${work}/bin/npx`, `#!/bin/bash\ncase " $* " in *" --role-only "*) f=roles ;; *" --data-only "*) f=data ;; *) f=schema ;; esac\ncat "${work}/$f.sql"\n`, { mode: 0o755 });
   await Deno.writeTextFile(`${work}/step.sh`, copyStep.run);
@@ -253,8 +254,13 @@ def read(lines):   # (table: rows, table: its columns, and where it stops: line,
             held.setdefault(table, 0)
         m = re.match(r"^SELECT pg_catalog\\.setval\\('" + name + "'", line)
         if m and not counters.get(m.group(1)): return held, ours, (i + 1, '42501' if m.group(1) in counters else '42P01')
+        if re.match('^GRANT .* ON PARAMETER ', line): return held, ours, (i + 1, '42501')   # not a project owner's to give
         if line.startswith('DO') and re.search(r'UPDATE\\s+cron\\.job', line): return held, ours, (i + 1, '42501')
     return held, ours, None
+if '-b' in args:   # one part of a copy, each statement by itself, for the check's own explanation
+    was = open(args[args.index('-f') + 1]).read().split('\\n'); at = read(was)[2]
+    if at: sys.stderr.write('psql:%s:%s: ERROR:  %s: permission denied for parameter\\nLOCATION:  aclerr, here.c:1\\n' % (args[args.index('-f') + 1], at[0], at[1]))
+    sys.exit(0)
 if '-' in args:
     body = sys.stdin.buffer.read().decode()
     lines = body.split('\\n')
@@ -375,9 +381,9 @@ const LOADED = `Loaded: every table came back with the rows the copy says and no
 const DONE = `Passed. The daily copy of the database, less than an hour old, was loaded into a scratch database: all ${TABLES} tables came back whole, the rules that keep studios apart are on, and the app's server answered for one client.`;
 const GONE = 'Removed: the copy, the scratch database and everything written along the way.';
 const PUBLIC = /\bpublic\.presence_(sites|people|google_reviews|left_over)(\.(nickname|email))?\b/g;   // the names MIGRATION holds
-function check(what, r, { before = [], failed = null, after = [GONE], summary = true, up = '', left = null, more = 0 }) {   // left: [how the warning starts, what was left out]
-  const LOADED = `Loaded: every table came back with the rows the copy says and nothing more, and the rules that keep studios apart are on.${HELD.replace(TABLES, TABLES + more)}`;
-  const line = failed ? `Failed. Step: ${failed}` : left ? DONE.replace(`all ${TABLES} tables`, 'everything of ours') : DONE;
+function check(what, r, { before = [], failed = null, after = [GONE], summary = true, up = '', left = null, more = 0, rights = '' }) {   // left: [how the warning starts, what was left out]
+  const LOADED = `Loaded: every table came back with the rows the copy says and nothing more, and the rules that keep studios apart are on.${HELD.replace(TABLES, TABLES + more)}${rights}`;
+  const line = failed ? `Failed. Step: ${failed}` : `${left ? DONE.replace(`all ${TABLES} tables`, 'everything of ours') : DONE}${rights}`;
   const whole = [...before, ...(failed ? [`${ERROR}${line}`] : left ? [`${LOADED.replace('every table', 'everything of ours')} Of Supabase's own, left out:${left[1]}`, line, `::warning title=Restore rehearsal::${left.join('')}`] : [LOADED, line]), ...after];
   ok(`${what}: the public log is these ${whole.length} sentences and nothing else`, r.lines.join('\n') === whole.join('\n'), `\n${r.lines.join('\n')}\n  not\n${whole.join('\n')}`);
   ok('…the summary says the one that counts', r.summary === (summary ? `Restore rehearsal: ${line}\n${left ? `${left.join('')}\n` : ''}` : ''), r.summary);
@@ -407,6 +413,14 @@ const UNMADE = await makeCopy('unmade', { data: swap(PEOPLE, block('"public"."pr
 const COLUMNLESS = await makeCopy('columnless', { data: swap(PEOPLE, block('"public"."presence_people"', '"id"', ['p1'])) });
 const ROWLESS = await makeCopy('rowless', { data: swap(PEOPLE, '') });
 const SHAPELESS = await makeCopy('shapeless', { schema: SCHEMA.replaceAll('CREATE TABLE IF NOT EXISTS', 'create table') });
+// Rights to change a setting. Supabase gives its own roles theirs, and a project's owner may give nobody one.
+const RIGHT = 'GRANT SET ON PARAMETER "log_min_messages" TO "supabase_realtime_admin";', RIGHTS = `${RIGHT}\nGRANT ALL ON PARAMETER "plan_filter.statement_cost_limit" TO "authenticator" WITH GRANT OPTION;\n`;
+const among = (line) => ROLES.replace('RESET ALL;', `${line}\nRESET ALL;`);
+const GIVEN = await makeCopy('given', { roles: ROLES.replace('RESET ALL;', `${RIGHTS}RESET ALL;`), data: swap(block('"public"."presence_chores"', '"id"', []), block('"public"."presence_chores"', '"id"', [RIGHT])) });
+const GIVEN_ONE = await makeCopy('given-one', { roles: among(RIGHT) });
+const GIVEN_OURS = await makeCopy('given-ours', { roles: among(`${RIGHT}\nGRANT SET ON PARAMETER "log_min_messages" TO "studio_helper";`) });
+const GIVEN_MORE = await makeCopy('given-more', { roles: among(`${RIGHT} GRANT "postgres" TO "studio_helper";`) });
+const GIVEN_LATER = await makeCopy('given-later', { schema: `${SCHEMA}${RIGHT}\n` });
 const hence = (hours) => new Date(Date.now() + hours * 3600000).toISOString().replace(/\.\d+Z$/, 'Z');
 const old = await dated('old', hence(-76)), ahead = await dated('ahead', hence(24)), undated = await dated('undated', 'one day');
 
@@ -477,6 +491,11 @@ ok('a machine whose Docker keeps no place for such a rule: the machine\'s own li
   check('an empty table of Supabase\'s own that the version started here hasn\'t', older, { before: [UP], left: [RAISE, ' Not in the version started here, and the copy holds nothing in it: storage.vector_indexes.'] });
   check('a column the version started here works out itself', works, { before: [UP], left: ['Passed, but something of Supabase\'s own was left out.', ' Worked out by the version started here, not taken from the copy: auth.users.email.'] });
   check('a counter nobody may set', counter, { before: [UP], left: ['Passed, but something of Supabase\'s own was left out.', ' A counter that isn\'t here, or that Supabase lets nobody set: auth.refresh_tokens_id_seq.'] });
+  // A right one of Supabase's own roles was given, among the copy's roles: passed over and counted. Every other line goes in as it is.
+  const [given, one] = await rehearseAll([{ copy: GIVEN }, { copy: GIVEN_ONE }]);
+  check('two rights of Supabase\'s own roles among the copy\'s roles', given, { before: [UP], rights: ' Left out: 2 rights Supabase gives its own roles itself.' });
+  check('one of them', one, { before: [UP], rights: ' Left out: 1 right Supabase gives its own roles itself.' });
+  ok('…only those lines are passed over: a row that reads like one goes in, and the lines keep their numbers', given.loaded?.startsWith(`BEGIN;\n${ROLES.replace('RESET ALL;', '\n\nRESET ALL;')}${SCHEMA}`) && given.loaded.includes(block('"public"."presence_chores"', '"id"', [RIGHT])), (given.loaded ?? '').slice(0, 900));
 }
 
 // ── A load that fails on a client's row ──────────────────────────────────────
@@ -502,6 +521,10 @@ const WAYS = [
   ['a column of ours whose rows never came', { copy: COLUMNLESS }, { before: [UP], failed: `looking for anything more or less than the copy. Something is there that the copy doesn't name, or is missing from it, in 1 table: public.presence_people.email.${HELD}` }],
   ['a table of ours whose rows never came', { copy: ROWLESS }, { before: [UP], failed: `looking for anything more or less than the copy. Something is there that the copy doesn't name, or is missing from it, in 1 table: public.presence_people.${HELD.replace(TABLES, TABLES - 1)}` }],
   ['a copy whose structure names no table the way the daily copy does: nothing to hold the load against', { copy: SHAPELESS }, { before: [UP], failed: 'opening the copy. The passphrase is wrong, or the copy isn\'t whole.' }],
+  // A right that isn't one of Supabase's own roles', or isn't in its place, or isn't all the line says: nothing is passed over, so it stops.
+  ['a right to one of our own roles, beside one of Supabase\'s own', { copy: GIVEN_OURS }, { before: [UP], failed: LOAD('The scratch database refused it a right it needs. It stopped among the roles, before the first table.') }],
+  ['a right with something more behind it on the line', { copy: GIVEN_MORE }, { before: [UP], failed: LOAD('The scratch database refused it a right it needs. It stopped among the roles, before the first table.') }],
+  ['such a right after the roles', { copy: GIVEN_LATER }, { before: [UP], failed: LOAD('The scratch database refused it a right it needs. It stopped in the structure, at or after public.presence_people.') }],
   // Supabase's own, where leaving something out wouldn't do.
   ['a value the version started here wants and the copy hasn\'t', { fail: 'wants' }, { before: [UP], failed: `comparing Supabase's own tables with the copy's. The version started here wants a value the copy doesn't have, in auth.users.asked_for, so nothing was loaded.${HELD}` }],
   ['a scratch database without the table of everybody who signs in', { fail: 'nobody-signs-in' }, { before: [UP], failed: `comparing Supabase's own tables with the copy's. Not there, or not to be written, and nothing works without them: auth.users. Nothing was loaded.${HELD}` }],
@@ -621,14 +644,14 @@ const MOVED_ON = `SET session_replication_role = replica;\n\n${
   block('"storage"."buckets"', '"id"', ['made-up'])}${
   block('"storage"."made_up_empty"', '"id"', [])}SELECT pg_catalog.setval('"auth"."made_up_things_id_seq"', 2, true);\n\n\nRESET ALL;\n`;
 const BEFORE = ['auth.users', 'auth.users.email', 'auth.users.id', 'storage.buckets', 'storage.buckets.id'], AFTER = ['auth.made_up_things', 'auth.made_up_things.id', 'auth.made_up_things.said', 'auth.users.made_up_note', 'storage.made_up_empty', 'storage.made_up_empty.id'];
-async function checkRun({ fail = '', after = AFTER, extra = {} } = {}) {
+async function checkRun({ fail = '', after = AFTER, roles = ROLES.replace('RESET ALL;', `${RIGHT}\nRESET ALL;`), extra = {} } = {}) {
   const home = `${dir}/check${++n}`, [stub, temp, code] = [`${home}/stub`, `${home}/temp`, `${home}/code`];
   for (const d of [stub, `${stub}/dump`, temp, `${home}/home`, `${code}/scripts`, `${code}/tests/restore`, `${code}/.github/workflows`, `${code}/supabase/functions/presence`, `${code}/supabase/migrations`]) await Deno.mkdir(d, { recursive: true });
   for (const f of ['scripts/restore-rehearsal-check.sh', 'scripts/restore-rehearsal.sh', 'scripts/restore-drill.sh', 'scripts/scratch-stack.sh', 'tests/restore/rows.sql', 'tests/restore/newer.sql', '.github/workflows/database-copy.yml']) await Deno.copyFile(path(f), `${code}/${f}`);
   await Deno.writeTextFile(`${code}/supabase/functions/presence/index.ts`, '// this commit\'s server\n');
   await Deno.writeTextFile(`${code}/supabase/migrations/0001_made_up.sql`, `${MIGRATION}alter table presence_people add column owner_email text;\n`);
   await Deno.writeTextFile(`${code}/supabase/migrations/0004_fenced.sql`, 'select 1;\n');
-  for (const [k, v] of Object.entries({ 'dump/roles.sql': 'SET client_encoding = \'UTF8\';\n', 'dump/schema.sql': SCHEMA, 'dump/data.sql': MOVED_ON, before: BEFORE.map((l) => `${l}\n`).join(''), after: after.map((l) => `${l}\n`).join(''), calls: '', asked: '' })) await Deno.writeTextFile(`${stub}/${k}`, v);
+  for (const [k, v] of Object.entries({ 'dump/roles.sql': roles, 'dump/schema.sql': SCHEMA, 'dump/data.sql': MOVED_ON, before: BEFORE.map((l) => `${l}\n`).join(''), after: after.map((l) => `${l}\n`).join(''), calls: '', asked: '' })) await Deno.writeTextFile(`${stub}/${k}`, v);
   await Deno.writeTextFile(`${home}/summary`, '');
   const out = await new Deno.Command('bash', { args: ['-c', 'exec bash "$1" 2>&1', '_', `${code}/scripts/restore-rehearsal-check.sh`], cwd: code, clearEnv: true, stdin: 'null', stdout: 'piped',
     env: { PATH: `${bin}:${Deno.env.get('PATH')}`, HOME: `${home}/home`, RUNNER_TEMP: temp, GITHUB_STEP_SUMMARY: `${home}/summary`, LANG: 'C.UTF-8', PYTHONDONTWRITEBYTECODE: '1', SUPABASE_CLI_VERSION: '2.122.0', REHEARSAL_WAIT_SECONDS: '0', REHEARSAL_SERVER_SECONDS: '60',
@@ -640,7 +663,7 @@ async function checkRun({ fail = '', after = AFTER, extra = {} } = {}) {
   await Deno.remove(home, { recursive: true });
   return r;
 }
-const CHECKS = Object.entries({ good: {}, short: { fail: 'short' }, refused: { fail: 'refused' }, lax: { fail: 'lax' }, unsaid: { after: [...AFTER, 'auth.users.made_up_extra'] }, unknown: { after: AFTER.filter((l) => !l.startsWith('storage.')) }, nodump: { fail: 'nodump' }, rowsql: { fail: 'rowsql' }, 'nobody-made': { fail: 'nobody-made' }, given: { extra: { SUPABASE_DB_URL: 'given-by-mistake' } } }), checks = {};
+const CHECKS = Object.entries({ good: {}, short: { fail: 'short' }, refused: { fail: 'refused' }, lax: { fail: 'lax' }, unsaid: { after: [...AFTER, 'auth.users.made_up_extra'] }, unknown: { after: AFTER.filter((l) => !l.startsWith('storage.')) }, nodump: { fail: 'nodump' }, rowsql: { fail: 'rowsql' }, 'nobody-made': { fail: 'nobody-made' }, ours: { roles: among('GRANT SET ON PARAMETER "log_min_messages" TO "studio_helper";') }, ungiven: { roles: ROLES }, given: { extra: { SUPABASE_DB_URL: 'given-by-mistake' } } }), checks = {};
 await Promise.all(Array.from({ length: 4 }, async () => { for (let next; (next = CHECKS.shift());) checks[next[0]] = await checkRun(next[1]); }));
 const ran = checks.good, WHOLE = 'Restore rehearsal check: a made-up copy, made as the daily one is from a newer Supabase than version 2.122.0 starts, came back whole in the weekly rehearsal, and the 4 things of Supabase\'s own it left out were named. A copy missing something of ours was refused by name.';
 ok('the check passes on a copy from a newer Supabase, and says what that proves', ran.code === 0 && ran.log.trimEnd().endsWith(WHOLE) && ran.summary === `${WHOLE}\n`, ran.log.slice(-2500));
@@ -651,8 +674,12 @@ ok('…and ended the made-up production before the rehearsal started, and everyt
 for (const [key, says] of Object.entries({
   short: 'The made-up copy didn\'t come back whole (above). Would the real one?', refused: 'The app\'s server didn\'t answer for the made-up client (above).', lax: 'A copy whose rows have a column its structure doesn\'t was loaded all the same.',
   unsaid: 'What it says was left out isn\'t what is new (above: < new and not said, > said and not new).', unknown: 'storage.made_up_empty isn\'t among what is new, so this would prove nothing.', nodump: 'The made-up production couldn\'t be copied (above).',
-  rowsql: 'The made-up rows didn\'t go in (above). A new rule on one of these tables? tests/restore/rows.sql', 'nobody-made': 'The made-up people couldn\'t be made.', given: 'This was given an address or a key it must never have (SUPABASE_DB_URL), so nothing was done.',
+  ours: 'It was refused, but not by name (above).', rowsql: 'The made-up rows didn\'t go in (above). A new rule on one of these tables? tests/restore/rows.sql', 'nobody-made': 'The made-up people couldn\'t be made.', given: 'This was given an address or a key it must never have (SUPABASE_DB_URL), so nothing was done.',
 })) ok(`the check fails, and says why (${key})`, checks[key].code === 1 && checks[key].log.includes(`::error title=Restore rehearsal check::${says}\n`) && checks[key].summary === `Restore rehearsal check: failed. ${says}\n` && !checks[key].log.includes('given-by-mistake') && !checks[key].up.length, `${checks[key].code} ${checks[key].log.slice(-1500)}`);
+ok('…a copy that is refused some other way: where, and in the database\'s own words, part by part', checks.ours.log.includes('Loading the copy into the drill project stopped at line 4 of') && checks.ours.log.includes('among the roles, before the first table') && checks.ours.log.includes('What the scratch database says to each part of that copy (every row in it is made up):\n  made up\n  0000-the-roles-and-the-structure.sql:4: ERROR:  42501'), checks.ours.log.slice(-2500));
+ok('…words the weekly run has no way to print', [...(bare(SH) + bare(read('scripts/restore-drill.sh'))).matchAll(/VERBOSITY=\w+/g)].join() === 'VERBOSITY=sqlstate' && !/What the scratch database says/.test(bare(SH) + bare(read('scripts/restore-drill.sh'))) && !bare(read('.github/workflows/restore-rehearsal.yml')).includes('restore-rehearsal-check'));
+ok('…it holds the rights that were passed over against the copy\'s, and passes on a copy without any', ran.log.includes('answered for one client. Left out: 1 right Supabase gives its own roles itself.') && checks.ungiven.code === 0 && !checks.ungiven.log.includes('Left out: '), checks.ungiven.log.slice(-900));
+ok('…and asks no program for the last lines of several files at once in a way only this Mac\'s knows', !/\b(tail|head) -\d+ +[^|;)\n]/.test(bare(CHECK)));
 ok('…and given a key by mistake it starts nothing', !/^(npx|curl|psql|docker exec)/m.test(checks.given.calls), checks.given.calls);
 
 await Deno.remove(dir, { recursive: true });

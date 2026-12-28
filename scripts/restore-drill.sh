@@ -203,7 +203,15 @@ say "Loading it into the drill project"
 OFF="DO \$drill\$ DECLARE j record; BEGIN IF to_regclass('cron.job') IS NOT NULL THEN FOR j IN SELECT jobid FROM cron.job WHERE active LOOP PERFORM cron.alter_job(job_id := j.jobid, active := false); END LOOP; END IF; END \$drill\$;"
 # What the plan above passes over goes in as blank lines, so psql's line numbers stay the copy's. Of a column
 # that is left out, the rows that held something in it are counted. A table of ours always goes in as it is.
+# One kind of line among the copy's roles is passed over too: a right to change a setting that Supabase gave one of
+# its own roles. Every project's Supabase gives those itself, and a project's owner may give nobody one, so it would
+# stop the load. (Supabase's newer command line leaves them out of the copy.) Only a whole line of that shape, and only
+# to these roles, all of them on the command line's own list of Supabase's: any other right that is refused stops the load.
 BY_PLAN='
+  !past && /^GRANT (SET|ALTER SYSTEM|SET, ?ALTER SYSTEM|ALL) ON PARAMETER "[^"]+" TO "(anon|authenticated|authenticator|dashboard_user|pgbouncer|postgres|service_role|supabase_[a-z_]+)"( WITH GRANT OPTION)?;$/ {
+    split($0, p, "\""); print p[4] "\t" p[2] > rights; print ""; next
+  }
+  /^RESET ALL;$/ || /^COPY / { past = 1 }   # the end of the roles
   BEGIN { while ((getline line < plan) > 0) { split(line, p, "\t"); does[p[2]] = p[1]; stay[p[2]] = p[3]; drop[p[2]] = p[4] } }
   inside == "skip" { print ""; if ($0 == "\\.") inside = ""; next }
   inside == "cut" && $0 != "\\." {
@@ -221,10 +229,10 @@ BY_PLAN='
   /^SELECT pg_catalog\.setval\(\047"/ { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/) && does[substr($0, RSTART, RLENGTH)] == "quiet") { print ""; next } }
   { print }
   END { for (k in held) print k "\t" held[k] > counts }'
-: > "$WORK/held.tsv"
+: > "$WORK/held.tsv"; : > "$WORK/rights.tsv"
 started=$(date +%s)
 set +e
-{ echo 'BEGIN;' && open_copy -in "$DB_ARCHIVE" | gzip -dc | LC_ALL=C awk -v plan="$WORK/plan.tsv" -v counts="$WORK/held.tsv" "$BY_PLAN" && echo 'RESET ALL;' && echo "$OFF" && echo 'COMMIT;'; } \
+{ echo 'BEGIN;' && open_copy -in "$DB_ARCHIVE" | gzip -dc | LC_ALL=C awk -v plan="$WORK/plan.tsv" -v counts="$WORK/held.tsv" -v rights="$WORK/rights.tsv" "$BY_PLAN" && echo 'RESET ALL;' && echo "$OFF" && echo 'COMMIT;'; } \
   | PGOPTIONS='-c client_min_messages=warning' "${PSQL[@]}" -q -f - 2>&1 > /dev/null \
   | sed -nE 's/^psql:[^:]*:([0-9]+): (ERROR|FATAL): +([0-9A-Z]{5}).*$/\1 \3/p' > "$WORK/load-error"
 load=("${PIPESTATUS[@]}")
@@ -237,14 +245,15 @@ if [ "${load[1]}" != 0 ]; then
     fail "The copy loaded, but its scheduled jobs couldn't be switched off in the drill project (error code ${code:-unknown}), so nothing was kept."
   elif [ -n "${at:-}" ]; then
     # Where that is, from the copy's own lines: the table whose rows were going in, or the last one the
-    # structure had named. Postgres's own words are never passed on: they can quote a row.
+    # structure had named, or that it was among the roles, before both. Postgres's own words are never passed on: they can quote a row.
     place=$(open_copy -in "$DB_ARCHIVE" | gzip -dc | LC_ALL=C awk -v at="$(( at - 1 ))" '
       NR > at { next }
       inside { if ($0 == "\\.") { if (NR < at) name = ""; inside = 0 } next }
       /^COPY .* FROM stdin;$/ { match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/); name = substr($0, 6, RLENGTH - 5); inside = 1; next }
+      /^RESET ALL;$/ { past = 1 }
       /^CREATE (EXTENSION|SCHEMA) / { if (match($0, /"([^"]|"")+"/)) near = substr($0, RSTART, RLENGTH); next }
       /^(CREATE|ALTER|GRANT|REVOKE|COMMENT|SELECT) / { if (match($0, /"([^"]|"")+"\."([^"]|"")+"/)) near = substr($0, RSTART, RLENGTH) }
-      END { if (name != "") print "rows\t" name; else if (near != "") print "near\t" near }') || true
+      END { if (name != "") print "rows\t" name; else if (near != "") print "near\t" near; else if (!past) print "roles" }') || true
     where=""
     case "$place" in
       rows*) table=${place#rows$'\t'}
@@ -253,6 +262,7 @@ if [ "${load[1]}" != 0 ]; then
         fact "rows=$(printf '%s' "$table" | plain)"
         where=", in the rows of $(printf '%s' "$table" | plain)"
         [ -z "$lacks" ] || where="$where, which come with a column the copy's structure doesn't have: $lacks" ;;
+      roles) fact "stopped=roles"; where=", among the roles, before the first table" ;;
       near*) fact "near=$(printf '%s' "${place#near$'\t'}" | plain)"; where=", in the structure, at or after $(printf '%s' "${place#near$'\t'}" | plain)" ;;
     esac
     fail "Loading the copy into the drill project stopped at line $at of $lines (error code ${code:-unknown})$where. Nothing was kept: it loads in one go."
@@ -274,6 +284,11 @@ while IFS=$'\t' read -r what held why; do
   esac
   case "$why:$held" in gone:0) fact "empty=$what" ;; gone:*) fact "held=$what" ;; *) fact "${why%% *}=$what" ;; esac   # shut, counter, worked
 done < "$WORK/left-out.tsv"
+rights=$(wc -l < "$WORK/rights.tsv" | tr -d ' ')
+if [ "$rights" != 0 ]; then
+  fact "rights=$rights"
+  note "Left out, because every project's Supabase gives its own roles these itself: the right to change a setting, $(awk -F '\t' '{ printf "%s%s for %s", (NR > 1 ? ", " : ""), $2, $1 }' "$WORK/rights.tsv")."
+fi
 
 # Every table in the copy, counted in the drill project, in the copy's order (-1: not there). Not the whole tables left out.
 AT=13

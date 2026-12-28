@@ -125,8 +125,8 @@ RESET ALL;
 `;
 const ROW_TEXT = ['ROW-TEXT', 'sam.rivera', 'Larkspur'];
 const LIST = '-- rows\t"auth"."users"\t1\n-- rows\t"public"."presence_sites"\t3\n-- rows\t"public"."presence_empty"\t0\n-- rows\t"public"."odd""name"\t2\n-- end of the copy: 4 tables, 6 rows\n';
-async function fixtures({ data = DATA } = {}) {
-  await Deno.writeTextFile(`${fix}/roles.sql`, ROLES);
+async function fixtures({ data = DATA, roles = ROLES } = {}) {
+  await Deno.writeTextFile(`${fix}/roles.sql`, roles);
   await Deno.writeTextFile(`${fix}/schema.sql`, SCHEMA);
   await Deno.writeTextFile(`${fix}/data.sql`, data);
 }
@@ -342,6 +342,13 @@ ok('a project whose Supabase is behind production\'s: everything it can hold is 
 ok('…and it names each thing left out, with how many rows held something in it, and never what', ['Left out, because the drill project\'s Supabase doesn\'t have it: auth.users.newer_note (1 rows hold something in it). The copy still has it.', 'Not in the drill project\'s Supabase, and the copy holds nothing in it: auth.users.newer_flag.',
   'Left out, because the drill project\'s Supabase doesn\'t have it: auth.newer_marks (2 rows hold something in it). The copy still has it.', 'Not in the drill project\'s Supabase, and the copy holds nothing in it: storage.newer_list.'].every((l) => d.log.split('\n').includes(l)) && !ROW_TEXT.some((x) => d.log.includes(x)), d.log.slice(0, 1500));
 ok('…its lines still the copy\'s', d.loaded?.split('\n').length === (await open(`${w.work}/${file}`, FAKE.BACKUP_PASSPHRASE)).body.split('\n').length + 4);
+// A right one of Supabase's own roles was given: a project's owner may give nobody one, so it is passed over and named. One of ours goes in as it is.
+const OURS = 'GRANT SET ON PARAMETER "log_min_messages" TO "studio_helper";\n', THEIR_RIGHT = 'GRANT SET ON PARAMETER "log_min_messages" TO "supabase_realtime_admin";\n';
+await fixtures({ roles: ROLES.replace('RESET ALL;', `${THEIR_RIGHT}${OURS}RESET ALL;`) });
+const withRights = await runCopy();
+d = await drill({ archive: `${withRights.work}/${file}` });
+ok('a right one of Supabase\'s own roles has is left out and named, and one of ours is not', d.loaded?.includes(`\n\n${OURS}RESET ALL;\n`) && !d.loaded.includes(THEIR_RIGHT)
+  && d.log.split('\n').includes('Left out, because every project\'s Supabase gives its own roles these itself: the right to change a setting, log_min_messages for supabase_realtime_admin.'), d.log.slice(0, 900));
 await fixtures();
 
 // ── Builder item 545: the copies of Google reviews are left out ──────────────

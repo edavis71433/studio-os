@@ -171,6 +171,11 @@ if ! diff "$WORK/expected.txt" "$WORK/named.txt"; then fail "What it says was le
 part() { printf '%s\n' "$line" | grep -oE "$1: [^:]*\." | head -1; }
 part 'holds something in it' | grep -qF 'auth.users.made_up_note' && part 'holds nothing in it' | grep -qF 'storage.made_up_empty' || fail "It doesn't tell what held something from what held nothing."
 
+# The rights of Supabase's own roles, passed over: as many as the copy has, said once with the pass.
+rights=$(crypt -d -in "$copy" | gzip -dc | awk '/^RESET ALL;$/ { past = 1 } !past && /^GRANT .* ON PARAMETER / { n++ } END { print n + 0 }')
+said=$(sed -nE 's/^Passed\. .* Left out: ([0-9]+) rights? Supabase gives its own roles itself\.$/\1/p' "$WORK/ask.txt")
+[ "$rights" = "${said:-0}" ] || fail "The copy has $rights rights of Supabase's own roles, and it says it passed over ${said:-0}."
+
 result="Restore rehearsal check: a made-up copy, made as the daily one is from a newer Supabase than version $CLI_VERSION starts, came back whole in the weekly rehearsal, and the $(wc -l < "$WORK/expected.txt" | tr -d ' ') things of Supabase's own it left out were named. A copy missing something of ours was refused by name."
 echo; echo "$result"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$result" >> "$GITHUB_STEP_SUMMARY"

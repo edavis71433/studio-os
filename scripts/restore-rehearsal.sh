@@ -79,6 +79,10 @@ left_out() {   # what of Supabase's own didn't go in, and whether the copy held 
   name=$(names worked);  [ -z "$name" ] || line="$line Worked out by the version started here, not taken from the copy: $name."
   echo "$line"
 }
+rights() {   # how many rights of Supabase's own roles were passed over; nothing when there were none
+  local n; n=$(fact rights '[1-9][0-9]{0,3}')
+  case "$n" in '') ;; 1) echo " Left out: 1 right Supabase gives its own roles itself." ;; *) echo " Left out: $n rights Supabase gives its own roles itself." ;; esac
+}
 hours() {   # how old the copy is, in whole hours; nothing when it doesn't say, or names a time that hasn't come yet
   local made at now
   made=$(fact made '20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z')
@@ -204,6 +208,7 @@ load)
   spot=$(names rows); spot="${spot:+ It stopped in the rows of $spot.}"
   if [ -n "$(names lacks)" ]; then spot="$spot They come with a column the copy's structure doesn't have, so the structure changed while the copy was made: $(names lacks). Try the next copy."; fi
   if [ -z "$spot" ] && [ -n "$(names near)" ]; then spot=" It stopped in the structure, at or after $(names near)."; fi
+  if [ -z "$spot" ] && [ -n "$(fact stopped 'roles')" ]; then spot=" It stopped among the roles, before the first table."; fi
   case "$rc" in   # AT in scripts/restore-drill.sh
     0) ;;
     10) fail "the checks before loading" "The scratch database didn't answer, or wasn't empty." ;;
@@ -220,7 +225,7 @@ load)
   esac
   apart=$(left_out); came="every table"
   if [ -n "$apart" ]; then came="everything of ours"; apart=" Of Supabase's own, left out:$apart"; fi
-  tell "Loaded: $came came back with the rows the copy says and nothing more, and the rules that keep studios apart are on.$(about)$apart"
+  tell "Loaded: $came came back with the rows the copy says and nothing more, and the rules that keep studios apart are on.$(about)$apart$(rights)"
   ;;
 
 # ── ask ──────────────────────────────────────────────────────────────────────────
@@ -270,7 +275,7 @@ ask)
   [ -n "$answered" ] || fail "$NOW" "$why"
   apart=$(left_out)
   if [ -z "$apart" ]; then came="all $(fact tables '[0-9]{1,5}') tables came back whole"; else came="everything of ours came back whole"; fi
-  line="Passed. The daily copy of the database, $(age), was loaded into a scratch database: $came, the rules that keep studios apart are on, and the app's server answered for one client."
+  line="Passed. The daily copy of the database, $(age), was loaded into a scratch database: $came, the rules that keep studios apart are on, and the app's server answered for one client.$(rights)"
   tell "$line"
   in_summary "Restore rehearsal: $line"
   if [ -n "$apart" ]; then
