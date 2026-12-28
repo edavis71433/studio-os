@@ -89,6 +89,7 @@ for (const [name, answer, kind, reason] of REFUSALS) {
     const was = JSON.stringify(db.tables.presence_visual_plans[0]), r = await ask(), m = String(r.body?.message || ''), log = kept();
     const words = kind === 'off' ? OFF.test(m) && !/please try again/i.test(m) : AGAIN.test(m) && !OFF.test(m);
     ok(`${name}, ${what}: ${kind === 'off' ? 'it isn’t working and trying again won’t help' : 'try again'}, and what is untouched`, r.status === 502 && words && untouched.test(m) && !m.includes('—') && (kind === 'off') === (r.body?.error === 'pictures_off'), JSON.stringify(r.body));
+    ok('…the whole answer holds neither the key nor the client’s words', clean(JSON.stringify(r.body)), JSON.stringify(r.body));
     ok('…the service’s own reason is in the error log, without the key or the client’s words', log.length === 1 && reason.test(log[0]) && clean(log[0]), JSON.stringify(log));
     ok('…nothing is saved or counted, and once is no news to the studio', JSON.stringify(db.tables.presence_visual_plans[0]) === was && !db.tables.presence_visual_plans.slice(1).some((x) => x.status !== 'failed' || (x.variations || []).length) && !db.log.some((x) => x.url.includes('rpc/presence_ai_meter')) && !told().length, JSON.stringify([db.tables.presence_visual_plans.slice(1), told()]));
   }
