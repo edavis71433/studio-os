@@ -100,7 +100,7 @@ AT=11
 # rows pass through awk only; what is kept is each table's name and count, for the check after.
 # (And: each table the structure makes, with its columns, whether its row rules are on and how many it has;
 # and the columns each table's rows come with.)
-: > "$WORK/shape-columns.tsv"; : > "$WORK/copy-columns.tsv"; : > "$WORK/copy-sequences.tsv"
+: > "$WORK/copy-shape.tsv"; : > "$WORK/shape-columns.tsv"; : > "$WORK/copy-columns.tsv"; : > "$WORK/copy-sequences.tsv"
 copyinfo=$(open_copy -in "$DB_ARCHIVE" 2> /dev/null | gzip -dc 2> /dev/null | awk -v list="$WORK/copy-rows.tsv" -v shapes="$WORK/copy-shape.tsv" -v made_cols="$WORK/shape-columns.tsv" -v cols="$WORK/copy-columns.tsv" -v seqs="$WORK/copy-sequences.tsv" '
     inside { if ($0 == "\\.") { inside = 0; got[name] = n } else n++; next }
     making != "" { if (match($0, /^    "([^"]|"")+"/)) { print making "\t" substr($0, 5, RLENGTH - 4) "\t" ($0 ~ / GENERATED ALWAYS AS \(/ ? "worked out" : "") > made_cols; next } if ($0 !~ /^    /) making = "" }
@@ -121,6 +121,8 @@ copyinfo=$(open_copy -in "$DB_ARCHIVE" 2> /dev/null | gzip -dc 2> /dev/null | aw
     }') || fail "The copy of the database didn't open, or isn't whole: a wrong BACKUP_PASSPHRASE, or a damaged file. Nothing was loaded."
 read -r tables rows lines made <<< "$copyinfo"
 lines=$(( lines + 1 ))   # psql's lines: the BEGIN before the copy, then the copy
+# A rehearsal holds the load against that structure, so it never goes on without one.
+[ -z "$SCRATCH" ] || [ -s "$WORK/copy-shape.tsv" ] || fail "The copy's structure names no table. Nothing was loaded."
 note "The copy of the database, made ${made:-at an unknown time}, opened: $tables tables, $rows rows."
 fact "tables=$tables"; fact "made=${made:-}"
 

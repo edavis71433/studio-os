@@ -406,6 +406,7 @@ const LATER = await makeCopy('later', { data: swap(PEOPLE, block('"public"."pres
 const UNMADE = await makeCopy('unmade', { data: swap(PEOPLE, block('"public"."presence_left_over"', '"id"', ['p1'])) });
 const COLUMNLESS = await makeCopy('columnless', { data: swap(PEOPLE, block('"public"."presence_people"', '"id"', ['p1'])) });
 const ROWLESS = await makeCopy('rowless', { data: swap(PEOPLE, '') });
+const SHAPELESS = await makeCopy('shapeless', { schema: SCHEMA.replaceAll('CREATE TABLE IF NOT EXISTS', 'create table') });
 const hence = (hours) => new Date(Date.now() + hours * 3600000).toISOString().replace(/\.\d+Z$/, 'Z');
 const old = await dated('old', hence(-76)), ahead = await dated('ahead', hence(24)), undated = await dated('undated', 'one day');
 
@@ -500,6 +501,7 @@ const WAYS = [
   ['a table of ours the copy\'s structure doesn\'t have', { copy: UNMADE }, { before: [UP], failed: LOAD('The copy needs a column or a table that isn\'t there. It stopped in the rows of public.presence_left_over.') }],
   ['a column of ours whose rows never came', { copy: COLUMNLESS }, { before: [UP], failed: `looking for anything more or less than the copy. Something is there that the copy doesn't name, or is missing from it, in 1 table: public.presence_people.email.${HELD}` }],
   ['a table of ours whose rows never came', { copy: ROWLESS }, { before: [UP], failed: `looking for anything more or less than the copy. Something is there that the copy doesn't name, or is missing from it, in 1 table: public.presence_people.${HELD.replace(TABLES, TABLES - 1)}` }],
+  ['a copy whose structure names no table the way the daily copy does: nothing to hold the load against', { copy: SHAPELESS }, { before: [UP], failed: 'opening the copy. The passphrase is wrong, or the copy isn\'t whole.' }],
   // Supabase's own, where leaving something out wouldn't do.
   ['a value the version started here wants and the copy hasn\'t', { fail: 'wants' }, { before: [UP], failed: `comparing Supabase's own tables with the copy's. The version started here wants a value the copy doesn't have, in auth.users.asked_for, so nothing was loaded.${HELD}` }],
   ['a scratch database without the table of everybody who signs in', { fail: 'nobody-signs-in' }, { before: [UP], failed: `comparing Supabase's own tables with the copy's. Not there, or not to be written, and nothing works without them: auth.users. Nothing was loaded.${HELD}` }],
