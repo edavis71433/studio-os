@@ -124,6 +124,42 @@ test.describe('finding a section, and the dock (builder items 324 and 326)', () 
     await expect(page.locator('#settingsPanel')).toHaveAttribute('data-mode', 'core');
     await expect(page.locator('#settingsPanel #bizHoursH')).toBeInViewport();
   });
+
+  test('Hours keeps its heading at the top once the Social links boxes above it are drawn', async ({ page }) => {
+    await mountCanvas(page);
+    let letGo = () => {}; const held = new Promise<void>((go) => { letGo = go; });
+    await page.route('**/social-links.js*', async (route) => { await held; await route.continue(); });
+    await settled(page);
+    // the browser's own keeping of the place is off: it hides the move, and on a tablet or a phone it can overshoot
+    await page.locator('#settingsPanel .dc-panel-scroll').evaluate((n) => { (n as HTMLElement).style.setProperty('overflow-anchor', 'none'); });
+    await page.locator('#btnTrayOpen').click();
+    await page.locator('#designTray .tray-search').fill('hours');
+    await page.locator('#designTray .tray-route[data-route="hours"]').click();
+    await expect(page.locator('#settingsPanel')).toHaveAttribute('data-mode', 'core');
+    const below = () => page.locator('#settingsPanel #bizHoursH').evaluate((h) => Math.round(h.getBoundingClientRect().top - h.closest('.dc-panel-scroll')!.getBoundingClientRect().top));
+    await expect(page.locator('#socialRows > *')).toHaveCount(0);
+    expect(Math.abs(await below()), 'at the top before the boxes are drawn').toBeLessThan(3);
+    letGo();
+    await expect(page.locator('#socialRows .field')).toHaveCount(8);
+    await expect.poll(async () => Math.abs(await below()), { message: 'and once they are' }).toBeLessThan(3);
+  });
+
+  test('someone who scrolled on from Hours stays where they are when the Social links boxes come', async ({ page }) => {
+    await mountCanvas(page);
+    let letGo = () => {}; const held = new Promise<void>((go) => { letGo = go; });
+    await page.route('**/social-links.js*', async (route) => { await held; await route.continue(); });
+    await settled(page);
+    await page.locator('#btnTrayOpen').click();
+    await page.locator('#designTray .tray-search').fill('hours');
+    await page.locator('#designTray .tray-route[data-route="hours"]').click();
+    await expect(page.locator('#settingsPanel')).toHaveAttribute('data-mode', 'core');
+    const panel = page.locator('#settingsPanel .dc-panel-scroll');
+    await panel.evaluate((n) => { n.scrollTop = 0; });
+    letGo();
+    await expect(page.locator('#socialRows .field')).toHaveCount(8);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await panel.evaluate((n) => n.scrollTop), 'still at the top, where they went').toBeLessThan(3);
+  });
 });
 
 test.describe('plain words (builder item 327)', () => {
