@@ -17,6 +17,9 @@ import type { SnapshotContent, TemplateManifest } from './render_types.ts';
 
 /** The pages of its own a site holds. The save refuses one more, and the publish draws this many. */
 export const PAGES_MAX = 40;
+/** Builder item 1245: the items at the top of a menu. More than the menu a site builds by itself can have (its six pages
+ *  and PAGES_MAX of its own), so nothing is cut from one: the save refuses one more, the publish draws every one. */
+export const NAV_MAX = 60;
 /** The sections one page holds, Home or a page of its own: what the save takes (routes/content.ts), what the
  *  site draws (lib/site_blocks.ts) and what a page saved to the studio keeps (lib/saved_pages.ts). One number
  *  since builder item 1193: a saved page kept the first 32 of 64 and said nothing. */

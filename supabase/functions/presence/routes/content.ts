@@ -38,7 +38,7 @@ import { siteHosts } from '../lib/site.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { PAGES_MAX, SECTIONS_MAX, tooManySections, fullSentence, limitFor, type ListKey } from '../lib/site_limits.ts';   // builder item 527: the limits, said in a sentence
+import { NAV_MAX, PAGES_MAX, SECTIONS_MAX, tooManySections, fullSentence, limitFor, type ListKey } from '../lib/site_limits.ts';   // builder item 527: the limits, said in a sentence
 import { pageAddresses, REDIRECT_CAP } from '../lib/forwards.ts';   // builder item 963
 import { siteVocab } from '../lib/industry_vocab.ts';
 
@@ -223,7 +223,7 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   // builder item 527: the save refuses page 41 with a sentence (the publish drew only 20 of the 40 the save took)
   pages: { kind: 'json', json: { bytes: 2048 * KB, shape: 'pages', items: PAGES_MAX, full: fullSentence(PAGES_MAX, 'pages of its own') } },
   // Editable GLOBAL nav [{label,href,children?}] (validated at serialize time)
-  nav: { kind: 'json', json: { bytes: 64 * KB, shape: 'list', items: 60 } },
+  nav: { kind: 'json', json: { bytes: 64 * KB, shape: 'list', items: NAV_MAX, full: `The menu holds ${NAV_MAX} items. Take one off first.` } },
   // Builder list item 40 (0181): the blog's categories and authors, made safe as they're saved
   post_categories: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 60 }, blog: 'categories' },
   post_authors: { kind: 'json', json: { bytes: 32 * KB, shape: 'list', items: 40 }, blog: 'authors' },

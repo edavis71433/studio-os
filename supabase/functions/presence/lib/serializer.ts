@@ -6,7 +6,7 @@
 // must EXCLUDE), builds the exact SnapshotContent shape the renderer contract
 // consumes, computes the media manifest (deterministic output paths per
 // variant), and stamps contract/template versions + timestamp.
-import { PAGES_MAX } from './site_limits.ts';   // builder item 527: the pages of its own a site holds
+import { NAV_MAX, PAGES_MAX } from './site_limits.ts';   // builder items 527 and 1245: the pages of its own a site holds, and its menu
 import { normalizePopup } from './popup.ts';
 import { normalizeBubble } from './message_bubble.ts';
 import { normalizeTools } from './outside_tools.ts';   // builder item 554
@@ -483,7 +483,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     return label && href ? { label, href } : null;
   };
   const rawNav: any[] = Array.isArray(settings.nav) ? settings.nav : [];
-  const customNav = rawNav.slice(0, 12).map((it: any) => {
+  const customNav = rawNav.slice(0, NAV_MAX).map((it: any) => {
     const kids = (Array.isArray(it?.children) ? it.children : []).slice(0, 8).map(navItem).filter(Boolean) as Array<{ label: string; href: string }>;
     // Builder list item 48: a folder is a heading with no page; it's drawn only with something in it
     if (it?.folder === true) {

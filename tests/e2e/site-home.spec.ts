@@ -688,6 +688,37 @@ test.describe('Pages: every page and the menu in one place', () => {
     expect(writes.filter((w) => w.path === '/settings')).toHaveLength(0);   // just looking changes nothing
   });
 
+  // Builder item 1245: the first change by hand kept twelve and moved the rest to Not linked, and the automatic menu
+  // left those out after. The limits themselves: tests/presence/menu_keeps_pages_1245_test.mjs.
+  test('a new label in a menu of 28 changes that label and nothing else; a folder still fits; the automatic menu has every page', async ({ page }) => {
+    const many = Array.from({ length: 22 }, (_, i) => ({ slug: `page-${i + 1}`, title: `Page ${i + 1}`, blocks: [], ...(i === 21 ? { hideNav: true } : {}) }));
+    const writes = await mount(page, '/presence.html#pages', withPages({ pages: many }));
+    await expect.poll(() => names(page, 'pagesList')).toHaveLength(27);
+    const before = await names(page, 'pagesList');
+    await page.getByRole('button', { name: 'Settings for FAQ' }).click();
+    const panel = page.locator('#pageSettings');
+    await panel.getByLabel('Label in the menu').fill('Q & A');
+    await panel.getByLabel('Label in the menu').blur();
+    await expect.poll(() => navWrite(writes)?.nav?.length).toBe(27);
+    expect(navWrite(writes).nav.map((n: { label: string }) => n.label)).toEqual(before.map((n) => (n === 'FAQ' ? 'Q & A' : n)));
+    await expect(page.getByText('Saved. Publish to apply.').first()).toBeVisible();
+    await panel.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => names(page, 'pagesUnlinked')).toEqual(['Page 22']);
+    await page.locator('#btnPagesAddFolder').click();
+    await page.locator('#folderSettings').getByLabel('Name in the menu').fill('More');
+    await page.locator('#folderSettings').getByRole('button', { name: 'Add to the menu' }).click();
+    await expect.poll(() => navWrite(writes).nav.length).toBe(28);
+    expect(navWrite(writes).nav.at(-1)).toMatchObject({ label: 'More', folder: true });
+    // back to the automatic menu: the question names the page that was off it
+    await page.locator('#btnNavAuto').click();
+    await expect(page.getByText('The page that is off the menu now will be in it too.')).toBeVisible();
+    await page.getByRole('button', { name: 'Use the automatic menu', exact: true }).click();
+    await expect.poll(() => writes.at(-1)?.body?.nav).toEqual([]);
+    await expect.poll(() => names(page, 'pagesList')).toHaveLength(28);
+    await expect(row(page, 'Page 22')).toBeVisible();
+    await expect.poll(() => names(page, 'pagesUnlinked')).toEqual([]);
+  });
+
   test('drag a page up the menu: one write, the menu in its new order', async ({ page }) => {
     test.skip(isPhone(page), 'the same pointer events; the finger test covers the phone');
     const writes = await mount(page, '/presence.html#pages', withPages());

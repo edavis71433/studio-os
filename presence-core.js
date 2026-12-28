@@ -5797,8 +5797,13 @@ function hbOpenPage(pg) {
 // their order), so nothing changes on the site until someone moves a row or renames a label.
 // A row is named by { href, parent }, never held across a wait, since the lists are rebuilt
 // from the saved settings once any pending edit has landed.
-const PG_NAV_MAX = 12, PG_KIDS_MAX = 8;
-async function pgResetNav() { if (await askYes("Remove your custom menu and let the site build it automatically from your pages?", { ok: "Use the automatic menu", danger: true })) { await dcSaveNav(null); renderPagesBar(); } }
+// Builder item 1245: a menu is never cut. It holds what the server takes (NAV_MAX in lib/site_limits.ts), more than the
+// automatic one ever has; a page more is refused in words.
+const PG_NAV_MAX = 60, PG_KIDS_MAX = 8;
+const PG_NAV_FULL = "The menu holds " + PG_NAV_MAX + " items. Take one off first.";
+// the pages the automatic menu gets back: not a private one, the page for a wrong address, or About's and Contact's sections
+const pgOffMenu = () => dcPagesArr().filter((p) => p.hideNav && !p.serves && !p.notFound && p.access !== "private");
+async function pgResetNav() { const n = pgOffMenu().length; if (await askYes("Remove your custom menu and let the site build it automatically from your pages?" + (n ? " " + (n === 1 ? "The page that is" : n + " pages that are") + " off the menu now will be in it too." : ""), { ok: "Use the automatic menu", danger: true })) { await dcSaveNav(null); renderPagesBar(); } }
 function pgHasCustomNav() { return Array.isArray(S.settings && S.settings.nav) && S.settings.nav.length > 0; }
 function pgAutoNav() {
   const v = (typeof VOCAB === "object" && VOCAB) || {};
@@ -5845,9 +5850,8 @@ function pgFlat(nav) { const out = []; nav.forEach((it) => { out.push(it.href); 
 // The one write: the menu, with the pages' own "in the menu" flag and order following it, so
 // the page tabs in Edit mode match and Reset to automatic keeps what was hidden.
 async function pgWriteMenu(nav, okMsg, focusRef) {
-  const clean = dcCleanNav(nav);
-  if (!clean.length) { toast("Keep at least one page in the menu.", true); renderPagesList(); return false; }
-  const dropped = nav.length - clean.length;
+  const clean = dcCleanNav(nav), no = !clean.length ? "Keep at least one page in the menu." : clean.length > PG_NAV_MAX ? PG_NAV_FULL : "";
+  if (no) { toast(no, true); renderPagesList(); return false; }
   const order = pgFlat(clean), at = (p) => { const i = order.indexOf("/" + p.slug + "/"); return i < 0 ? Infinity : i; };
   const build = () => {
     const cur = dcPagesArr();
@@ -5863,7 +5867,7 @@ async function pgWriteMenu(nav, okMsg, focusRef) {
   try {
     await settingsPut(build);
     renderPagesBar(); refreshDesignPreview(); scheduleChangesRefresh();
-    toast(dropped > 0 ? "The menu holds " + PG_NAV_MAX + " items, so the last " + dropped + " moved to Not linked." : okMsg || "Menu updated. Publish to put it live.");
+    toast(okMsg || "Menu updated. Publish to put it live.");
     if (focusRef) pgFocusGrab(focusRef);
     return true;
   } catch (err) { toast(nice(err), true); renderPagesList(); return false; }
@@ -6612,7 +6616,7 @@ function pgOpenLink(startRef) {
         pgTurn(async () => {
           if (!(await dcSavePendingEdits())) return;
           const fresh = pgModel();
-          if (fresh.nav.length >= PG_NAV_MAX) return bad("The menu holds " + PG_NAV_MAX + " items. Take one off first.");
+          if (fresh.nav.length >= PG_NAV_MAX) return bad(PG_NAV_FULL);
           fresh.nav.push({ label, href });
           if (await pgWriteMenu(fresh.nav)) close();
         });
@@ -6684,7 +6688,7 @@ function pgOpenFolder(startRef) {
         pgTurn(async () => {
           if (!(await dcSavePendingEdits())) return;
           const fresh = pgModel();
-          if (fresh.nav.length >= PG_NAV_MAX) return bad("The menu holds " + PG_NAV_MAX + " items. Take one off first.");
+          if (fresh.nav.length >= PG_NAV_MAX) return bad(PG_NAV_FULL);
           fresh.nav.push({ label, href: "#f-" + Math.random().toString(36).slice(2, 8), folder: true });
           if (await pgWriteMenu(fresh.nav, "Folder added. Drag pages into it.")) close();
         });
@@ -11703,7 +11707,7 @@ function dcCleanNav(nav) {
     const kids = (Array.isArray(it.children) ? it.children : []).map((k) => ({ label: String(k.label || "").trim().slice(0, 40), href: String(k.href || "").trim() })).filter((k) => k.label && k.href && !k.folder).slice(0, 8);
     if (kids.length) o.children = kids;
     return o;
-  }).filter((it) => it.label && it.href).slice(0, 12) : [];
+  }).filter((it) => it.label && it.href) : [];
 }
 // Blocks that can't render until the owner picks a file — added EMPTY (a validator
 // would drop a placeholder with no media), so the add flow opens their editor/picker

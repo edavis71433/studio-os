@@ -2017,7 +2017,11 @@ async function dcSavePageToStudio(slug) {
 async function dcSaveNav(nav) {
   try {
     const clean = dcCleanNav(nav);
-    await settingsPut({ nav: clean });
+    if (!clean.length && !(await dcSavePendingEdits())) return;   // the pages below are the saved ones
+    await settingsPut(() => {   // builder item 1245: the automatic menu has every page in it again
+      const off = clean.length ? [] : pgOffMenu();
+      return { nav: clean, ...(off.length ? { pages: dcPagesArr().map((p) => (off.includes(p) ? { ...p, hideNav: undefined } : p)) } : {}) };
+    });
     refreshDesignPreview();
     toast(clean.length ? "Menu saved — publish to update your live site" : "Menu reset to automatic");
   } catch (err) { toast(nice(err), true); }
@@ -2074,7 +2078,7 @@ async function dcTogglePageNav(slug) {
     if (pgHasCustomNav()) {
       const href = "/" + slug + "/", hide = !!(pages.find((x) => x.slug === slug) || {}).hideNav, m = pgModel(), e = pgEntry(m, { href });
       if (hide && e && e.it) { const item = pgLift(m, e); (item.children || []).forEach((k) => m.nav.push(k)); }
-      if (!hide && e && !e.it) m.nav.push({ label: pgLabelFor(e.pg), href });
+      if (!hide && e && !e.it) { if (m.nav.length >= PG_NAV_MAX) throw new Error(PG_NAV_FULL); m.nav.push({ label: pgLabelFor(e.pg), href }); }
       const clean = dcCleanNav(m.nav); if (clean.length) body.nav = clean;
     }
     return body;
