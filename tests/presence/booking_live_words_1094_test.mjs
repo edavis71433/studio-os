@@ -49,7 +49,7 @@ const PLACE = { address_line1: '12 Elm St', address_line2: 'Suite 3', city: 'Bur
 const LIVE = { who: { business_name: 'Oakline Cuts', phone: '(555) 010-0111', email: 'hello@oakline.example' }, place: PLACE };
 // typed this morning, not published: another name, phone, email and address
 const TYPED = { who: { business_name: 'Maple Hair Studio', phone: '(555) 010-0999', email: 'owner@maple.example' }, place: { ...PLACE, address_line1: '99 Harbor Way', address_line2: '', city: 'Glendale', postal_code: '91201' } };
-const NEW = ['Maple', '0999', '99 Harbor Way', 'Glendale', '91201'];
+const NEW = ['Maple', '010-0999', '0100999', '99 Harbor Way', 'Glendale', /\b91201\b/];   // the whole number, as shown and as dialed: four digits alone turn up in a booking link's random letters and digits, one link in a thousand
 const content = (x) => buildSnapshot({ presence_identity: [{ description: 'Haircuts.', ...x.who }], presence_locations: [x.place], presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_media: [], presence_redirects: [],
   presence_settings: [{ industry_key: 'salon' }], presence_dev_customizations: [], presence_reviews: [], presence_content_library: [] }, manifest, { templateSlug: 'harbor', templateVersion: '1.0.0', now: '2027-01-01T00:00:00.000Z' }).snapshot.content;
 function seed({ typed = TYPED, live = LIVE, book = {} } = {}) {
@@ -77,7 +77,7 @@ const appt = () => db.tables.presence_appointments[0];
 const OWNER = { kind: 'client', userId: 'u-owner', email: 'owner@business.example', jwt: 'x' }, SITE_ROW = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' };
 /** The emails that went to the customer since the last look: everything in each, its calendar file read out and folded lines joined. */
 const theirs = () => { const got = mail.filter((m) => [].concat(m.to).some((x) => String(x).includes('pat@example.com'))); mail = []; return got.map(({ reply_to: _r, replyTo: _t, attachments, ...m }) => ({ ...m, all: `${JSON.stringify(m)} ${(attachments || []).map((a) => new TextDecoder().decode(Uint8Array.from(atob(a.content), (c) => c.charCodeAt(0)))).join(' ').replace(/\r\n[ \t]/g, '')}`.replaceAll('%20', ' ').replaceAll('+', ' ') })); };
-const typedIn = (text) => NEW.filter((w) => String(text).includes(w));
+const typedIn = (text) => NEW.filter((w) => (w instanceof RegExp ? w.test(String(text)) : String(text).includes(w)));
 /** One email, as this item wants it: from the live name, nothing typed since in it. */
 const fair = (what, mails, extra = () => true) => ok(what, mails.length === 1 && /Oakline Cuts/.test(mails[0].from) && !typedIn(mails[0].all).length && /12 Elm St/.test(mails[0].all) && extra(mails[0].all), `${mails.length} email(s), from ${mails[0]?.from}; typed since and in it: ${typedIn(mails[0]?.all)}`);
 const token = async () => encodeURIComponent(await BL.manageToken(appt().id));
@@ -110,7 +110,7 @@ const DAY = '2027-01-13T09:00';
   seed(); await RV.sendReviewAsk(SITE, 'pat@example.com', 'Pat Example');
   // a review ask is mail people can turn off, so its foot carries the postal address the law asks for: the one the business has now
   // (lib/mailing_address.ts, the same for every such email). Who asks is still the live site's name.
-  const ask = (what, words) => { const m = theirs(); ok(what, m.length === 1 && /Oakline Cuts/.test(m[0].from) && !/Maple|0999/.test(m[0].all) && m[0].all.includes(words), JSON.stringify([m[0]?.from, m[0]?.subject, typedIn(m[0]?.all)])); };
+  const ask = (what, words) => { const m = theirs(); ok(what, m.length === 1 && /Oakline Cuts/.test(m[0].from) && !/Maple|010-?0999/.test(m[0].all) && m[0].all.includes(words), JSON.stringify([m[0]?.from, m[0]?.subject, typedIn(m[0]?.all)])); };
   ask('A12: the review ask', 'How was your experience with Oakline Cuts?');
   await RV.sendReviewAsk(SITE, 'pat@example.com', 'Pat Example', undefined, undefined, { reminder: true });
   ask('A13: …and its reminder', 'A quick reminder from Oakline Cuts');
