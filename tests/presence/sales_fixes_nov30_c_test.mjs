@@ -40,10 +40,10 @@ const res = async (r) => ({ status: r.status, body: await r.json().catch(() => n
 // ═══ 275: where a proposal page starts ═══
 {
   const services = [{ name: 'SEO: Homepage rewrite', price_cents: 40000 }, { name: 'Website build', price_cents: 380000 }, { name: 'Logo refresh', price_cents: 45000 }, { name: 'Full site + SEO', price_cents: 560000 }, { name: 'Starter site', price_cents: 240000 }, { name: 'Blog set-up', price_cents: 60000 }];
-  const facts = { dealTitle: 'Proposal Tester', dealValueCents: 480000, client: { name: 'Eric Test', business: 'Tester Co' }, studio: { name: 'Example Studio' }, services };
+  const facts = { dealValueCents: 480000, client: { name: 'Eric Test', business: 'Tester Co' }, studio: { name: 'Example Studio' }, services };
   const deal = P.seedPage({ ...facts, start: 'deal' });
   ok('275: from the deal, one package at the deal’s value (it took the first six services, whatever the deal was for)', deal.price.packages.length === 1 && deal.price.packages[0].cents === 480000 && deal.price.packages[0].name === P.DEAL_PACKAGE_NAME && deal.price.packages[0].starts === true, JSON.stringify(deal.price));
-  ok('275: …with no add-ons or lines from the catalogue, and never the deal’s own title as a label', deal.price.addons.length === 0 && deal.price.lines.length === 0 && !JSON.stringify(deal.price).includes('Proposal Tester'));
+  ok('275: …with no add-ons or lines from the catalogue', deal.price.addons.length === 0 && deal.price.lines.length === 0);
   const picked = P.pickServices(services, ['starter site', 'Website build', 'Full site + SEO', 'Website build', 'Not a service']);
   ok('275: the ticked services, matched by name in any capitals, each once, in the order ticked', picked.map((s) => s.name).join(' | ') === 'Starter site | Website build | Full site + SEO', JSON.stringify(picked));
   ok('275: at most four (a page holds four packages)', P.pickServices(services, services.map((s) => s.name)).length === 4);

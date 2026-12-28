@@ -208,7 +208,7 @@ test.describe('item 98 — the proposal editor (B8, B7)', () => {
   test('a $3,000 deal: the first chip takes the deal’s own line, so the total is the services, not double', async ({ page }) => {
     await installApp(page, { api: PROP_API(300000) });
     await openEditor(page);
-    expect(await labels(page)).toEqual(['Blue Finch — site']);           // still pre-filled, to save typing
+    expect(await labels(page)).toEqual(['The work']);           // still pre-filled, to save typing, and never with the deal's own title (sales item 537)
     await page.locator('#propForm [data-svc="0"]').click();
     expect(await labels(page)).toEqual(['Website build']);
     await expect(page.locator('#plPreview .pb-total')).toContainText('$3,200');
@@ -221,7 +221,7 @@ test.describe('item 98 — the proposal editor (B8, B7)', () => {
     await openEditor(page);
     await page.locator('#propForm .pl-price').first().fill('2800');
     await page.locator('#propForm [data-svc="1"]').click();
-    expect(await labels(page)).toEqual(['Blue Finch — site', 'Logo refresh']);
+    expect(await labels(page)).toEqual(['The work', 'Logo refresh']);
     await expect(page.locator('#plPreview .pb-total')).toContainText('$3,400');
   });
 
