@@ -162,8 +162,8 @@ test.describe('Delete customer', () => {
   test('from their profile: the website goes to the Trash by default; the page says they’re deleted, and Undo brings them back', async ({ page }) => {
     let deleted: unknown = null, restored = 0;
     await installApp(page, { api: PROFILE_API({
-      [`/sales/customers/${CID}`]: state({ website: { state: 'ours', site_id: SITE, address: 'https://willowash.example', live: true, last_published_at: '2026-11-10T12:00:00Z', in_trash: false }, offers: { create_website: false, invite: true, invite_again: false, delete: true, can_manage_sites: true } }),
-      [`POST /sales/customers/${CID}/delete`]: (b: unknown) => { deleted = b; return { data: { deleted: true, client_id: CID, name: 'Willow & Ash Bakery', site: { site_id: SITE, kept: false, offline: true }, days: 30 } }; },
+      [`/sales/customers/${CID}`]: state({ website: { state: 'ours', site_id: SITE, address: 'https://willowash.example', live: true, last_published_at: '2026-11-10T12:00:00Z', in_trash: false, trash_note: ' They’ll get an email right away saying you moved it to your trash, and bringing it back doesn’t undo that.' }, offers: { create_website: false, invite: true, invite_again: false, delete: true, can_manage_sites: true } }),
+      [`POST /sales/customers/${CID}/delete`]: (b: unknown) => { deleted = b; return { data: { deleted: true, client_id: CID, name: 'Willow & Ash Bakery', site: { site_id: SITE, kept: false, offline: true, owner_told: true }, days: 30 } }; },
       [`POST /sales/customers/${CID}/restore`]: () => { restored++; return { data: { restored: true, client_id: CID, name: 'Willow & Ash Bakery', site: { site_id: SITE, restored: true } } }; },
     }) });
     await openProfile(page);
@@ -173,12 +173,12 @@ test.describe('Delete customer', () => {
     await expect(dlg.getByRole('heading', { name: 'Delete Willow & Ash Bakery?' })).toBeVisible();
     await expect(dlg).toContainText('Their invoices stay in Invoices');
     await expect(dlg.getByRole('radio', { name: /Move it to the Trash/ })).toBeChecked();
-    await expect(dlg).toContainText('It leaves Sites and goes offline. You can restore it from the Trash on Sites for 90 days.');
+    await expect(dlg).toContainText('It leaves Sites and goes offline. You can restore it from the Trash on Sites for 90 days. They’ll get an email right away saying you moved it to your trash, and bringing it back doesn’t undo that.');   // builder item 1389
     await expect(dlg).toContainText('Bring them back from Recently deleted for 30 days, and their website with them.');
     await dlg.getByRole('button', { name: 'Delete customer' }).click();
     await expect.poll(() => deleted).toEqual({ site: 'trash' });
     await expect(page.getByRole('heading', { name: 'Willow & Ash Bakery is deleted' })).toBeFocused();
-    await expect(page.locator('#main')).toContainText('Their website went to the Trash on Sites.');
+    await expect(page.locator('#main')).toContainText('Their website went to the Trash on Sites, and they’ve been emailed.');
     await expect(page.getByRole('link', { name: 'Back to Customers' })).toHaveAttribute('href', '/customers.html');
     await expect(page.getByRole('link', { name: 'Recently deleted' })).toHaveAttribute('href', '/recently-deleted.html');   // sales item 286
     await page.getByRole('button', { name: 'Undo' }).click();
@@ -250,7 +250,7 @@ test.describe('Delete customer', () => {
       '/studio/customers': { data: [ROW] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
       '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } },
       [`/sales/customers/${CID}`]: state(),
-      [`POST /sales/customers/${CID}/delete`]: { data: { deleted: true, client_id: CID, name: 'Willow & Ash Bakery', site: null, days: 30 } },
+      [`POST /sales/customers/${CID}/delete`]: { data: { deleted: true, client_id: CID, name: 'Willow & Ash Bakery', site: { site_id: SITE, kept: false, owner_told: false, owner_missed: true }, days: 30 } },
       [`POST /sales/customers/${CID}/restore`]: () => { restored++; return { data: { restored: true, client_id: CID, name: 'Willow & Ash Bakery', site: null } }; },
     } });
     await page.addInitScript(() => { try { localStorage.setItem('dds-display:customers', 'table'); } catch (_) { /* */ } });
@@ -264,7 +264,7 @@ test.describe('Delete customer', () => {
     await dlg.getByRole('button', { name: 'Delete customer' }).click();
     await expect(page.getByRole('row', { name: /Preview Willow & Ash Bakery/ })).toHaveCount(0);
     const toast = page.locator('.dds-toast').last();
-    await expect(toast).toContainText('Willow & Ash Bakery is deleted. Recently deleted keeps them for 30 days.');
+    await expect(toast).toContainText('Willow & Ash Bakery is deleted. Their website went to the Trash. We couldn’t confirm the email to them, so tell them yourself. Recently deleted keeps them for 30 days.');   // builder item 1389
     await toast.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(() => restored).toBe(1);
   });

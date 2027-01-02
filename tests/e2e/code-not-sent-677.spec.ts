@@ -206,7 +206,7 @@ for (const d of DOORS) test.describe(`Builder 677 (F252): the ${d.name} says a c
 // The same was true in two smaller places: the page a handover's email opens (its own small sign-in), and
 // Change password in a client's own settings.
 test.describe('Builder 677 (F252): the two smaller places that ask for an email', () => {
-  test('the handover page says a sign-in link is on its way only when it is', async ({ page }) => {
+  test('the handover page says a code is on its way only when it is', async ({ page }) => {
     const service = await door(page, '/transfer.html', 'offline');
     await page.locator('#em').fill(EMAIL);
     for (const [answer, message] of [['offline', OFFLINE], ['mailSaidNo', DOWN], ['tooMany', BUSY]] as Array<[Said, string]>) {
@@ -218,7 +218,9 @@ test.describe('Builder 677 (F252): the two smaller places that ask for an email'
     for (const answer of ['sent', 'noAccount', 'tooSoon'] as Said[]) {
       service.answer = answer;
       await page.locator('#go').click();
-      await expect(page.locator('#sent')).toHaveText(`If ${EMAIL} has an account, a sign-in link is on its way. Open it on this device.`);
+      await expect(page.locator('#box')).toContainText(`If ${EMAIL} has an account, a code is on its way.`);
+      await page.getByRole('button', { name: 'Use a different email' }).click();
+      await page.locator('#em').fill(EMAIL);
     }
     expect(service.asked.otp).toBe(6);
   });

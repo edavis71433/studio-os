@@ -83,15 +83,14 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
         const { rateAllow } = await import('../lib/ratelimit.ts');
         const recent = !(await rateAllow(`project:mail:${projectId}`, 1, 15 * 60));
         if (!recent) {
-          const safe = body.slice(0, 500).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
           // sales item 92: the studio by name, not "your studio"
-          const { loadEmailBrand, EMAIL_BRAND_DEFAULT } = await import('../lib/email_brand.ts');
+          const { loadEmailBrand, EMAIL_BRAND_DEFAULT } = await import('../lib/email_brand.ts'), { messageQuote } = await import('../lib/message_quote.ts');
           const b = await loadEmailBrand(site.id).catch(() => EMAIL_BRAND_DEFAULT);
           const who = b.name !== EMAIL_BRAND_DEFAULT.name ? b.name : '';
           const whoHtml = who.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
           // waited for (review Dec 13, root cause R3): an email started and left could be cut off
           emailed = await emailBridgedCustomer(site.id, projectId, who ? `A message from ${who}` : 'A message about your project',
-            `<p>${whoHtml || 'We'} wrote to you about your project:</p><blockquote style="margin:8px 0;padding:8px 14px;border-left:3px solid #ccc">${safe}</blockquote>`).catch(() => false);
+            `<p>${whoHtml || 'We'} wrote to you about your project:</p>${messageQuote(body)}`).catch(() => false);
         }
       } catch { /* best-effort */ }
       reached = { reached: await messageReached(site.id, projectId, emailed) };

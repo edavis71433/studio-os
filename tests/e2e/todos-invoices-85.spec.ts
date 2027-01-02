@@ -212,7 +212,7 @@ test.describe('The Invoices page (item 85)', () => {
     await dlg.getByRole('button', { name: 'Record payment' }).click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].path).toBe(`/sales/invoices/${I(3)}/payment?today=${day(0)}`);
-    expect(sent[0].body).toEqual({ amount_cents: 40000, paid_on: day(0), method: 'check', note: 'Check #1042', private_note: 'Paid late', email_receipt: false });   // sales item 148: no email on file, so no receipt asked for
+    expect(sent[0].body).toEqual({ press: expect.any(String), due_cents: 65000, amount_cents: 40000, paid_on: day(0), method: 'check', note: 'Check #1042', private_note: 'Paid late', email_receipt: false });   // sales item 148: no email on file, so no receipt asked for
     await expect(page.locator('.dds-toast', { hasText: 'Recorded $400. $250 is still due on #0062.' })).toBeVisible();   // sales item 148: the same after-words as the deal page
     // a paid or processing invoice offers no payment to record
     await menuOf('#0063').click();

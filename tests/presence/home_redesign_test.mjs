@@ -136,7 +136,7 @@ let basePartial = null;
   ok('the list comes right after the greeting, before the numbers', home.indexOf('<section id="needs"') > 0 && home.indexOf('<section id="needs"') < home.indexOf('<section id="studio"'));
   ok('Snooze shows only when the server says it is ready', /const snoozeOk=\(\)=>!!\(NEEDS&&NEEDS\.snooze_ready\);/.test(home) && /\$\{snoozeOk\(\)\?`<button type="button" class="qlink" data-snooze=/.test(home));
   const doneOf = (home.match(/function doneOf\(r\)\{[\s\S]*?\n\}/) || [''])[0];
-  ok('Done uses the route that owns each thing: an enquiry is marked read', /apiSend\('POST','\/forms\/inbox\/'\+encodeURIComponent\(id\),\{status:'read'\},c\.site_id\|\|''\)/.test(doneOf));
+  ok('Done uses the route that owns each thing: an enquiry is marked read', /apiSend\('POST','\/forms\/inbox\/'\+encodeURIComponent\(id\),\{status:'read',spam_seen:c\.kind==='spam'\|\|void 0\},c\.site_id\|\|''\)/.test(doneOf));   // spam_seen: builder item 1442
   ok('…a support request closed', /apiSend\('PATCH','\/support\/'\+encodeURIComponent\(id\),\{status:'closed'\}\)/.test(doneOf));
   ok('…a late next step cleared (as My tasks does)', /\^deal:\(\[0-9a-f-\]\{36\}\)\$/.test(doneOf) && /\{next_step:'',next_step_at:'',step_done:true\}/.test(doneOf));
   ok('…a notice dismissed', /\^notice:\(\[0-9a-f-\]\{36\}\)\$/.test(doneOf) && /\/commerce\/notices\/dismiss/.test(doneOf));

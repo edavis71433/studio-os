@@ -10,7 +10,7 @@ const ok = (n, p, note = '') => { results.push(p); console.log(`${p ? 'PASS' : '
 
 const DIR = 'supabase/templates/auth/';
 const T = {
-  magic_link: { needs: ['{{ .ConfirmationURL }}', '{{ .Token }}'], says: 'Your sign-in link' },
+  magic_link: { needs: ['{{ .Token }}'], says: 'Your sign-in code' },
   reset_password: { needs: ['{{ .Token }}', 'app.davisdigitalstudio.com/set-password'], says: 'Reset your password' },
   invite: { needs: ['{{ .Token }}', 'app.davisdigitalstudio.com/set-password'], says: 'Set your password' },
   confirm_signup: { needs: ['{{ .ConfirmationURL }}'], says: 'Confirm your email address' },
@@ -29,10 +29,15 @@ for (const [name, t] of Object.entries(T)) {
   ok(`${name}: every link is a Supabase variable (no link baked in)`, [...html.matchAll(/href="([^"]*)"/g)].every((m) => m[1] === '{{ .ConfirmationURL }}'));
 }
 ok('README: the sender name changes from Eric Davis to the studio', /Sender name\*\* `Eric Davis` →\s*`Davis Digital Studio`/.test(readme));
-ok('the sign-in email offers the link first and the code second, as the portal page does', (() => { const h = read(DIR + 'magic_link.html'); return h.indexOf('{{ .ConfirmationURL }}') < h.indexOf('{{ .Token }}'); })());
+// builder item 1363: many work mail systems open every link in an email to check it. That used the sign-in link up, and the code
+// with it (they are one secret), so nobody there could get in
+for (const name of ['magic_link', 'reset_password', 'invite', 'reauthentication']) ok(`${name}: holds no link a mail filter could use up`, !/href=|ConfirmationURL|TokenHash/.test(read(`${DIR}${name}.html`)));
+for (const page of ['portal.html', 'studio.html', 'transfer.html']) {
+  const html = read(page).replace(/^\s*\/\/.*$/gm, '');
+  ok(`${page}: takes the code from that email, and sends nobody to a link in it`, /signInWithOtp/.test(html) && /verifyOtp\(\{ ?email: ?\w+, ?token: ?\w+, ?type: ?'email' ?\}\)/.test(html) && !/link in (the same email|it)\b|sign-in link is on its way|Email me a sign-in link/.test(html)
+    && (page !== 'portal.html' || /6-digit code/.test(html)));
+}
 {
-  const portal = read('portal.html');
-  ok('portal.html still asks for the 6-digit code from that email', /6-digit code/.test(portal) && /type: 'email'/.test(portal));
   const setpw = read('set-password.html');
   ok('set-password.html still takes the reset and invitation codes', /type: "recovery"/.test(setpw) && /type: "invite"/.test(setpw));
 }

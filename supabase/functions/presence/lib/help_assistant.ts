@@ -57,6 +57,10 @@ export interface HelpTopic {
   go?: ByWhere<HelpGo>;
 }
 
+/** Builder item 1385: words that ask to stop, hide or undo something. An answer that says how to do the thing rules them out:
+ *  "withdraw a proposal" was told, without a doubt, how to send one, and the AI that would have understood was never asked. */
+const STOPS = ['cancel', 'remove', 'restore', 'off', 'undo', 'hide', 'change'] as const;
+
 // ── where things are (read on the pages Dec 19 2026) ─────────────────────────────────────────
 /** A link in the menu, on any page: the sidebar, the phone's bar, or the phone's drawer (which
  *  show-me.js opens through its Menu button). */
@@ -84,6 +88,11 @@ const OPEN_WEBSITE: HelpStep = { text: 'Press Website in the menu', marks: [{ pa
 const onWebsite = (rest: HelpStep[]): ByWhere<HelpStep[]> => ({ studio: [OPEN_FROM_SITES, ...rest], client: [OPEN_WEBSITE, ...rest], site: [OPEN_WEBSITE, ...rest] });
 /** Take me there for a job on a website: Sites for a studio, the place itself otherwise. */
 const goWebsite = (hash: string, label: string): ByWhere<HelpGo> => ({ studio: { href: '/sites.html', label: 'Open Sites' }, client: { href: `/presence.html${hash}`, label, scoped: true }, site: { href: `/presence.html${hash}`, label, scoped: true } });
+/** Where a part of the portal is turned off, for every client or the one that is open (settings.html, #portalParts). */
+const PORTAL_STEPS: HelpStep[] = [
+  { text: 'Open Settings, then Client portal', marks: [{ page: '*', target: MENU('/settings.html'), title: 'Press Settings' }, { page: '/settings.html', target: SETTINGS_CARD('portal'), title: 'Press Client portal' }] },
+  { text: 'Turn off the part they shouldn’t see, such as Invoices', marks: [{ page: '/settings.html', target: '#portalPartsRows', title: 'Turn a part off', tip: 'It saves as you press. For one client only, open them first, then come here.', press: true }] },
+];
 const PUBLISH_STEP = (tip: string): HelpStep => ({ text: 'Press Publish', marks: [{ page: '/presence.html', target: PUBLISH, title: 'Press Publish', tip }] });
 
 // The curated index. Each answer is grounded in help.html / real features; each
@@ -110,7 +119,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'Your name, address, phone, email and service area are all in Business details, on your website’s own menu. Fill them in so they agree everywhere, then publish to apply.',
     links: [{ href: '/presence.html#business', label: 'Open Business details' }],
     signals: [{ all: ['business'], w: 3 }, { all: ['change', 'business'] }],
-    not: ['domain'],
+    not: ['domain', 'lost'],
     steps: onWebsite([
       { text: 'Press Business details', marks: [{ page: '/presence.html', target: WEB('business'), title: 'Press Business details' }] },
       { text: 'Change the name, address, phone or email there' },
@@ -144,12 +153,16 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'booking',
     q: 'How do I set up online booking?',
-    a: 'Add a Booking section to a page, then set your services, hours and appointments in the Bookings tab. It shows a calm, phone-friendly booking box on your site, with no outside calendar loaded. Once a booking’s time has come, say how it went under Past appointments there: They came or No-show.',
+    a: 'In the Bookings tab, set your services and hours, then turn on Accept bookings on my website: it is off until you do. Then add an Online booking section to a page and publish. It shows a calm, phone-friendly booking box on your site, with no outside calendar loaded. Once a booking’s time has come, say how it went under Past appointments there: They came or No-show.',
     links: [{ href: '/presence.html#bookings', label: 'Set up Bookings' }],
     signals: [{ all: ['booking'], w: 3 }],
+    not: STOPS,
     steps: onWebsite([
-      { text: 'Press Bookings', marks: [{ page: '/presence.html', target: WEB('bookings'), title: 'Press Bookings', tip: 'Set your services and the times you take bookings.' }] },
-      { text: 'Add a Booking section to a page, then publish' },
+      { text: 'Press Bookings', marks: [{ page: '/presence.html', target: WEB('bookings'), title: 'Press Bookings', tip: 'Your services and hours are on this page.' }] },
+      // builder item 1382: the steps never named the switch, so the page went live saying that online booking is off
+      { text: 'Set your services and hours' },
+      { text: 'Turn on Accept bookings on my website', marks: [{ page: '/presence.html', target: '.bk-enabled', title: 'Turn on Accept bookings on my website', press: true }] },
+      { text: 'Add an Online booking section to a page, then publish' },
     ]),
     go: goWebsite('#bookings', 'Open Bookings'),
   },
@@ -276,17 +289,20 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'An invoice email carries a Pay button: card or bank, through Stripe. Invoices lists what you’re owed, what’s overdue and what’s paid, and a payment by check, cash or transfer can be recorded by hand. Reminders are a switch in Settings, under Automations.',
     links: [{ href: '/invoices.html', label: 'Open Invoices' }],
     signals: [{ all: ['pay', 'invoice'] }, { all: ['invoice'], w: 2 }],
-    not: ['cancel', 'remove'],
+    not: STOPS,
     go: { all: { href: '/invoices.html', label: 'Open Invoices' } },
   },
   {
     // builder item 202: the Help page asks "What can clients see?"
     id: 'client_view',
     q: 'What can my clients see?',
-    a: 'Each client sees their own portal: their website, anything waiting on their OK, messages, documents and invoices. Never your other clients or your studio’s own books. Sharing & access sets what they see and makes reviewer links.',
-    links: [{ href: '/sharing.html', label: 'Open Sharing & access' }],
+    a: 'Each client sees their own portal: their website, anything waiting on their OK, messages, documents and invoices. Never your other clients or your studio’s own books. Settings, Client portal has a switch for each part: turn one off and every client stops seeing it. To change it for one client, open them first, then Settings. Sharing & access is for who can sign in, and for reviewer links.',
+    links: [{ href: '/settings.html#portalParts', label: 'Open Client portal' }],
     signals: [{ all: ['portal'], w: 3 }],
-    go: { all: { href: '/sharing.html', label: 'Open Sharing & access' } },
+    not: ['hide', 'off', 'remove'],
+    // builder item 1381: the answer and its button opened Sharing & access, whose switches only reach a person invited as a Reviewer
+    steps: { studio: PORTAL_STEPS, client: PORTAL_STEPS },
+    go: { studio: { href: '/settings.html#portalParts', label: 'Open Client portal' }, client: { href: '/settings.html#portalParts', label: 'Open Client portal', scoped: true }, site: { href: '/sharing.html', label: 'Open Team & access' } },
   },
   {
     id: 'projects',
@@ -348,7 +364,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'Press Create, then Send an invoice. Say who it’s for and how much, and it goes by email with a Pay button. It needs a deal for them; with none yet, the form starts one as it sends.',
     links: [{ href: '/invoices.html', label: 'Open Invoices' }],
     signals: [{ all: ['send', 'invoice'] }, { all: ['make', 'invoice'] }, { all: ['invoice', 'customer'] }, { all: ['invoice', 'someone'] }],
-    not: ['cancel', 'owe', 'remove', 'pay'],
+    not: [...STOPS, 'owe', 'pay'],
     steps: {
       all: [
         { text: 'Press Create', marks: [{ page: '*', target: CREATE, title: 'Press Create' }] },
@@ -398,7 +414,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'Invite them by email from Settings, Team, and pick what they can do. They get an email to set their own password, and nothing of yours is shared until they accept. A business with its own website does this in Settings, Team & access.',
     links: [{ href: '/settings.html#team', label: 'Open Team' }],
     signals: [{ all: ['teammate'], w: 3 }, { all: ['teammate', 'access'] }, { all: ['add', 'teammate'] }, { all: ['access'] }],
-    not: ['section', 'customer', 'password'],
+    not: [...STOPS, 'section', 'customer', 'password'],
     steps: {
       studio: [
         { text: 'Open Settings, then Team', marks: [{ page: '*', target: MENU('/settings.html'), title: 'Press Settings' }, { page: '/settings.html', target: SETTINGS_CARD('agency_team'), title: 'Press Team' }] },
@@ -498,7 +514,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'A proposal goes from a deal. Press Create, then Send a proposal, and pick the deal; it opens ready to fill. No deal yet? Make one first with Create, New deal.',
     links: [{ href: '/pipeline.html', label: 'Open Pipeline' }],
     signals: [{ all: ['proposal'], w: 3 }],
-    not: ['review'],
+    not: [...STOPS, 'review'],
     steps: {
       all: [
         { text: 'Press Create', marks: [{ page: '*', target: CREATE, title: 'Press Create' }] },
@@ -519,7 +535,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'Documents lists every proposal, estimate and agreement, and whether it’s still out, opened, accepted or signed. Press Signed for the ones that are done, or type a customer’s name in the search.',
     links: [{ href: '/documents.html', label: 'Open Documents' }],
     signals: [{ all: ['agreement'], w: 3 }, { all: ['documents'], w: 3 }],
-    not: ['send', 'make', 'remove'],
+    not: [...STOPS, 'send', 'make'],
     steps: {
       all: [
         { text: 'Press Documents in the menu', marks: [{ page: '*', target: MENU('/documents.html'), title: 'Press Documents' }] },
@@ -531,7 +547,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'customer_delete',
     q: 'How do I delete a customer?',
-    a: 'Open the customer on Customers and press Delete customer. If money still runs for them, such as a retainer, a recurring invoice or an unpaid invoice, it says what to settle first. You choose whether their website goes to the Trash or stays on Sites. Changed your mind? Recently deleted brings them back for 30 days.',
+    a: 'Open the customer on Customers and press Delete customer. If money still runs for them, such as a retainer, a recurring invoice or an unpaid invoice, it says what to settle first. You choose whether their website goes to the Trash or stays on Sites. Changed your mind? Recently deleted brings them back for 30 days. Deleting isn’t erasing: if someone asks to be forgotten, use Settings, Someone asks about their data.',
     links: [{ href: '/customers.html', label: 'Open Customers' }],
     signals: [{ all: ['remove', 'customer'], w: 5 }],
     not: ['restore', 'invoice', 'section', 'photo', 'page'],
@@ -566,6 +582,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'There is no Change password button yet. To set a new one, sign out, then on the sign-in page type your email and press Forgot your password? We email you a code; type it with your new password. Two-step sign-in is in Settings, Sign-in and security.',
     links: [{ href: '/settings.html#security', label: 'Open Sign-in and security' }],
     signals: [{ all: ['password'], w: 3 }],
+    not: ['add', 'page', 'site', 'hide'],   // a password on a website is site_password's
     steps: {
       all: [
         { text: 'Sign out, from the account menu', marks: [{ page: '*', target: '#dds-profile', title: 'Open the account menu', tip: 'Sign out is at its foot.' }] },
@@ -580,7 +597,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     a: 'Settings has a switch for each. Notifications sets the alerts you get, in the bell or by email. Automations sets the emails your clients get by themselves: replies to enquiries, follow-ups, invoice reminders and review requests. Alerts about your account’s safety can’t be turned off.',
     links: [{ href: '/settings.html#notify', label: 'Open Notifications' }, { href: '/settings.html#automations', label: 'Open Automations' }],
     signals: [{ all: ['off', 'emails'], w: 5 }],
-    not: ['customer', 'domain'],
+    not: ['customer', 'domain', 'one'],
     steps: {
       all: [
         { text: 'Open Settings', marks: [{ page: '*', target: MENU('/settings.html'), title: 'Press Settings' }] },
@@ -589,6 +606,110 @@ export const HELP_TOPICS: HelpTopic[] = [
       ],
     },
     go: { all: { href: '/settings.html#notify', label: 'Open Notifications' } },
+  },
+  // ── builder item 1385: the ways back, the six most asked for and two more. Each was read on its page Jan 1 2027 ──
+  {
+    id: 'portal_hide',
+    q: 'How do I hide something from a client in their portal?',
+    a: 'In Settings, Client portal, turn off the part they shouldn’t see: messages, booking, services, invoices, proposals, agreements, files, reports or help. It saves as you press, and every client stops seeing it. For one client only, open them first, then Settings.',
+    links: [{ href: '/settings.html#portalParts', label: 'Open Client portal' }],
+    signals: [{ all: ['hide', 'customer'], w: 5 }, { all: ['hide', 'portal'], w: 5 }, { all: ['off', 'portal'], w: 5 }, { all: ['remove', 'portal'], w: 4 }, { all: ['off', 'invoice', 'one'], w: 5 }],
+    not: ['send', 'emails', 'section', 'page', 'photo', 'publish'],
+    steps: { studio: PORTAL_STEPS, client: PORTAL_STEPS },
+    go: { studio: { href: '/settings.html#portalParts', label: 'Open Client portal' }, client: { href: '/settings.html#portalParts', label: 'Open Client portal', scoped: true } },
+  },
+  {
+    id: 'team_remove',
+    q: 'How do I remove a teammate?',
+    a: 'In Settings, Team, press Remove beside their name. It says what else they lose, such as their seats on your clients’ sites; press it again to go ahead. They can’t open your studio after that, and their work stays. Restore, beside their name, brings them back to your studio. A business with its own website does this in Settings, Team & access.',
+    links: [{ href: '/settings.html#team', label: 'Open Team' }],
+    signals: [{ all: ['remove', 'teammate'], w: 5 }, { all: ['off', 'teammate'], w: 5 }, { all: ['cancel', 'teammate'], w: 5 }, { all: ['remove', 'access'], w: 4 }, { all: ['off', 'access'], w: 4 }],
+    not: ['section', 'customer', 'password', 'emails', 'restore', 'page'],
+    steps: {
+      studio: [
+        { text: 'Open Settings, then Team', marks: [{ page: '*', target: MENU('/settings.html'), title: 'Press Settings' }, { page: '/settings.html', target: SETTINGS_CARD('agency_team'), title: 'Press Team' }] },
+        { text: 'Press Remove beside their name, then press it again', marks: [{ page: '/settings.html', target: '#people [data-revoke]', title: 'Press Remove beside their name', tip: 'It asks first. Press it again to go ahead.', press: true }] },
+      ],
+      site: [
+        { text: 'Open Settings, then Team & access', marks: [{ page: '*', target: MENU('/settings.html'), title: 'Press Settings' }, { page: '/settings.html', target: SETTINGS_CARD('team'), title: 'Press Team & access' }] },
+        { text: 'Press Remove beside their name, then press it again', marks: [{ page: '/sharing.html', target: 'button[data-pp="remove"]', title: 'Press Remove beside their name', press: true }] },
+      ],
+    },
+    go: { studio: { href: '/settings.html#team', label: 'Open Team' }, client: { href: '/settings.html#team', label: 'Open Team' }, site: { href: '/sharing.html', label: 'Open Team & access' } },
+  },
+  {
+    id: 'proposal_withdraw',
+    q: 'How do I withdraw or change a proposal?',
+    a: 'Open the deal from Pipeline and press Billing. Withdraw, beside a proposal that is out, closes it: their link says it’s closed, and it can’t be accepted. To change one, press Revise: it makes a new version you can edit and send, and the one they have is replaced.',
+    links: [{ href: '/pipeline.html', label: 'Open Pipeline' }],
+    signals: [{ all: ['cancel', 'proposal'], w: 5 }, { all: ['undo', 'proposal'], w: 5 }, { all: ['remove', 'proposal'], w: 5 }, { all: ['change', 'proposal'], w: 5 }, { all: ['off', 'proposal'], w: 4 }],
+    not: ['emails', 'hide', 'portal'],
+    steps: {
+      all: [
+        { text: 'Press Pipeline in the menu', marks: [{ page: '*', target: MENU('/pipeline.html'), title: 'Press Pipeline' }] },
+        { text: 'Open the deal, then press Billing', marks: [{ page: '/pipeline.html', target: '.card[data-id]', title: 'Press the deal', press: true }] },
+        { text: 'Press Withdraw beside the proposal, or Revise to change it', marks: [{ page: '/pipeline.html', target: '[data-withdraw-prop]', title: 'Press Withdraw', tip: 'Or Revise, to send a new version.' }] },
+      ],
+    },
+    go: { all: { href: '/pipeline.html', label: 'Open Pipeline' } },
+  },
+  {
+    id: 'agreement_back',
+    q: 'How do I take back an agreement?',
+    a: 'Before it is signed, open the deal from Pipeline, press Billing, then Take it back beside the agreement. The client’s link says you’re updating it, and it can’t be signed. A signed agreement can’t be taken back here: agree the change with them, and send a new one.',
+    links: [{ href: '/pipeline.html', label: 'Open Pipeline' }],
+    signals: [{ all: ['cancel', 'agreement'], w: 5 }, { all: ['undo', 'agreement'], w: 5 }, { all: ['change', 'agreement'], w: 5 }],
+    not: ['emails', 'hide', 'portal'],
+    steps: {
+      all: [
+        { text: 'Press Pipeline in the menu', marks: [{ page: '*', target: MENU('/pipeline.html'), title: 'Press Pipeline' }] },
+        { text: 'Open the deal, then press Billing', marks: [{ page: '/pipeline.html', target: '.card[data-id]', title: 'Press the deal', press: true }] },
+        { text: 'Press Take it back beside the agreement', marks: [{ page: '/pipeline.html', target: '[data-withdraw-con]', title: 'Press Take it back' }] },
+      ],
+    },
+    go: { all: { href: '/pipeline.html', label: 'Open Pipeline' } },
+  },
+  {
+    id: 'payment_undo',
+    q: 'How do I undo a payment?',
+    a: 'For a payment you recorded by hand, press ⋯ on the invoice’s row in Invoices, then Undo the payment. The invoice goes back to unpaid. A card payment went through Stripe, so it is given back there: on the same ⋯, press Refund a card payment in Stripe.',
+    links: [{ href: '/invoices.html', label: 'Open Invoices' }],
+    signals: [{ all: ['undo', 'pay'], w: 5 }, { all: ['cancel', 'pay'], w: 5 }, { all: ['remove', 'pay'], w: 5 }],
+    not: ['plan', 'subscription', 'paid', 'emails'],
+    steps: {
+      all: [
+        { text: 'Press Invoices in the menu', marks: [{ page: '*', target: MENU('/invoices.html'), title: 'Press Invoices' }] },
+        { text: 'Press ⋯ on the invoice’s row', marks: [{ page: '/invoices.html', target: '#ilist button.dots[data-menu]', title: 'Press ⋯ on the invoice', press: true }] },
+        { text: 'Press Undo the payment, or Refund a card payment in Stripe', marks: [{ page: '/invoices.html', target: '.mlist button[data-act="undo"], .mlist button[data-act="stripe"]', title: 'Press Undo the payment', tip: 'For a card payment, Refund a card payment in Stripe.' }] },
+      ],
+    },
+    go: { all: { href: '/invoices.html', label: 'Open Invoices' } },
+  },
+  {
+    id: 'booking_cancel',
+    q: 'How do I cancel a booking, or stop taking them?',
+    a: 'In the website’s Bookings tab, press Cancel beside the booking, then Cancel booking. Before you do, it says whether the customer gets an email and whether a deposit goes back. To stop taking new ones, turn off Accept bookings on my website, at the top of the same tab. The bookings already made stay.',
+    links: [{ href: '/presence.html#bookings', label: 'Open Bookings' }],
+    signals: [{ all: ['cancel', 'booking'], w: 5 }, { all: ['remove', 'booking'], w: 5 }, { all: ['off', 'booking'], w: 5 }, { all: ['undo', 'booking'], w: 5 }],
+    not: ['emails', 'section', 'portal', 'hide'],
+    steps: onWebsite([
+      { text: 'Press Bookings', marks: [{ page: '/presence.html', target: WEB('bookings'), title: 'Press Bookings' }] },
+      { text: 'Press Cancel beside the booking, then Cancel booking' },
+      { text: 'Or turn off Accept bookings on my website, to take no new ones', marks: [{ page: '/presence.html', target: '.bk-enabled', title: 'Turn off to take no new ones', press: true }] },
+    ]),
+    go: goWebsite('#bookings', 'Open Bookings'),
+  },
+  {
+    id: 'site_password',
+    q: 'How do I put a password on a website?',
+    a: 'Once the website is live, open it and press Add a visitor password. Visitors type it before they see any of it, and the same button changes it or takes it off. For one page only, use the page’s settings in the editor: Who can see it, then Password, then publish.',
+    links: [{ href: '/presence.html', label: 'Open Website' }],
+    signals: [{ all: ['password', 'site'], w: 5 }, { all: ['password', 'page'], w: 5 }],
+    not: ['access', 'customer', 'teammate', 'portal'],
+    steps: onWebsite([
+      { text: 'Press Add a visitor password, type it, and press Save', marks: [{ page: '/presence.html', target: '#sitePasswordBtn', title: 'Press Add a visitor password', tip: 'It is here once the website is live.' }] },
+    ]),
+    go: goWebsite('', 'Open Website'),
   },
 ];
 
@@ -605,7 +726,7 @@ export const HOWTO_FITS: Readonly<Record<string, { signals: readonly Signal[]; n
   hours: { signals: [{ all: ['hours'], w: 3 }, { all: ['change', 'hours'] }], not: ['holiday'] },
   'special-date': { signals: [{ all: ['holiday'], w: 3 }, { all: ['holiday', 'hours'] }] },
   publish: { signals: [{ all: ['publish'], w: 3 }], not: ['ready', 'wrong', 'holiday'] },
-  undo: { signals: [{ all: ['undo'], w: 3 }, { all: ['wrong'], w: 3 }] },
+  undo: { signals: [{ all: ['undo'], w: 3 }, { all: ['wrong'], w: 3 }], not: ['pay', 'invoice', 'proposal', 'agreement', 'booking', 'teammate'] },
   logo: { signals: [{ all: ['logo'], w: 3 }] },
 };
 /** Where Show me points for each of a how-to's four steps (lib/howtos.ts), when it can. A how-to's

@@ -247,7 +247,7 @@ export function judgeAuthConfig(cfg, code) {
     for (const [name, t, label] of [['magic_link', code.templates.magic_link, 'sign-in email'], ['recovery', code.templates.recovery, 'reset password email']]) {
       const body = cfg[`mailer_templates_${name}_content`];
       const missing = t.needs.filter((h) => !(typeof body === 'string' && hole(h).test(body)));
-      rows.push([`The ${label} carries`, t.needs.map((h) => `{{ .${h} }}`).join(' and '), missing.length ? `not ${missing.map((h) => `{{ .${h} }}`).join(' or ')}` : 'both']);
+      rows.push([`The ${label} carries`, t.needs.map((h) => `{{ .${h} }}`).join(' and '), missing.length ? `not ${missing.map((h) => `{{ .${h} }}`).join(' or ')}` : t.needs.length > 1 ? 'both' : 'yes']);
       if (missing.length) {
         const what = typeof body === 'string' && body.trim()
           ? `has no ${missing.map((h) => `{{ .${h} }}`).join(' and no ')} in it`
@@ -255,6 +255,9 @@ export function judgeAuthConfig(cfg, code) {
         const tail = name === 'magic_link' ? 'Both sign-in pages ask for the code' : 'set-password.html asks for the code';
         err(`The ${label} at Supabase ${what}. ${tail}, so people couldn't sign in by code. Paste ${t.file} into its template: Supabase, Authentication, Emails, Templates (supabase/templates/auth/README.md says how).`);
       }
+      // builder item 1363: a mail filter that opens every link uses up the link, and the code with it: they are one secret.
+      // Until the new text is pasted in, people sign in as before, so this is said and holds nothing up
+      if (!t.needs.includes('ConfirmationURL') && typeof body === 'string' && (hole('ConfirmationURL').test(body) || hole('TokenHash').test(body))) warn(`The ${label} at Supabase still has a one-use link in it. A company's mail filter opens every link to check it, which uses up the code too, so people there can't sign in. Paste ${t.file} into its template: Supabase, Authentication, Emails, Templates (supabase/templates/auth/README.md says how).`);
     }
   }
   // 4. Every return address is allowed.

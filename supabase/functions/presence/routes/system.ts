@@ -25,6 +25,7 @@ const { runGa4Sync } = lazyRoutes(() => import('../ops/ga4_sync.ts'));
 const { runRetentionSweep } = lazyRoutes(() => import('../ops/retention.ts'));
 const { reapMedia } = lazyRoutes(() => import('../lib/media_gc.ts'));
 const { reapSnapshots } = lazyRoutes(() => import('../lib/snapshot_gc.ts'));
+const { runDealsBehind } = lazyRoutes(() => import('../lib/deals_behind.ts'));   // sales item 582
 const { runRecurringInvoices } = lazyRoutes(() => import('./recurring_invoices.ts'));   // sales review item 47: a fresh invoice on a schedule
 const { runTrafficSpikes } = lazyRoutes(() => import('../ops/traffic_spikes.ts'));
 const { runHostingWatch, runTrafficWeek } = lazyRoutes(() => import('../ops/hosting_watch.ts'));   // builder item 526: the credits watch and the weekly traffic read
@@ -709,6 +710,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['lifecycle', () => runLifecycleSweep(limit)],
             ['deletion', () => runDeletionSweep(25)],
             ['leads', () => runLeadFollowups(20)],
+            ['deals_behind', () => runDealsBehind()],
             ['deal_nudges', () => runDealFollowups(20)],
             ['support_aging', () => runSupportAging(20)],
             ['renewals', () => runRenewalReminders(50)],
@@ -827,20 +829,22 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const digest = await step('digest', () => runWeeklyDigest());                // CP-3: the Monday routine (7-day dedupe)
       const domains = await step('domains', () => runDomainWatch(10));             // INF: RDAP expiry+registrar, 24h dedupe
       await step('traffic_spikes', () => runTrafficSpikes(200));                   // builder list item 47: a busy day of visitors, once per site per day (day:<date> dedupes)
-      await step('traffic_week', () => runTrafficWeek());                          // builder item 526: each live site's page views against its usual week, once a week
-      await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
-      await step('limits_watch', () => runLimitsWatch());                          // builder item 551: the email and database limits once a day; one email per level a month
+      // what each of these is: the groups above say it, line by line
+      await step('traffic_week', () => runTrafficWeek());
+      await step('hosting_watch', () => runHostingWatch());
+      await step('limits_watch', () => runLimitsWatch());
       await step('outside_reads', () => runOutsideChore());                        // builder item 501: the host's plan and the photo library's answer, once a day, kept for the 5-minute check
       await step('google_reviews', () => runGoogleReviewsRefresh(10));             // builder item 545: copies older than 21 days go (Google's limit is 30, with room for backups), and the ticked reviews a day old are read again
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
-      await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good
-      await step('client_leaving', () => runLeavingWatch());                       // builder item 534: a leaving client's domain moved, or their last day came: said once each
-      await step('file_trash', () => runFileTrashPurge(100));                      // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
+      await step('site_trash', () => runSiteTrashPurge(10));
+      await step('client_leaving', () => runLeavingWatch());
+      await step('file_trash', () => runFileTrashPurge(100));
       await step('customer_trash', () => runTrashSweeps());                        // builder list item 241: a customer 30 days in Recently deleted is let go; builder item 546: the rest deleted 30 days ago goes for good
       const emailAuth = await step('email_auth', () => runEmailAuthNudges(20));     // DNS #5: escalate persistent SPF/DMARC/DKIM gaps → one owner nudge
       const apexDrift = await step('apex_drift', () => runApexDriftWatch(10));       // DNS: verify the apex still points home; surface drift as a finding
       const leads = await step('leads', () => runLeadFollowups(20));               // CRM: nudge un-replied leads, once per lead
+      await step('deals_behind', () => runDealsBehind());   // before the nudges for open deals
       const dealNudges = await step('deal_nudges', () => runDealFollowups(20));    // CRM: nudge stale deals
       const supportAging = await step('support_aging', () => runSupportAging(20)); // service edge #3: nudge owner on aging support requests
       const renewals = await step('renewals', () => runRenewalReminders(50));      // PP-2: annual renewal heads-up

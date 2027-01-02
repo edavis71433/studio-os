@@ -98,3 +98,35 @@ test('1062: the older email’s link says the request isn’t here any more, and
   await p;
   await expect(page.getByText('That request isn’t here any more.')).toBeVisible();
 });
+
+// Builder item 1323: the server kept the start of a long list and said it went through. Too long now is a sentence, and the words stay.
+const refuse = (body: unknown) => ({ status: 422, contentType: 'application/json', body: JSON.stringify(body) });
+test('1323: a list of changes that is too long stays in the box, and the client reads how much is over', async ({ page }) => {
+  await portal(page);
+  const SAYS = 'This list is 312 characters too long. One can hold 5,000, about 800 words. It’s still here. Send the rest as a message.', words = 'Please change the big photo. '.repeat(184).trim();
+  let sent = '';
+  await page.route(`**/functions/v1/presence/client/approvals/${OK}/decide`, (r) => { sent = r.request().postDataJSON().note; return r.fulfill(refuse({ error: 'too_long', message: SAYS })); });
+  await page.locator(`[data-open-apr="${OK}"]`).first().click();
+  await page.getByRole('button', { name: 'Ask for a change' }).click();
+  await page.locator('#apchgt').fill(words);
+  await page.locator('#apchgsend').click();
+  await expect(page.getByText(SAYS)).toBeVisible();
+  expect(sent).toBe(words);   // the whole of it went, and the server said no
+  await expect(page.locator('#apchgt')).toHaveValue(words);
+  await expect(page.locator('#apchgsend')).toBeEnabled();
+});
+test('1323: an answer that is too long opens its own question again, with the words in it', async ({ page }) => {
+  await portal(page);
+  const two = { ...question, questions: [{ key: 'about', label: 'Tell us about your business', type: 'text' }, { key: 'like', label: 'Websites you like', type: 'text' }] };
+  const SAYS = 'Your answer to “Tell us about your business” is 1 character too long. One can hold 10,000. It’s still here.';
+  await page.route('**/functions/v1/presence/client/surveys/sv-hours', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { survey: two, my_response: null } }) }));
+  await page.route('**/functions/v1/presence/client/surveys/sv-hours/respond', (r) => r.fulfill(refuse({ error: 'validation', message: SAYS, field: 'about' })));
+  await page.locator('[data-open-survey="sv-hours"]').first().click();
+  await page.locator('#svq').fill('We bake bread, and a lot of it.');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('#svq').fill('None yet');
+  await page.locator('#subSurvey').click();
+  await expect(page.getByText(SAYS)).toBeVisible();
+  await expect(page.locator('#qprog')).toHaveText('Question 1 of 2');
+  await expect(page.locator('#svq')).toHaveValue('We bake bread, and a lot of it.');
+});

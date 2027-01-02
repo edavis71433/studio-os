@@ -448,8 +448,12 @@ function bulkHtml(){
 }
 async function bulkSend(){
   const k=KIT();if(!k)return;
-  const people=CUSTOMERS.filter(c=>PICKED.has(String(c.client_id))&&c.email).map(c=>({email:c.email,name:c.name||''}));
-  if(!people.length){toast('None of the customers you picked has an email address.','err');return;}
+  const picked=CUSTOMERS.filter(c=>PICKED.has(String(c.client_id))),people=picked.filter(c=>c.email).map(c=>({email:c.email,name:c.name||''}));
+  const out=picked.filter(c=>!c.email),unread=out.some(c=>c.email_unread);   // sales item 616: whoever is left out is named first; an email that couldn't be read isn't none
+  if(!people.length){toast(unread?'We couldn’t load their email addresses just now. Refresh to try again.':'None of the customers you picked has an email address.','err');return;}
+  if(out.length){const n=out.slice(0,3).map(c=>c.name||'Customer');if(out.length>3)n.push(`${out.length-3} more`);
+    const one=out.length===1,who=new Intl.ListFormat('en').format(n),go=`Go on with the other ${people.length===1?'one':people.length}?`;
+    if(!(await k.confirmIn($('bulkSend'),{text:unread?`We couldn’t load an email address for ${who}, so ${one?'they’re':'they are all'} left out. ${go}`:`${who} ${one?'has':'have'} no email address, so ${one?'they’re':'they are all'} left out. ${go}`,yes:'Go on'})))return;}
   const b=$('bulkSend');if(b)b.disabled=true;
   // item 110 (K5): a dropped connection left the button grey with no word
   let ok=false;try{ok=await k.sendTo(people);}catch(_){toast('We couldn’t reach the server — nothing was sent. Try again in a moment.','err');}
@@ -527,7 +531,7 @@ function sortedRows(){
 function downloadCustomers(){
   const k=KIT();if(!k||!k.downloadList)return;
   const cols=DISPLAY==='table'?shownCols():COLS,list=sortedRows();
-  const val={name:(c)=>c.name||'',email:(c)=>c.email||'',project_count:(c)=>String(Number(c.project_count||0)),open_support:(c)=>String(Number(c.open_support||0)),owed:(c)=>OWED_READ?(Number(OWED[String(c.client_id)]||0)/100).toFixed(2):'couldn’t load',status:(c)=>statusWords(c)};
+  const val={name:(c)=>c.name||'',email:(c)=>c.email||(c.email_unread?'couldn’t load':''),project_count:(c)=>String(Number(c.project_count||0)),open_support:(c)=>String(Number(c.open_support||0)),owed:(c)=>OWED_READ?(Number(OWED[String(c.client_id)]||0)/100).toFixed(2):'couldn’t load',status:(c)=>statusWords(c)};
   const withPerson=cols.some(c=>c[0]==='name');
   k.downloadList({title:'Customers · '+viewLabel(),
     cols:cols.flatMap(([key,label])=>key==='name'&&withPerson?[{label},{label:'Person'}]:[{label}]),
@@ -596,7 +600,7 @@ function tableHtml(list){
     const att=Number(c.open_support||0);
     const st=String(c.status||'active');
     const why=VIEWNAME==='attention'?needWhy(c):'';
-    const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><button type="button" class="dds-rowgo" tabindex="0" data-prev="${esc(c.client_id)}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span></button>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
+    const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><button type="button" class="dds-rowgo" tabindex="0" data-prev="${esc(c.client_id)}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span></button>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${c.email_unread?'<span class="ow">couldn’t load</span>':esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
       open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,owed:()=>{const f=OWED_INFO[String(c.client_id)]||{},o=Number(OWED[String(c.client_id)]||0);return `<td class="num" data-col="owed">${o?`<b>${esc(fmtOwed(o))}</b>${f.late?`<span class="ow">${f.late<o?esc(fmtOwed(f.late))+' ':''}overdue</span>`:''}`:OWED_READ?'—':'<span class="ow">couldn’t load</span>'}</td>`;},status:()=>`<td>${hasLeft(c)?'':`<span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>`}${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
     return `<tr data-open="${esc(c.client_id)}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
@@ -621,7 +625,7 @@ function cardsHtml(list){
     const facts=[why?`<span class="fact wait">${esc('Needs you: '+why)}</span>`:'',c.ending?`<span class="fact end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:'',owed?`<span class="fact owe${late?' late':''}">Owes ${esc(fmtOwed(owed))}</span>`:'',att?`<span class="fact wait">${att} ${att===1?'request':'requests'} waiting</span>`:''].filter(Boolean).join('');   // sales item 262: Leaving, then Past client
     return `<div class="cust" data-row="${id}">
       <span class="av" aria-hidden="true">${esc(ini2(c.name))}</span>
-      <button type="button" class="who nlink" data-prev="${id}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span><span class="m">${esc(c.person_name||c.email||'No email on file')}</span></button>
+      <button type="button" class="who nlink" data-prev="${id}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span><span class="m">${esc(c.person_name||c.email||(c.email_unread?'Email couldn’t load':'No email on file'))}</span></button>
       <span class="what"><span class="m1">${esc(c.project_name||'No project yet')}${c.project_count>1?' · '+c.project_count+' projects':''}</span><span class="m">${hasLeft(c)?'':`<span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>`}${c.site_words?`<span class="sitew">Website: ${esc(c.site_words)}</span>`:''}</span></span>
       ${facts?`<span class="facts">${facts}</span>`:'<span class="nofacts"></span>'}
       <span class="cacts"><button class="rowact" data-rec="${id}">Customer details</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${id}">Their website</button>`:''}</span>
@@ -1042,7 +1046,7 @@ async function pvDelete(btn){
   window.ddsCustomerDelete.open({request:(m,p,b)=>api(p,m,b),toast,customer:{client_id:id,name:c.name||st.business_name||'this customer',website:st.website,open_deals:st.open_deals,can_manage_sites:!!(st.offers&&st.offers.can_manage_sites)},onDeleted:(d)=>{
     closePreview();
     CUSTOMERS=CUSTOMERS.filter(x=>String(x.client_id)!==id);PICKED.delete(id);render();
-    const k=KIT(),s=d&&d.site,where=s?(s.kept===false?' Their website went to the Trash.':' Their website stayed on Sites.'):'';
+    const k=KIT(),s=d&&d.site,where=s?(s.kept===false?' Their website went to the Trash'+(s.owner_told?', and they’ve been emailed.':s.owner_missed?'. We couldn’t confirm the email to them, so tell them yourself.':'.'):' Their website stayed on Sites.'):'';
     const back=async()=>{const r=await window.ddsCustomerDelete.restore({request:(m,p,b)=>api(p,m,b)},id);if(!r||!r.ok)throw new Error('no');toast((c.name||'They')+' are back.');await load().catch(()=>{});};
     if(k&&k.undoToast)k.undoToast((c.name||'The customer')+' is deleted.'+where+' Recently deleted keeps them for 30 days.',back);else toast((c.name||'The customer')+' is deleted.'+where);
   }});

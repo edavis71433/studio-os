@@ -4,7 +4,7 @@
 // time by diffing the draft snapshot against the live snapshot — NEVER from
 // provenance (which stores field names only, by contract G1 §14).
 import { placeMapShown } from './place_map_core.ts';
-import { normalizeSnapshotContent } from './render_types.ts';
+import { isPhotoSize, normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 import { hoursWords } from './phone_bar.ts';
@@ -50,7 +50,7 @@ export function canon(v: unknown): string {
     if (Array.isArray(x)) return x.map(walk);
     if (x && typeof x === 'object') {
       const o = x as Record<string, unknown>;
-      return Object.fromEntries(Object.keys(o).filter((k) => !(k === 'focal' && zeroFocal(o[k]))).sort().map((k) => [k, walk(o[k])]));
+      return Object.fromEntries(Object.keys(o).filter((k) => !(k === 'focal' && zeroFocal(o[k])) && !isPhotoSize(o, k)).sort().map((k) => [k, walk(o[k])]));
     }
     return x;
   };

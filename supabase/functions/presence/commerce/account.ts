@@ -6,7 +6,7 @@
 // level up (presence_signups) — this module just builds the chain, once.
 
 import { noteEmailQuota } from '../lib/usage_meters.ts';   // builder item 551
-import { ReadFailed, svc } from '../lib/db.ts';
+import { ReadFailed, savedAfterAll, svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
 import { brandEmailShell, emailFooterText, EMAIL_BRAND_DEFAULT, type EmailBrand, type EmailShellOpts } from '../lib/email_brand.ts';
 import { scopeOf } from '../../_shared/email_scope.ts';
@@ -14,7 +14,7 @@ import { countEmailSent } from '../../_shared/email_count.ts';
 import { senderKind, sendingAddressFor } from '../lib/sender.ts';
 import type { OutboxAbout } from '../lib/email_outbox.ts';   // sales item 237: type only, nothing loads
 
-const SB_URL = Deno.env.get('SUPABASE_URL') || '';
+export const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const RESEND_KEY = Deno.env.get('RESEND_KEY') || '';
 // Resend's address, unless a scratch run points it at a stand-in (scripts/isolation-scratch.sh).
@@ -22,7 +22,7 @@ const RESEND_KEY = Deno.env.get('RESEND_KEY') || '';
 const RESEND_URL = Deno.env.get('RESEND_API_URL') || 'https://api.resend.com/emails';
 const EMAIL_FROM = Deno.env.get('EMAIL_FROM') || 'Davis Digital Studio <eric@davisdigitalstudio.com>';
 
-const authHeaders = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
+export const authHeaders = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
 
 // Final pass (Nov 8, S1): the old pattern let commas, brackets and quotes
 // through, and findClientByEmail puts the address inside a PostgREST either/or
@@ -104,20 +104,24 @@ export async function createContactAndClient(
   uid: string, email: string, businessName: string,
 ): Promise<{ contactId: string; clientId: string } | { error: string }> {
   const name = (businessName || email.split('@')[0] || 'New business').slice(0, 120);
+  // sales item 587: both ids are ours, so a row whose answer was lost is found and taken back too. A lost
+  // answer used to throw past the caller, which then never took its new sign-in back
+  const contactId = crypto.randomUUID(), clientId = crypto.randomUUID();
+  const { undoDelete } = await import('../lib/undo_left.ts');
+  const undo = () => undoDelete(`contacts?id=eq.${contactId}`, 'a new customer account’s contact row');   // their client row goes with it (on delete cascade)
   const contactIns = await svc('contacts', {
     method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ name, email, auth_user_id: uid, stage: 'active', tenant_id: TENANT_ID }),
-  });
-  const contactId = contactIns.json?.[0]?.id;
-  if (!contactIns.ok || !contactId) return { error: 'contact_create_failed' };
+    body: JSON.stringify({ id: contactId, name, email, auth_user_id: uid, stage: 'active', tenant_id: TENANT_ID }),
+  }).catch(() => null);
+  if (!contactIns?.ok || !contactIns.json?.[0]?.id) { await undo(); return { error: 'contact_create_failed' }; }
 
   const clientIns = await svc('clients', {
     method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ name, email, contact_email: email, contact_id: contactId, tenant_id: TENANT_ID, status: 'active' }),
-  });
-  const clientId = clientIns.json?.[0]?.id;
-  if (!clientIns.ok || !clientId) {
-    await svc(`contacts?id=eq.${contactId}`, { method: 'DELETE' }); // roll back the contact
+    body: JSON.stringify({ id: clientId, name, email, contact_email: email, contact_id: contactId, tenant_id: TENANT_ID, status: 'active' }),
+  }).catch(() => null);
+  if (!clientIns?.ok || !clientIns.json?.[0]?.id) {
+    if (!clientIns || clientIns.status > 500) { if (await savedAfterAll(clientIns || {}, `clients?id=eq.${clientId}&select=id`)) return { contactId, clientId }; }
+    await undo(); // roll back the contact
     return { error: 'client_create_failed' };
   }
   return { contactId, clientId };
@@ -140,41 +144,9 @@ export async function undoCustomerAccount(clientId: string, authId: string | nul
   return cleared;
 }
 
-// Builder list item 135: a client made with no owner (a studio's "+ New site")
-// gets its owner's login later, the same chain createContactAndClient builds:
-// auth.users → contacts(auth_user_id) → clients.contact_id, plus the email on
-// the client row. Only while the client has no owner, and only for an email
-// nobody signs in with yet: an existing account is never attached to someone
-// else's site (final pass S1: asked, never taken). Undoes what it made when a
-// later step fails.
-export type AttachOwnerError = 'account_exists' | 'has_owner' | 'auth_failed' | 'contact_failed';
-export async function attachOwnerLogin(clientId: string, email: string, name: string): Promise<{ ok: true; contactId: string } | { ok: false; error: AttachOwnerError }> {
-  const want = String(email || '').trim().toLowerCase();
-  if (!validEmail(want)) return { ok: false, error: 'auth_failed' };
-  const theirs = await findClientByEmail(want).catch(() => undefined);
-  if (theirs === undefined) return { ok: false, error: 'auth_failed' };   // not read isn't "nobody" (sales item 471)
-  if (theirs) return { ok: false, error: 'account_exists' };
-  const auth = await createAuthUser(want, crypto.randomUUID() + 'Aa1!');
-  if (!('id' in auth)) return { ok: false, error: auth.error === 'account_exists' ? 'account_exists' : 'auth_failed' };
-  const contactIns = await svc('contacts', {
-    method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ name: (String(name || '').trim() || want.split('@')[0]).slice(0, 120), email: want, auth_user_id: auth.id, stage: 'active', tenant_id: TENANT_ID }),
-  });
-  const contactId = contactIns.json?.[0]?.id;
-  if (!contactIns.ok || !contactId) { await deleteAuthUser(auth.id); return { ok: false, error: 'contact_failed' }; }
-  // still ownerless at the moment of writing, so two invitations at once can't both land
-  const w = await svc(`clients?id=eq.${clientId}&email=is.null&contact_id=is.null&select=id`, {
-    method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ email: want, contact_email: want, contact_id: contactId }),
-  });
-  if (!w.ok || !Array.isArray(w.json) || !w.json.length) {
-    await svc(`contacts?id=eq.${contactId}`, { method: 'DELETE' }).catch(() => {});
-    await deleteAuthUser(auth.id);
-    // 409: another client took this email meanwhile (clients_email_key)
-    return { ok: false, error: w.status === 409 ? 'account_exists' : w.ok ? 'has_owner' : 'contact_failed' };
-  }
-  return { ok: true, contactId: String(contactId) };
-}
+/** A client made with no owner gets its owner's sign-in (builder item 135). Only an invitation asks for it, so it loads then. */
+export type { AttachOwnerError } from './owner_login.ts';
+export const attachOwnerLogin = async (...a: Parameters<typeof import('./owner_login.ts').attachOwnerLogin>) => (await import('./owner_login.ts')).attachOwnerLogin(...a);
 
 // A recovery/verify email link the customer can click. Uses Supabase's own
 // recover endpoint so the link is a real, signed one that lands on

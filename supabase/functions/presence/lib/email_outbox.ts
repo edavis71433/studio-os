@@ -39,7 +39,9 @@
 // to the sending service, and nobody gets it twice. And an email that may go one time only (`once`:
 // the first email of an invoice a schedule made) brings an id of its own: of two runs at the same
 // moment only one can write that row, and the other sends nothing.
+// Sales item 598: every kept email goes with its row's id as a tag, so one that comes back is known (lib/came_back.ts).
 import { svc } from './db.ts';
+import { wentOut } from './went_out.ts';
 import { maskEmail, maySend } from '../../_shared/email_infra.ts';
 import type { ResendAnswer, SendResult } from '../commerce/account.ts';
 
@@ -116,6 +118,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
  *  service took it, or it waits to be tried again; false only when it was refused for good. */
 export async function sendKept(kind: OutboxKind, payload: Record<string, unknown>, meta: KeptMeta): Promise<boolean> {
   const now = outboxDeps.now(), id = meta.once || crypto.randomUUID();
+  payload = { ...payload, tags: [{ name: 'outbox', value: id }] };
   const row = (k: OutboxKind) => ({
     id, kind: k, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
     payload, status: 'queued', tries: 1, next_try_at: iso(now + OUTBOX_RETRY_MS), created_at: iso(now),
@@ -140,7 +143,12 @@ export async function sendKept(kind: OutboxKind, payload: Record<string, unknown
     if (meta.result) Object.assign(meta.result, { state: 'refused', why: r.status ? 'service' : 'no_answer', status: r.status, said: r.said });
     return false;
   }
-  if (tookIt(r)) { await finish(id, 'sent', null); if (meta.result) meta.result.state = 'sent'; return true; }
+  if (tookIt(r)) {
+    await finish(id, 'sent', null);
+    await wentAgain({ id, kind, to: meta.to, subject: short(meta.subject), site_id: meta.siteId || null, about: meta.about || null });
+    if (meta.result) meta.result.state = 'sent';
+    return true;
+  }
   if (refusedForGood(r.status)) {
     console.error(`[email] Resend ${r.status} to ${maskEmail(meta.to)}: ${r.said} (refused, not tried again)`);
     await finish(id, 'failed', `Refused (${r.status}): ${r.said}`);
@@ -155,15 +163,20 @@ export async function sendKept(kind: OutboxKind, payload: Record<string, unknown
 
 /** Sales item 423: an email that goes one time only, whose row is there already. Another run is sending it this moment, or an
  *  earlier one did. Nothing goes from here: the row says what came of it, and `before` when it was written. */
-function wentBefore(was: { status: string; created_at: string } | null, result?: SendResult): boolean {
-  const went = was?.status === 'sent' || was?.status === 'queued';
-  if (result) Object.assign(result, went ? { state: was!.status, before: was!.created_at } : was ? { state: 'refused', why: 'service', before: was.created_at } : { state: 'refused', why: 'no_answer' });
+function wentBefore(was: WentRow | null, result?: SendResult): boolean {
+  const went = wentOut(was);
+  if (result) Object.assign(result, went ? { state: was!.status === 'queued' ? 'queued' : 'sent', before: was!.created_at } : was ? { state: 'refused', why: 'service', before: was.created_at } : { state: 'refused', why: 'no_answer' });
   return went;
 }
-const rowOf = async (id: string): Promise<{ status: string; created_at: string } | null> => {
-  const q = await svc(`email_outbox?id=eq.${id}&select=status,created_at&limit=1`).catch(() => null);
+const rowOf = async (id: string): Promise<WentRow | null> => {
+  const q = await svc(`email_outbox?id=eq.${id}&select=status,created_at,last_error&limit=1`).catch(() => null);
   return q?.ok && Array.isArray(q.json) ? q.json[0] || null : null;
 };
+
+interface WentRow { status: string; created_at: string; last_error?: string | null }
+/** An email the service took: what it makes old news goes (sales items 598 and 631). Never throws. */
+const wentAgain = (m: { id: string; kind: string; to: string; subject: string; site_id: string | null; about: OutboxAbout | null }): Promise<void> =>
+  m.kind === 'sign_in' ? Promise.resolve() : import('./came_back_marks.ts').then((c) => c.wentAgain(m)).catch(() => {});
 
 /** Tick a row done: the message itself goes, who/what/when stay. */
 async function finish(id: string, status: 'sent' | 'failed', why: string | null): Promise<void> {
@@ -256,7 +269,7 @@ export async function runEmailOutbox(limit = OUTBOX_PER_RUN): Promise<Record<str
     }
     tried++;
     const res = await outboxDeps.post(row.payload, outboxKey(row.id));
-    if (tookIt(res)) { await finish(row.id, 'sent', null); sent++; continue; }
+    if (tookIt(res)) { await finish(row.id, 'sent', null); await wentAgain({ ...row, to: row.to_email, about }); sent++; continue; }
     if (refusedForGood(res.status)) { await giveUp(row, 'refused', `${res.status} ${res.said}`); gave_up++; continue; }
     waiting++;
     await svc(`email_outbox?id=eq.${row.id}&status=eq.queued`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_error: short(`${res.status || 'no answer'}: ${res.said}`) }) }).catch(() => {});

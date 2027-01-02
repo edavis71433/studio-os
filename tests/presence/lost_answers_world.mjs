@@ -21,7 +21,7 @@ export const db = installFakePostgrest({
     presence_deleted_customers: [{ cols: ['studio_site_id', 'client_id'], where: (r) => !r.restored_at && !r.closed_at }],
     presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => String(r.name).startsWith('__') && !r.deleted_at }],   // one row for each of a site's settings (0138)
     presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']], presence_deal_events: [['id']], presence_agency_clients: [['site_id']],
-    presence_invoices: [{ cols: ['recurring_id', 'recurring_on'], where: (r) => !!r.recurring_id }, { cols: ['mint_key'], where: (r) => !!r.mint_key && r.status !== 'void' && !r.deleted_at }],
+    presence_invoices: [['id'], { cols: ['recurring_id', 'recurring_on'], where: (r) => !!r.recurring_id }, { cols: ['mint_key'], where: (r) => !!r.mint_key && r.status !== 'void' && !r.deleted_at }],
   },
 });
 const RealDate = Date, DAY = 86_400_000;
@@ -47,6 +47,9 @@ export const mailAnswers = (x) => { mailSays = x; };
 /** What Stripe answers to a question the world has no answer for: (path, params) => body, or nothing. */
 let stripeSays = null;
 export const stripeAnswers = (f) => { stripeSays = f; };
+/** The sign-in service's list of people, for a test that makes or takes back sign-ins: (method, url, body) => { code, body }, or nothing. */
+let authSays = null;
+export const authAnswers = (f) => { authSays = f; };
 export async function cutOff(where, job) {
   const reached = new Promise((hitIt) => { stopAt = { method: 'GET', ...where, hitIt }; });
   await quiet(() => Promise.race([job(), reached]));
@@ -57,7 +60,7 @@ const like = (f, method, full, sent) => f.method === method && (f.has instanceof
 
 const OPEN = { link_gen: 0, late_fee_cents: 0, late_fee_waived_at: null, processing_since: null, payment_for: null, send_on_due: false, lines: null, paid_at: null, paid_method: '', deleted_at: null, client_says_paid: null, stripe_url: null, stripe_payment_link_id: null, first_sent_at: null, mint_key: null, recurring_id: null, recurring_on: null, due_date: null, customer_client_id: null };
 const HAS_UPDATED = new Set(['presence_invoices', 'presence_recurring_invoices', 'presence_deals', 'presence_contacts', 'presence_contracts', 'presence_proposals', 'presence_estimates']);
-const NO_CREATED = new Set(['presence_deleted_customers', 'presence_ops_state']);   // tables without a created_at
+const NO_CREATED = new Set(['presence_deleted_customers', 'presence_ops_state', 'presence_first_run', 'presence_agency_clients']);   // tables without a created_at
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url), method = (init.method || 'GET').toUpperCase(), sent = typeof init.body === 'string' ? init.body : '';
@@ -80,7 +83,7 @@ async function answer(u, method, init, sent, url) {
     const key = new Headers(init.headers).get('Idempotency-Key') || '', had = key && keys.get(key), b = JSON.parse(sent);
     if (had && now - had.at < DAY) return had.sent === sent ? reply(200, { id: had.id }) : reply(409, { statusCode: 409, name: 'invalid_idempotent_request', message: 'This key was used on a request with a different payload.' });
     const id = `em_${mail.length + 1}`;
-    mail.push({ at: now, to: [].concat(b.to).join(','), subject: String(b.subject), html: String(b.html || ''), text: String(b.text || ''), key });
+    mail.push({ at: now, to: [].concat(b.to).join(','), subject: String(b.subject), html: String(b.html || ''), text: String(b.text || ''), key, files: (b.attachments || []).map((f) => f.filename) });
     if (key) keys.set(key, { at: now, sent, id });
     return reply(200, { id });
   }
@@ -95,6 +98,7 @@ async function answer(u, method, init, sent, url) {
     if (method === 'POST' && path.startsWith('payment_links/')) { for (const l of links.values()) if (l.id === path.split('/')[1]) l.on = p.active !== 'false'; return reply(200, { id: path.split('/')[1] }); }
     return reply(200, stripeSays?.(path, method === 'GET' ? Object.fromEntries(u.searchParams) : p) || { object: 'list', data: [] });
   }
+  if (authSays && u.pathname.startsWith('/auth/v1/admin/')) { const r = authSays(method, u, sent ? JSON.parse(sent) : null); if (r) return reply(r.code, r.body); }
   if (u.pathname.startsWith('/rest/v1/rpc/rate_hit')) return reply(200, true);
   if (!/^\/(rest|auth)\/v1\//.test(u.pathname)) return reply(200, {});
   // what the database fills in by itself: the defaults of an invoice, and the day a row was made

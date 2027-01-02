@@ -135,6 +135,20 @@ test.describe('Email from a record (item 80)', () => {
     await expect(page.locator('#emBox form')).toHaveCount(0);
   });
 
+  test('an address that rests says until when and what ends it, and is asked about again once it is let through', async ({ page }) => {
+    const words = 'Their mailbox refused the last three emails, so nothing goes to that address until Dec 4. To write sooner, press Try this address again on their record.';
+    let d: any = INFO({ stopped: 'bounce', stopped_words: words });
+    await installApp(page, { api: BASE });
+    await page.route((u) => u.pathname.endsWith('/sales/email'), (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) }));
+    await openRecord(page);
+    await expect(page.locator('#emBox .dm-say')).toHaveText(words);
+    await expect(page.locator('#emBox form')).toHaveCount(0);
+    d = INFO({});
+    await page.locator('#composer [data-ct="logcall"]').click();
+    await page.locator('#composer [data-ct="email"]').click();
+    await expect(page.locator('#emBox form')).toBeVisible();
+  });
+
   test('a spam report is said too', async ({ page }) => {
     await installApp(page, { api: { ...BASE, '/sales/email': INFO({ stopped: 'complaint' }) } });
     await openRecord(page);

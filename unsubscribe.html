@@ -108,10 +108,11 @@
     rich([{b:e},' will get '].concat(whose(),[' again.']));
     action('Unsubscribe',true,unsubscribe);
   }
-  function stopped(reason){
+  function stopped(reason,until){
     state.innerHTML='';
     line('h1','','Emails to this address are stopped');
     withEmail('Emails to ',reason==='complaint'?' stopped because one was marked as spam.':' stopped because they couldn’t be delivered.');
+    if(until){ line('p','muted','They start again by themselves in a few days.'); return; }
     var p=line('p','muted',''); var a=document.createElement('a'); a.href='mailto:support@davisdigitalstudio.com'; a.textContent='Email support@davisdigitalstudio.com'; p.appendChild(a); p.appendChild(document.createTextNode(' to turn them back on.'));
   }
   if(!e||!t){ bad(''); return; }
@@ -120,7 +121,7 @@
     var d=(o.j&&o.j.data)||{};
     wear(d.studio);
     BIZ=typeof d.business==='string'?d.business.replace(/\s+/g,' ').trim().slice(0,80):'';
-    if(d.stopped) stopped(d.stopped);
+    if(d.stopped) stopped(d.stopped,d.until);
     else if(d.unsubscribed) already(d.since);
     else ask();
   }).catch(offline);

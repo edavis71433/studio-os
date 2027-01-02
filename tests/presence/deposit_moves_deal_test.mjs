@@ -105,8 +105,8 @@ try {
   {
     const page = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url));
     ok('C1: pipeline.html evtLabel renders stage_change from e.to_stage (the column)', /if\(e\.kind==='stage_change'&&e\.to_stage\)return 'Moved to '\+stageLabel\(e\.to_stage\);/.test(page));
-    const commerce = Deno.readTextFileSync(new URL('../../supabase/functions/presence/routes/commerce.ts', import.meta.url));
-    ok('C2: commerce.ts writes to_stage at the top level of the event row', /kind: 'stage_change', actor: 'stripe', actor_kind: 'system', to_stage: to, detail: \{ because: 'deposit_paid' \}/.test(commerce));
+    const move = Deno.readTextFileSync(new URL('../../supabase/functions/presence/lib/deal_move.ts', import.meta.url));   // every move of a deal writes its line there (sales item 582)
+    ok('C2: the move writes to_stage at the top level of the event row', /kind: 'stage_change', actor: line\.actor, actor_kind: line\.actor_kind, to_stage: to, /.test(move));
   }
 } finally { restore(); console.warn = realWarn; }
 

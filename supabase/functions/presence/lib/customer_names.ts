@@ -62,8 +62,13 @@ export interface NameSeed {
   contactId?: string | null;   // the person this page is about, whoever the customer's own is
   to?: string | null;          // the address an email goes to: the person whose it is, when they are one of theirs
 }
-/** `sold`: the name they were saved with isn't who they are now. */
-export interface NamedCustomer { name: string; business_name: string; person_name: string; contact_id: string; phone: string; sold?: boolean }
+/** `sold`: the name they were saved with isn't who they are now. `email` is their main contact's; not there when it couldn't be read. */
+export interface NamedCustomer { name: string; business_name: string; person_name: string; contact_id: string; phone: string; email?: string; sold?: boolean }
+/** Sales item 616: a customer's email: their record's, else their main contact's. Somebody made with Start building or Add a customer
+ *  has it on their contact alone until they are invited, and the list and the files said they had none. A closed account's is a
+ *  stand-in, and nobody reads it. Pure. */
+export const customerEmail = (c: { status?: unknown; email?: unknown; contact_email?: unknown } | null | undefined, person: unknown): string =>
+  c?.status === 'deleted' ? '' : t(c?.email) || t(c?.contact_email) || t(person);
 const idsOk = (xs: string[]) => xs.filter((x) => /^[0-9a-f-]{36}$/i.test(x));
 
 /** Which of these customers' websites changed hands. A customer is saved under a name once, and that is often a person's: after
@@ -95,7 +100,7 @@ export async function loadCustomerNames(agencySiteId: string, seeds: NameSeed[],
     const page = s.contactId ? who?.byId.get(String(s.contactId)) : undefined, whose = !page && s.to && theirs ? await whoseAddress(agencySiteId, theirs.people, s.to, read).catch(() => undefined) : null;
     const about = page || (whose === undefined ? null : whose || own);
     if (about !== own) nm.person_name = !about || [nm.name, nm.business_name].some((x) => x.toLowerCase() === t(about.name).toLowerCase()) ? '' : t(about.name);
-    out[cid] = { ...nm, contact_id: about ? String(about.id) : '', phone: t(about?.phone), ...(sold ? { sold } : {}) };
+    out[cid] = { ...nm, contact_id: about ? String(about.id) : '', phone: t(about?.phone), ...(who ? { email: t(own?.email) } : {}), ...(sold ? { sold } : {}) };
   }
   return out;
 }

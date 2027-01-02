@@ -2906,6 +2906,7 @@ function renderBlocksCard() {
       sub.appendChild(at);
       if (ddsPartIn("tools")) fill(); else ddsWith("tools", () => { if (at.isConnected) { fill(); if (panes) insHold(box, BLOCKS_WORK[idx]); } });
     } else if (def.bookingSimple) {
+      sub.appendChild(bkOffNote());
       const t = el("input"); t.type = "text"; t.style.cssText = inputCss;
       t.placeholder = "A short intro (optional) — e.g. Pick a service and a time that suits you."; t.value = blk.intro || "";
       capOn("booking", { intro: t });

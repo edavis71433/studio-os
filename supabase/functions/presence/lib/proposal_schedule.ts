@@ -30,6 +30,9 @@ const WHENS: ReadonlySet<string> = new Set(['sign', 'date', 'days', 'done']);
 export function normalizeSchedule(raw: unknown): { ok: true; parts: SchedulePart[] | null } | { ok: false; error: string } {
   if (raw === null || raw === undefined || (Array.isArray(raw) && raw.length === 0)) return { ok: true, parts: null };
   if (!Array.isArray(raw)) return { ok: false, error: 'Send the payment parts as a list.' };
+  // sales item 634: all of it when they sign, the only schedule with a single part
+  const only = raw.length === 1 ? raw[0] as any : null;
+  if (Number(only?.pct) === 100 && only.when === 'sign') return { ok: true, parts: [{ pct: 100, when: 'sign' }] };
   if (raw.length < 2) return { ok: false, error: 'Paid in parts means two parts or more.' };
   if (raw.length > MAX_PARTS) return { ok: false, error: `A proposal can be paid in up to ${MAX_PARTS} parts.` };
   const parts: SchedulePart[] = [];
@@ -95,11 +98,24 @@ export function scheduleView(schedule: unknown, totalCents: number): ScheduleRow
 export function scheduleSummary(rows: ScheduleRow[] | null, money: (c: number) => string): string {
   if (!rows || !rows.length) return '';
   const first = rows[0];
-  return `Paid in ${rows.length} parts` + (first.when === 'sign' ? ` · ${money(first.amount_cents)} when you sign` : '');
+  return (rows.length === 1 ? 'Paid in one payment' : `Paid in ${rows.length} parts`) + (first.when === 'sign' ? ` · ${money(first.amount_cents)} when you sign` : '');
 }
+
+/** Sales item 634: "All of it when they sign" waits for the lawyer's words about a deposit in the rest of the agreement. true here
+ *  turns it on: the two pages where a proposal is priced show it, and the server takes it. */
+export const payAll = { on: false };
+/** A schedule being saved on a proposal: a good one, and one that is offered today. */
+export function offeredSchedule(raw: unknown): ReturnType<typeof normalizeSchedule> {
+  const s = normalizeSchedule(raw);
+  return s.ok && s.parts?.length === 1 && !payAll.on ? { ok: false, error: '“All of it when they sign” isn’t offered yet. Pick another way for them to pay.' } : s;
+}
+
+/** What a part is called: the whole sum is no part. Pure. */
+export const partName = (n: number, of: number): string => (of === 1 ? 'Full payment' : `Part ${n} of ${of}`);
 
 /** Ready-made splits for the editor. Pure. */
 export function presetSchedule(kind: string): SchedulePart[] | null {
+  if (kind === 'all') return [{ pct: 100, when: 'sign' }];   // sales item 634
   if (kind === 'half') return [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }];
   if (kind === 'thirds') return [{ pct: 34, when: 'sign' }, { pct: 33, when: 'days', days: 30 }, { pct: 33, when: 'done' }];
   return null;
@@ -115,7 +131,7 @@ export function stagesAfterSigning(parts: SchedulePart[], totalCents: number, si
   const out: Array<StageInput & { label: string; amount_cents: number; send_on_due?: true }> = [];
   parts.forEach((p, i) => {
     if (i === 0 && p.when === 'sign') {
-      if (opts.withFirst) out.push({ label: `Part 1 of ${n}`, amount_cents: amounts[0], due_date: DATE_RE.test(signedYmd) ? signedYmd : null, purpose: 'deposit' });
+      if (opts.withFirst) out.push({ label: partName(1, n), amount_cents: amounts[0], due_date: DATE_RE.test(signedYmd) ? signedYmd : null, purpose: 'deposit' });
       return;
     }
     let due: string | null = null;
@@ -139,7 +155,7 @@ export function isPlanPart(inv: { id?: unknown; created_by?: unknown; created_at
 /** The first part's amount when it is paid at signing (the deposit), else null. Pure. */
 export function signingPart(parts: SchedulePart[] | null | undefined, totalCents: number): { amount_cents: number; label: string } | null {
   if (!parts || !parts.length || parts[0].when !== 'sign') return null;
-  return { amount_cents: scheduleAmounts(parts, totalCents)[0], label: `Part 1 of ${parts.length}` };
+  return { amount_cents: scheduleAmounts(parts, totalCents)[0], label: partName(1, parts.length) };
 }
 
 /** What signing makes, given the deposit invoices already on the deal: the later parts

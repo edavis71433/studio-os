@@ -133,7 +133,8 @@ export async function importImage(siteId: string, bytes: Uint8Array, mime: strin
     return { error: 'invalid_image', message: 'That file isn’t a valid image — please try another.' };
   }
   const clean = mime === 'image/jpeg' ? stripJpegExif(bytes) : bytes;
-  const res = await createUpload(siteId, { mime, bytes: clean.byteLength, alt_text: alt, width: extra?.width, height: extra?.height, until: extra?.until });
+  const size = extra?.width && extra?.height ? extra : isImageMime(mime) ? (await import('./picture_size.ts')).pictureSize(clean) : null;   // builder item 1405
+  const res = await createUpload(siteId, { mime, bytes: clean.byteLength, alt_text: alt, width: size?.width, height: size?.height, until: extra?.until });
   if ('error' in res) return res;
   const put = await fetchT(res.upload_url, { method: 'PUT', headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE, 'Content-Type': mime, 'x-upsert': 'true' }, body: clean as unknown as BodyInit, signal: extra?.until }, 30_000).catch(() => null);
   if (!put?.ok) {

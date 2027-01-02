@@ -4931,7 +4931,9 @@ async function openSurvey(sid,pid,ctrl,from){
       if(view!==VIEW_SEQ)return;
       if(rr.ok){try{localStorage.removeItem(KEY);}catch(_){}PORTAL.snaps=null;toast('Thank you!');back.go();}
       else if(rr.status===404){PORTAL.snaps=null;toast((rr.body||{}).message||'That isn’t open any more.');back.go();}   // builder item 1062: taken back while it was open
-      else{toast('That didn’t send — please try again.');sb.disabled=false;}
+      else{   // builder item 1323: an answer that is too long is named, and its question opens with the words in it
+        const no=rr.body||{},at=qs.findIndex(x=>x.key===no.field);
+        toast(no.message||'That didn’t send — please try again.');sb.disabled=false;if(at>=0){i=at;paint(true);}}
     });
   };
   paint(false);

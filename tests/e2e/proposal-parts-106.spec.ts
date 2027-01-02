@@ -54,6 +54,31 @@ test.describe('A proposal paid in parts (sales item 106)', () => {
     expect(bodies[0].schedule).toEqual([{ pct: 34, when: 'sign' }, { pct: 33, when: 'days', days: 30 }, { pct: 33, when: 'done' }]);
   });
 
+  test('the first choice says what it asks for, and all of it when they sign is a choice of its own (sales item 634)', async ({ page }) => {
+    // not offered until the agreement's other words about a deposit are settled
+    await installApp(page, { api: API() });
+    await openEditor(page);
+    const pay = page.locator('#plPay');
+    await expect(pay).toHaveValue('');
+    await expect(pay.locator('option:checked')).toHaveText('Half to start, half before launch, as the agreement says');
+    await expect(pay.locator('option')).toHaveText(['Half to start, half before launch, as the agreement says', 'Half when they sign, half when it’s done', 'Three parts: a third now, in 30 days, and when it’s done', 'My own parts…']);
+    // turned on, as the server says it
+    await page.unrouteAll({ behavior: 'wait' });
+    await installApp(page, { api: { ...API(), '/sales/services': { ...API()['/sales/services'], pay_all: true } } });
+    const bodies = await capturePosts(page);
+    await openEditor(page);
+    await page.locator('#propForm [data-svc="0"]').click();
+    await pay.selectOption('all');
+    await expect(page.locator('#plParts')).toBeHidden();
+    await expect(page.locator('#plPreview .pb-part')).toHaveText(/^Full payment · When you sign the agreement\s*\$3,000$/);
+    await pay.selectOption('custom');
+    await expect(page.locator('#plParts .pp-row')).toHaveCount(2);   // their own parts start from two
+    await pay.selectOption('all');
+    await page.locator('#plSave').click();
+    await expect.poll(() => bodies.length).toBe(1);
+    expect(bodies[0].schedule).toEqual([{ pct: 100, when: 'sign' }]);
+  });
+
   test('your own parts must add up to 100 before anything saves', async ({ page }) => {
     await installApp(page, { api: API() });
     const bodies = await capturePosts(page);
@@ -272,6 +297,57 @@ test.describe('Project templates (sales item 106)', () => {
     await page.locator('#tplForm form').evaluate((f) => (f as HTMLFormElement).requestSubmit());
     await expect.poll(() => posted).toEqual({ name: 'Our website way', from_project_id: P1 });
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'with 4 steps' }).first()).toBeVisible();
+  });
+
+  test('steps that name a client are asked about before they become a template (sales item 611)', async ({ page }) => {
+    await installApp(page, { api: PROJ_API() });
+    const sent: Array<Record<string, unknown>> = [], ask = { title: 'The steps name Nora Pine', text: 'It says “Send Nora Pine the draft”.', yes: 'Save it anyway', no: 'Don’t save it', not: 'Not saved. Change those words, then save it again.' };
+    await page.route('**/functions/v1/presence/projects/templates', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const b = route.request().postDataJSON(); sent.push(b);
+      return b.names_ok ? route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'x', name: b.name, steps: 4 } }) })
+        : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'names_client', names: ['Nora Pine'], message: 'The steps name Nora Pine.', ask }) });
+    });
+    await page.goto('/projects.html');
+    await page.locator(`[data-open="${P1}"], #list .card[data-id="${P1}"]`).first().click();
+    await page.locator('#saveTpl').click();
+    await page.locator('#tplForm input').first().fill('Our website way');
+    const save = () => page.locator('#tplForm form').evaluate((f) => (f as HTMLFormElement).requestSubmit());
+    const box = page.getByRole('dialog', { name: 'The steps name Nora Pine' }).or(page.getByRole('alertdialog', { name: 'The steps name Nora Pine' }));
+    await save();
+    await expect(box).toContainText('Send Nora Pine the draft');
+    await box.getByRole('button', { name: 'Don’t save it' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Not saved. Change those words' }).first()).toBeVisible();
+    expect(sent).toEqual([{ name: 'Our website way', from_project_id: P1 }]);
+    await save();
+    await box.getByRole('button', { name: 'Save it anyway' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'with 4 steps' }).first()).toBeVisible();
+    expect(sent.at(-1)).toEqual({ name: 'Our website way', from_project_id: P1, names_ok: true });
+  });
+
+  test('a client’s project from one of your own templates says it starts hidden (sales item 611)', async ({ page }) => {
+    const mine = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', cust = 'cccccccc-3333-4333-8333-cccccccccccc';
+    await installApp(page, { api: { ...PROJ_API([{ id: mine, name: 'Our website way', milestones: 3, steps: 9, created_at: '2026-11-12T00:00:00Z' }]),
+      '/studio/customers': { data: [{ client_id: cust, name: 'Nora Pine' }] },
+      [`/sales/customers/${cust}`]: { data: { portal: { email: 'nora@pine.example' }, offers: { invite: true } } } } });
+    await page.route('**/functions/v1/presence/projects', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const own = route.request().postDataJSON().template === mine;
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: P1, name: 'Website build', client_visible: !own }, templated: true, bridged: true, ...(own ? { hidden: true } : {}) }) });
+    });
+    for (const [tpl, note, toast] of [[mine, 'They’ll see this project once you press Show to client.', /It’s hidden from them until you press Show to client\.$/], ['website', 'They’ll see this project there.', /Project created with a starter checklist$/]] as const) {
+      await page.goto('/projects.html?new=1');
+      if (!(await page.locator('#newDlg').evaluate((d) => (d as HTMLDialogElement).open))) await page.evaluate(() => (window as unknown as { openNew: () => void }).openNew());
+      await expect(page.locator('#np-customer option', { hasText: 'Nora Pine' })).toHaveCount(1);
+      await expect(page.locator('#np-template option', { hasText: 'Our website way' })).toHaveCount(1);
+      await page.locator('#np-name').fill('Website build');
+      await page.locator('#np-customer').selectOption(cust);
+      await expect(page.locator('#np-invite-row')).toBeVisible();
+      await page.locator('#np-template').selectOption(tpl);
+      await expect(page.locator('#np-invite-note')).toContainText(note);
+      await page.locator('#newForm').evaluate((f) => (f as HTMLFormElement).requestSubmit());
+      await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Project created' }).first()).toHaveText(toast);
+    }
   });
 
   test('+ New project lists your templates under Start from; Remove takes one off', async ({ page }) => {

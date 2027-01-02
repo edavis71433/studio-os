@@ -363,6 +363,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /forms/inbox/${ID}(/reply)?`,
     `POST /inbox/held/${ID}/(let-in|dismiss)`,   // sales items 202, 357: letting in (or clearing) an email that didn't land is answering the Inbox, like a reply
     `DELETE /sales/contacts/${ID}/other-emails/${ID}`,   // sales item 357: taking back a let-in (an address let in by mistake comes off their record)
+    `POST /sales/contacts/${ID}/try-address`,   // builder item 1380: like changing the address
     'POST /approve/send',
     'POST /bookings/types',
     `PATCH /bookings/types/${ID}`,

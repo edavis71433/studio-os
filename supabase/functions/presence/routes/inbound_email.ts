@@ -25,8 +25,9 @@ import {
   parseAuthResults, senderAuthVerdict, autoResponderSignal, isSelfSender,
   filterSafe, filterKey, deriveRequesterKey, matchedStoredEmail, identityAliases,
   selectAppendTarget, missingColumnSignal, missingInsertColumns, referenceIds, messageIdVariants, maskEmail,
-  receivedEmailId, envelopeOf, mergeReceived, splitQuotedReply,
+  receivedEmailId, envelopeOf, mergeReceived,
 } from '../lib/inbound_email.ts';
+import { alertWords, fileNames, filesIn, withFilesNote } from '../lib/email_files.ts';
 import { notifyStudioOfClientAction } from '../lib/service_bridge.ts';
 import { logTokenIn } from '../lib/email_log.ts';
 import { handleLoggedEmail } from './email_log.ts';
@@ -284,14 +285,17 @@ async function findThreadByReferences(siteId: string, refs: string[]): Promise<a
  *  now on the site's inbound reply-to so a REPLY to the ack lands right back here
  *  (opts.siteId). RFC 3834: the ack marks itself Auto-Submitted:auto-replied so it
  *  never triggers another server's autoresponder. Never throws. */
-async function ackSender(siteId: string, toEmail: string): Promise<void> {
+async function ackSender(siteId: string, toEmail: string, files: string[] = []): Promise<void> {
   try {
     if (!EMAIL_RE.test(String(toEmail))) return;
     const { sendEmail } = await import('../commerce/account.ts');
     const { loadEmailBrand } = await import('../lib/email_brand.ts');
     const brand = await loadEmailBrand(siteId);
-    await sendEmail(toEmail, 'We’ve got your message',
-      `<p>Thanks — we’ve got your email and added it to your conversation with us. Nothing more is needed right now; we’ll follow up here.</p>`,
+    // builder item 1377: a file that wasn't kept is said, with what to do about it
+    const names = fileNames(files).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    await sendEmail(toEmail, 'We’ve got your message', files.length
+      ? `<p>Thanks, we’ve got your email and added it to your conversation with us.</p><p>We can’t keep files sent by email, so this didn’t reach us: ${names}. Reply here and we’ll tell you where to send ${files.length === 1 ? 'it' : 'them'}.</p>`
+      : `<p>Thanks — we’ve got your email and added it to your conversation with us. Nothing more is needed right now; we’ll follow up here.</p>`,
       brand, { critical: true, asBusiness: true, siteId, headers: { 'Auto-Submitted': 'auto-replied' } });
   } catch { /* an ack must never block or throw */ }
 }
@@ -384,11 +388,12 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   }
 
   // (6) parse
-  const parsed = parseInbound({ data });
+  const files = filesIn(data);
+  const parsed = parseInbound({ data }, files);
   if (!parsed) return dropAck('unparseable');
-  const { from_email, from_name, to_emails, subject, text, message_id } = parsed;
-  // item 71: the studio's alert quotes only what they wrote, not the thread under it
-  const said = splitQuotedReply(text).text;
+  const { from_email, from_name, to_emails, subject, message_id } = parsed;
+  // builder item 1377: files aren't kept, so the message says which came, here and in "Didn't land"
+  const text = withFilesNote(parsed.text, subject, files);
 
   // (7) auto-responder → never land, never ack↔autoreply loop
   if (autoResponderSignal(data.headers)) return dropAck('auto_responder', from_email);
@@ -453,7 +458,9 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   if (match.candidates > 1) console.warn(`[inbound] ${match.candidates} identity candidates for ${maskEmail(from_email)} — using the first (I2)`);
 
   // (15)-(19): land it (sales item 202: one function, which the Inbox's "let it in" uses too)
-  const landed = await landInbound({ siteId, match, from_email, from_name, subject, text, said, externalId, refs: referenceIds(data.headers) }, { notify: true, ack: true });
+  // item 71: the studio's alert quotes only what they wrote, not the thread under it
+  const said = alertWords(parsed.text, files, !!match.projectId);
+  const landed = await landInbound({ siteId, match, from_email, from_name, subject, text, said, files, externalId, refs: referenceIds(data.headers) }, { notify: true, ack: true });
   if (landed.outcome === 'landed') return ack();
   if (landed.outcome === 'duplicate' || landed.outcome === 'unsafe') return dropAck(landed.why, from_email);
   if (landed.outcome === 'read_failed') return readFailed();
@@ -465,7 +472,7 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
  *  live project, an open thread with the same subject, else a new request). The webhook and the
  *  Inbox's "This is [name], let it in" both come here; the second sends no acknowledgement and tells
  *  nobody (the studio just let it in itself). */
-export interface InboundToLand { siteId: string; match: SiteIdentity; from_email: string; from_name: string; subject: string; text: string; said: string; externalId: string; refs: string[] }
+export interface InboundToLand { siteId: string; match: SiteIdentity; from_email: string; from_name: string; subject: string; text: string; said: string; files?: string[]; externalId: string; refs: string[] }
 export type LandOutcome = { outcome: 'landed'; landed: { kind: 'support' | 'project'; id: string; project_id: string | null } } | { outcome: 'duplicate' | 'unsafe'; why: string } | { outcome: 'read_failed' | 'write_failed' };
 export async function landInbound(m: InboundToLand, opts: { notify: boolean; ack: boolean }): Promise<LandOutcome> {
   const { siteId, match, from_email, from_name, subject, text, said, externalId } = m;
@@ -652,6 +659,6 @@ export async function landInbound(m: InboundToLand, opts: { notify: boolean; ack
     subject: String(subject || `Email from ${from_name || from_email}`).slice(0, 200), excerpt: said || subject, viaEmail: true,
     href: newReq.row?.id ? `/projects.html?support=${newReq.row.id}` : '/inbox.html',
   }).catch(() => {});
-  if (opts.ack) await ackSender(siteId, from_email);
+  if (opts.ack) await ackSender(siteId, from_email, m.files);
   return { outcome: 'landed', landed: { kind: 'support', id: String(newReq.row?.id || ''), project_id: null } };
 }

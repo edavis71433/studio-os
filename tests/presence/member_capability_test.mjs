@@ -612,6 +612,7 @@ const WRITE_HANDLERS = [
   // sales review item 112: prospects (DELETE and PATCH /sales/prospects/:id share handleProspect)
   'handleProspects', 'handleProspect', 'handleProspectDiscover', 'handleProspectConvert', 'handleProspectDraft', 'handleProspectPack',
   // sales review items 86 + 105: imports (POST edit; undo delete) and merging two records (delete)
+  'handleTryAddress',   // builder item 1380: POST /sales/contacts/:id/try-address (edit)
   'handleContactImports', 'handleContactImportUndo', 'handleContactMerge', 'handleContactUnmerge',
   // sales review item 114: free-tool leads are the PLATFORM's own enquiries. Deliberately on
   // no member list (an unlisted write refuses every seat — asserted above), and the handlers

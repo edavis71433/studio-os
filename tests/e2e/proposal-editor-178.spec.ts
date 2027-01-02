@@ -279,6 +279,20 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     await expect(page.locator('.pp-cover.has-photo')).toHaveCount(1);
   });
 
+  test('how they’ll pay: the first choice says what it asks for, and all of it when they sign is its own (sales item 634)', async ({ page }) => {
+    const pay = page.locator('#edPay');
+    await open(page);
+    await expect(pay.locator('option', { hasText: 'Half when they sign' })).toHaveCount(1);
+    await expect(pay.locator('option', { hasText: 'All of it' })).toHaveCount(0);   // not offered until the agreement's other words about a deposit are settled
+    await page.unrouteAll({ behavior: 'wait' });
+    const read = editorRead() as { data: Record<string, unknown> }, saves = await open(page, { read: { data: { ...read.data, pay_all: true } } });
+    await pay.selectOption('');
+    await expect(pay.locator('option:checked')).toHaveText('Half to start, half before launch, as the agreement says');
+    await pay.selectOption({ label: 'All of it when they sign' });
+    await expect.poll(() => (saves.at(-1) as { schedule?: unknown } | undefined)?.schedule).toEqual([{ pct: 100, when: 'sign' }]);
+    await expect(pay).toHaveValue('all');
+  });
+
   // sales item 505: Good to know stood under "Only you see these", and the client's page prints its words
   test('no words typed under “Only you see these” reach the client’s page; Good to know does, and its label says so', async ({ page }) => {
     const saves = await open(page), PRIVATE = 'Kept to myself 7421', READ_BY_THEM = 'We start the week after you sign.';

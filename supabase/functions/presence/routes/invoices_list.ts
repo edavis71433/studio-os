@@ -118,10 +118,11 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   // builder item 411: every refund and lost dispute, a page at a time (limit=2000 quietly got 1,000)
   // sales item 225: each one's id and whether it was given back by hand, so the row can undo it
   const returnedQ = svcPages(`presence_money_returns?site_id=eq.${site.id}&applies_to=eq.invoice&counted_cents=gt.0&select=id,invoice_id,counted_cents,counted_at,kind,stripe_id`, 'counted_at').then((r) => r ? r.rows : []).catch(() => [] as any[]);
-  const [people, customers, returnedRows] = await Promise.all([
+  const [people, customers, returnedRows, back] = await Promise.all([
     Promise.all(chunk(contactIds).map((c) => svc(`presence_contacts?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,name,email,company`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
     Promise.all(chunk(clientIds).map((c) => svc(`clients?id=in.(${c.join(',')})&select=id,name,email`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
     returnedQ,
+    more ? null : import('../lib/came_back_marks.ts').then((m) => m.cameBackMarks(site.id)).catch(() => null),   // sales item 598: whose email came back
   ]);
   const returnedBy = new Map<string, Array<{ cents: number; at: string; kind: string; id?: string; by_hand?: boolean }>>();
   for (const r of returnedRows) { const k = String(r.invoice_id || ''); if (!k) continue; const l = returnedBy.get(k) || []; l.push({ cents: Number(r.counted_cents) || 0, at: String(r.counted_at || ''), kind: String(r.kind || 'refund'), ...(String(r.stripe_id || '').startsWith('hand:') ? { id: String(r.id), by_hand: true } : {}) }); returnedBy.set(k, l); }
@@ -137,7 +138,7 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
       id: i.id, number: i.number ?? null, number_label: invoiceNo(i.number), title: String(i.title || ''), purpose: i.purpose || 'invoice',
       amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i), parts_cents: parts }, today), ...(parts ? { parts_cents: parts } : {}),
       due_date: i.due_date || null, issued_at: i.created_at, paid_at: i.paid_at || null, paid_method: i.paid_method || '',
-      processing: !!i.processing_since, payment_for: i.payment_for || null, has_link: !!i.stripe_url, went_out: !!i.first_sent_at,   // sales item 322: it went to the client
+      processing: !!i.processing_since, payment_for: i.payment_for || null, has_link: !!i.stripe_url, went_out: !!i.first_sent_at, ...(i.status === 'open' && back?.has(String(i.id).toLowerCase()) ? { came_back: true } : {}),   // sales item 322: it went to the client; 598: and its email came back
       refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null,
       deal_id: i.deal_id || null, deal_title: d ? String(d.title || '') : '',
       business: k ? String(k.name || k.email || '') : (p && p.company ? String(p.company) : ''),

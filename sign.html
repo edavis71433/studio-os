@@ -370,7 +370,7 @@ function headingCase(t){
 }
 // sales item 106: the server lays the parts out (scheduleView); the page words them.
 // "Paid in 3 parts · $1,600 when you sign", as lib/proposal_schedule.ts scheduleSummary says it.
-function pillHtml(rows){if(!rows||!rows.length)return '';const f=rows[0];return `<span class="lg">Paid in </span>${rows.length} parts`+(f.when==='sign'?` · ${money(f.amount_cents)} when you sign`:'');}
+function pillHtml(rows){if(!rows||!rows.length)return '';const f=rows[0];return `<span class="lg">Paid in </span>${rows[1]?rows.length+' parts':'one payment'}`+(f.when==='sign'?` · ${money(f.amount_cents)} when you sign`:'');}
 // When a later part is due, once the agreement is signed: from the day it was signed at the studio, as the server
 // dates its invoice and the signed paper prints it (sales item 396: it was London's day, tomorrow every evening)
 function laterWhen(r,day){
@@ -474,7 +474,7 @@ function itemsHtml(T,totalWord){
 // sales item 106: how they'll pay, part by part
 function partsHtml(rows,flow){
   if(!rows||!rows.length)return '';
-  return `<h2 class="eyebrow sec">How you’ll pay</h2><ol class="parts">${rows.map((r,i)=>`<li${i===0?' class="first"':''}><span class="pn" aria-hidden="true">${r.n}</span><div><p class="pt"><span>Part ${r.n} of ${r.of}</span><span class="sep" aria-hidden="true"> · </span><span class="w">${esc(r.words)}</span></p><p class="ps">${r.when==='sign'?(flow?'Paid on this page, right after you sign':'Paid right after you sign'):'Comes with its own invoice'}</p></div><p class="pa">${money(r.amount_cents)}</p></li>`).join('')}</ol>`;
+  return `<h2 class="eyebrow sec">How you’ll pay</h2><ol class="parts">${rows.map((r,i)=>`<li${i===0?' class="first"':''}><span class="pn" aria-hidden="true">${r.n}</span><div><p class="pt"><span>${r.of===1?'Full payment':`Part ${r.n} of ${r.of}`}</span><span class="sep" aria-hidden="true"> · </span><span class="w">${esc(r.words)}</span></p><p class="ps">${r.when==='sign'?(flow?'Paid on this page, right after you sign':'Paid right after you sign'):'Comes with its own invoice'}</p></div><p class="pa">${money(r.amount_cents)}</p></li>`).join('')}</ol>`;
 }
 const scheduleOf=(p)=>p&&Array.isArray(p.schedule)&&p.schedule.length?p.schedule:null;
 const termsHtml=(t)=>t?`<h2 class="eyebrow sec">Good to know</h2><p class="terms">${esc(t)}</p>`:'';
@@ -484,7 +484,7 @@ function chooseHtml(p,o){
   const T=proposalTotals(p.line_items);
   const rows=scheduleOf(p);
   const first=rows&&rows[0];
-  const why=rows?`Paid in ${rows.length} parts. The first, ${money(first.amount_cents)}, ${first.when==='sign'?'when you sign the agreement':laterWhen(first,'')}.`:(o.dep&&o.dep.amount_cents&&o.dep.status!=='paid'?`A ${money(o.dep.amount_cents)} deposit is due when you sign the agreement.`:'');   // sales item 371: never one already paid
+  const why=rows&&!rows[1]?`Paid in one payment, ${money(first.amount_cents)}, when you sign the agreement.`:rows?`Paid in ${rows.length} parts. The first, ${money(first.amount_cents)}, ${first.when==='sign'?'when you sign the agreement':laterWhen(first,'')}.`:(o.dep&&o.dep.amount_cents&&o.dep.status!=='paid'?`A ${money(o.dep.amount_cents)} deposit is due when you sign the agreement.`:'');   // sales item 371: never one already paid
   let side;
   if(o.state)side=o.state;
   else if(p.status==='declined')side=`<p class="muted">You declined this proposal. Changed your mind? Ask your studio to send a fresh one.</p>`;
@@ -532,7 +532,7 @@ function agreementStep(c,o){
   const toc=count?`<details class="toc"><summary>In this agreement · ${count} section${count===1?'':'s'}</summary>${groupsHtml(groups)}</details>`:'';
   const rows=o.rows,dep=o.dep;
   const p1=rows&&rows[0]&&rows[0].when==='sign'&&dep&&rows[0].amount_cents===dep.amount_cents;
-  const payHint=o.flow&&dep&&dep.status!=='paid'?(p1?` Signing opens Part 1 of ${rows.length}, ${money(dep.amount_cents)}, to pay right here.`:` Signing opens your ${money(dep.amount_cents)} deposit to pay, right here.`):'';
+  const payHint=o.flow&&dep&&dep.status!=='paid'?(p1&&!rows[1]?` Signing opens your payment of ${money(dep.amount_cents)}, right here.`:p1?` Signing opens Part 1 of ${rows.length}, ${money(dep.amount_cents)}, to pay right here.`:` Signing opens your ${money(dep.amount_cents)} deposit to pay, right here.`):'';
   return `<section id="step-sign" class="agree${rail?'':' solo'}">${rail}<article class="card doc"><p class="eyebrow">${esc(t?t.text:'Agreement')}</p><h2 class="doc-t">${esc(c.title||'Your agreement')}</h2>${partiesHtml(o.signer,o.client)}${toc}<div class="body agreement">${blocksHtml(blocks)}</div>${signFormHtml(o.signer,o.client)}<div class="row" id="signRow"><button id="sign" type="button">Sign the agreement</button><button class="ghost" id="askSign" type="button">Ask a question</button></div><p class="fine">Typing your name here counts as your signature. Your signed copy comes to you by email, with the PDF attached.${payHint}</p></article></section>`;
 }
 // what's next once it's signed: the part or deposit to pay, or that nothing is due yet
@@ -540,12 +540,12 @@ function payHtml(dep,rows,c,paid){
   const p1=rows&&rows[0]&&rows[0].when==='sign'&&dep&&rows[0].amount_cents===dep.amount_cents;
   const later=p1?rows.slice(1).map(r=>`${money(r.amount_cents)} ${laterWhen(r,c.signed_on)}`):[];
   const then=later.length?`Then ${andList(later)}. Each comes with its own invoice.`:'';
-  const head=p1?`Part 1 of ${rows.length}`:'Your deposit';
-  if(paid)return `<div class="card next" id="step-pay"><p class="eyebrow">${esc(head)}</p><div class="ok">✓ ${p1?'Part 1 paid':'Deposit paid'} — thank you. Your studio has been told and will kick things off.</div>${then?`<p class="fine">${esc(then)}</p>`:''}</div>`;
+  const whole=p1&&!rows[1],head=whole?'Your payment':p1?`Part 1 of ${rows.length}`:'Your deposit';
+  if(paid)return `<div class="card next" id="step-pay"><p class="eyebrow">${esc(head)}</p><div class="ok">✓ ${whole?'Paid in full':p1?'Part 1 paid':'Deposit paid'} — thank you. Your studio has been told and will kick things off.</div>${then?`<p class="fine">${esc(then)}</p>`:''}</div>`;
   // sales item 118: a bank payment takes days to arrive; its link is used up, so no Pay button
   if(dep&&dep.processing)return `<div class="card next" id="step-pay"><p class="eyebrow">${esc(head)}</p><div class="ok">Payment on its way. Your ${money(dep.amount_cents)} bank payment takes a few days to arrive. There’s nothing more to do, and you’ll get a receipt when it lands.</div>${then?`<p class="fine">${esc(then)}</p>`:''}</div>`;
   if(dep&&dep.url)return `<div class="card next no-print" id="step-pay"><p class="eyebrow">Next step</p><h3>${esc(head)}</h3><p class="big">${money(dep.amount_cents)}</p><a class="paybtn" id="pay" href="${esc(dep.url)}">Pay ${money(dep.amount_cents)} securely</a><p class="fine">${esc(then||'Prefer later? This page keeps the link — come back any time.')}</p></div>`;
-  if(dep)return `<div class="card next" id="step-pay"><p class="eyebrow">Next step</p><h3>${esc(head)}</h3><p class="muted">Your ${money(dep.amount_cents)} deposit is being set up — your studio will send the payment link. Nothing to do now.</p></div>`;
+  if(dep)return `<div class="card next" id="step-pay"><p class="eyebrow">Next step</p><h3>${esc(head)}</h3><p class="muted">Your ${money(dep.amount_cents)} ${whole?'payment':'deposit'} is being set up — your studio will send the payment link. Nothing to do now.</p></div>`;
   return `<div class="card next" id="step-pay"><p class="eyebrow">Next step</p><h3>All set for now</h3><p class="muted">Nothing to pay right now — your studio has been told you signed and will send an invoice when it’s time.</p></div>`;
 }
 // Signed: the news with the copy to keep, both signatures, and what's next

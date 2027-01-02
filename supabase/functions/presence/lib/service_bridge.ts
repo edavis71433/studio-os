@@ -49,7 +49,9 @@ export async function ensureBridge(agencySiteId: string, projectId: string, cust
  *  studio's links to them, their converted deals, and the invoices written before. Best-effort. */
 export async function linkCustomerSite(studioSiteId: string, clientId: string, siteId: string): Promise<void> {
   if (!UUID_RE.test(String(studioSiteId)) || !UUID_RE.test(String(clientId)) || !UUID_RE.test(String(siteId))) return;
-  const fill = (path: string, body: Record<string, string>) => svc(path, { method: 'PATCH', body: JSON.stringify(body) }).catch(() => null);
+  // sales item 587: each only fills what is empty, so one that didn't land is asked once more; the portal stayed untied from their project for good
+  const once = (path: string, body: Record<string, string>) => svc(path, { method: 'PATCH', body: JSON.stringify(body) }).catch(() => null);
+  const fill = async (path: string, body: Record<string, string>) => (await once(path, body))?.ok || await once(path, body);
   await Promise.all([
     fill(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&customer_site_id=is.null`, { customer_site_id: siteId }),
     fill(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&converted_site_id=is.null`, { converted_site_id: siteId }),

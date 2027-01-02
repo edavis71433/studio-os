@@ -38,7 +38,7 @@ globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url)), method = String(init.method || 'GET').toUpperCase();
   const out = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
   if (net.failWhen && net.failWhen(method, decodeURIComponent(String(url)))) return out({ message: 'boom' }, 503);
-  if (u.hostname === 'api.resend.com') { const b = JSON.parse(String(init.body)); net.emails.push({ to: String(b.to), subject: b.subject, html: String(b.html || '') }); return out({ id: 'e' + net.emails.length }); }
+  if (u.hostname === 'api.resend.com') { const b = JSON.parse(String(init.body)); net.emails.push({ to: String(b.to), subject: b.subject, html: String(b.html || ''), text: String(b.text || '') }); return out({ id: 'e' + net.emails.length }); }
   if (/\/rpc\/rate_hit/.test(u.pathname)) return out(true);
   return pg(url, init);
 };

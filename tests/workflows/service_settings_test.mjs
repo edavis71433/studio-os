@@ -27,7 +27,7 @@ ok('reads the sign-in pages\' code box: 6 to 10 digits, on both doors', CODE.cod
 ok('reads the pages\' "Send a new code" wait (60 seconds) and the shortest password (8)', CODE.resendWait.secs === 60 && CODE.passwordMin.n === 8, JSON.stringify([CODE.resendWait, CODE.passwordMin]));
 ok('reads the database row cap the server pages by (1,000) and the 15-minute chore', CODE.dbMaxRows.n === 1000 && CODE.cron.name === 'presence-cycle' && CODE.cron.schedule === '*/15 * * * *');
 ok('reads the project, its public key and the app\'s and free tools\' addresses from the code', CODE.ref === 'qksstlqzbhesadrrofgn' && CODE.anonKey.length > 100 && CODE.appHost === 'https://app.davisdigitalstudio.com' && CODE.toolsHost === 'https://tools.davisdigitalstudio.com');
-ok('reads what the two emails must carry from the templates kept in the repository', CODE.templates.magic_link.needs.join() === 'Token,ConfirmationURL' && CODE.templates.recovery.needs.join() === 'Token', JSON.stringify(CODE.templates));
+ok('reads what the two emails must carry from the templates kept in the repository', CODE.templates.magic_link.needs.join() === 'Token' && CODE.templates.recovery.needs.join() === 'Token', JSON.stringify(CODE.templates));
 ok('reads the webhook\'s Stripe version and the sending domain', /^\d{4}-\d{2}-\d{2}\.[a-z]+$/.test(CODE.stripe.version) && CODE.mailDomain.domain === 'davisdigitalstudio.com');
 // It follows the code: a door that took 6, as before Dec 14, is read as 6.
 const asBefore = (file) => {
@@ -101,7 +101,7 @@ const goodAuth = (o = {}) => ({
   site_url: 'https://davisdigitalstudio.com',
   uri_allow_list: `${APP}/**,http://localhost:4173/**`,
   mailer_otp_length: 8, mailer_otp_exp: 3600,
-  mailer_templates_magic_link_content: '<p><a href="{{ .ConfirmationURL }}">Sign in</a></p><p>Or type {{ .Token }}</p>',
+  mailer_templates_magic_link_content: '<p>Your code: {{ .Token }}</p>',
   mailer_templates_recovery_content: '<p>Your code: {{.Token}}</p>',
   external_email_enabled: true, disable_signup: true,
   smtp_max_frequency: 60, smtp_host: 'smtp.resend.com', smtp_admin_email: 'sign-in@example.com', smtp_pass: 'SECRET-SMTP-PASS',
@@ -124,8 +124,13 @@ j = judgeAuthConfig(goodAuth({ mailer_templates_magic_link_content: null }), COD
 ok("a sign-in email left at Supabase's default (a link, no code) fails the release", errorsOf(j).some((e) => e.startsWith("The sign-in email at Supabase is Supabase's own default, which has a link and no code. Both sign-in pages ask for the code") && e.includes('supabase/templates/auth/magic_link.html')), errorsOf(j).join(' | '));
 j = judgeAuthConfig(goodAuth({ mailer_templates_magic_link_content: '<a href="{{ .ConfirmationURL }}">Sign in</a>' }), CODE);
 ok('…and so does one with the link and no code', errorsOf(j).length === 1 && errorsOf(j)[0].includes('no {{ .Token }}') && !errorsOf(j)[0].includes('ConfirmationURL }} and'));
+// builder item 1363: a mail filter that opens every link uses up the code with it, so the email holds the code alone
 j = judgeAuthConfig(goodAuth({ mailer_templates_magic_link_content: 'Your code is {{ .Token }}' }), CODE);
-ok('…and one with the code and no link, which the client page offers', errorsOf(j).length === 1 && errorsOf(j)[0].includes('no {{ .ConfirmationURL }}'));
+ok('…and one with the code and no link is right: nothing is said', !j.findings.length && j.rows.some((r) => r[0] === 'The sign-in email carries' && r[1] === '{{ .Token }}' && r[2] === 'yes'), JSON.stringify(j.findings));
+for (const link of ['{{ .ConfirmationURL }}', 'https://app.example/in?t={{ .TokenHash }}']) {
+  j = judgeAuthConfig(goodAuth({ mailer_templates_magic_link_content: `<a href="${link}">Sign in</a> or type {{ .Token }}` }), CODE);
+  ok('…and the old one, with a link beside the code, holds no release up and says what to paste', !errorsOf(j).length && j.findings.length === 1 && j.findings[0].level === 'warning' && /mail filter/.test(j.findings[0].text) && j.findings[0].text.includes('supabase/templates/auth/magic_link.html'), JSON.stringify(j.findings));
+}
 j = judgeAuthConfig(goodAuth({ mailer_templates_recovery_content: '<a href="{{ .ConfirmationURL }}">Reset</a>' }), CODE);
 ok('a reset email with no code fails it: set-password.html asks for one', errorsOf(j).some((e) => e.startsWith('The reset password email at Supabase has no {{ .Token }}') && e.includes('set-password.html asks for the code')));
 j = judgeAuthConfig(goodAuth({ hook_send_email_enabled: true, mailer_templates_magic_link_content: null }), CODE);

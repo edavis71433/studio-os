@@ -41,6 +41,7 @@ import { studioZone, localClock } from '../lib/studio_clock.ts';   // sales item
 import { invoiceNo } from '../lib/documents.ts';
 import { readCloseDates, isWonDeal } from '../lib/deal_closes.ts';   // sales item 360: Won on
 import { invoiceNotSent } from '../lib/money_state.ts';
+import { customerEmail } from '../lib/customer_names.ts';   // sales item 616
 import { surveyAnswersFor, surveyCells } from '../lib/survey_answers.ts';   // builder item 863
 import { PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 
@@ -271,9 +272,12 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   const clientIds = [...new Set([...(links || []), ...(times || []), ...(costs || [])].map((l: any) => s(l.customer_client_id)).filter((x: string) => UUID_RE.test(x)))];
   let clients: any[] | null = [];
   for (let i = 0; i < clientIds.length && clients; i += 100) {
-    const r = await svc(`clients?id=in.(${clientIds.slice(i, i + 100).join(',')})&select=id,name,email,contact_email,created_at`).catch(() => null);
+    const r = await svc(`clients?id=in.(${clientIds.slice(i, i + 100).join(',')})&select=id,name,email,contact_email,status,created_at`).catch(() => null);
     clients = r && r.ok ? clients.concat(rows(r)) : null;
   }
+  // sales item 616: the email of a customer who was never invited stands on their main contact
+  const mains = await (await import('../lib/own_person.ts')).ownPeople(id, clientIds).catch(() => null);
+  const emailOf = (c: any) => customerEmail(c, mains?.of.get(s(c.id))?.own?.email) || (mains || c.status === 'deleted' ? '' : 'couldn’t be read');
   const clientById = new Map((clients || []).map((c: any) => [s(c.id), c]));
   const contactById = new Map((contacts || []).map((c: any) => [s(c.id), c]));
   const dealById = new Map((deals || []).map((d: any) => [s(d.id), d]));
@@ -296,7 +300,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
 
   const files: Array<{ name: string; header: string[]; rows: unknown[][] | null }> = [
     { name: 'customers.csv', header: ['Customer', 'Email', 'Working together', 'Since'],
-      rows: links && clients ? (links as any[]).filter((l) => clientById.has(s(l.customer_client_id))).map((l) => { const c = clientById.get(s(l.customer_client_id)); return [c.name, c.email || c.contact_email, l.status, day(l.created_at)]; }) : null },
+      rows: links && clients ? (links as any[]).filter((l) => clientById.has(s(l.customer_client_id))).map((l) => { const c = clientById.get(s(l.customer_client_id)); return [c.name, emailOf(c), l.status, day(l.created_at)]; }) : null },
     // item 212: every field a contact keeps, your own fields last (one column each, by their label)
     { name: 'contacts.csv', header: [...CONTACT_HEADER, ...(fieldDefs || []).map((f) => f.label)],
       rows: contacts && fieldDefs && contacts.map((c) => [...contactRow(c, day), ...fieldDefs.map((f) => s(c.custom && typeof c.custom === 'object' ? (c.custom as any)[f.key] : ''))]) },

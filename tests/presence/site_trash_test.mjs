@@ -35,12 +35,15 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note ? ' — ' + note : ''}`); };
 const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url));
 const DAY = 86_400_000;
+let mailDown = false;   // builder item 1389: the email company refuses
 const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
 
 // ═══ 1. the pure rules ═══
 {
   const at = '2026-11-10T12:00:00.000Z';
   ok('clock: a site trashed today goes 90 days later', T_.goesAt(at, 90) === '2027-02-08T12:00:00.000Z' && T_.goesAt('', 90) === null);
+  const W = (await import('../../supabase/functions/presence/lib/trash_words.ts')).trashTellsWords, pub = { last_published_at: at };
+  ok('Delete customer says the owner is emailed only when they will be (item 1389)', /^ They’ll get an email right away saying you moved it to your trash, and bringing it back doesn’t undo that\.$/.test(W(pub, { email: 'ada@ash.example' })) && W(pub, { email: '', contact_id: 'k1' }) !== '' && W(pub, { email: null }) === '' && W({ last_published_at: null }, { email: 'ada@ash.example' }) === '' && W(null, { email: 'ada@ash.example' }) === '');
   ok('clock: days left count down to 0, never below', T_.daysLeft('2026-11-10T12:00:00.000Z', at, 90) === 90 && T_.daysLeft('2027-02-07T13:00:00.000Z', at, 90) === 1 && T_.daysLeft('2027-03-01T00:00:00.000Z', at, 90) === 0);
   ok('clock: due on the 90th day, not before', T_.trashDue('2027-02-08T12:00:00.000Z', at) && !T_.trashDue('2027-02-08T11:59:00.000Z', at) && !T_.trashDue(at, null));
   const trash = T_.buildTrash([{ site_id: 'a', trashed_at: '2026-10-02T00:00:00Z', trashed_by: 'pat@studio.example', trashed_was_live: true }, { site_id: 'b', trashed_at: '2026-11-10T00:00:00Z' }, { site_id: 'c', trashed_at: null }], { a: 'Maple Street Bakery', b: 'Ortiz Photography' }, '2026-11-10T00:00:00Z');
@@ -107,6 +110,7 @@ globalThis.fetch = async (url, init = {}) => {
   const method = (init.method || 'GET').toUpperCase();
   const body = init.body ? (typeof init.body === 'string' ? (() => { try { return JSON.parse(init.body); } catch { return init.body; } })() : init.body) : null;
   const reply = (b, status = 200) => new Response(b === null ? null : JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+  if (u.host === 'api.resend.com' && mailDown) return new Response(JSON.stringify({ message: 'no' }), { status: 422, headers: { 'Content-Type': 'application/json' } });
   if (u.host === 'api.resend.com') { mails.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ id: `e${mails.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (u.host === 'api.netlify.com') {
     netlify.push({ method, path: u.pathname });
@@ -173,6 +177,16 @@ const linkOf = (id) => T.presence_agency_clients.find((l) => l.site_id === id);
   ok('trash (item 204): a site with an owner: they are emailed, once, that it is in the trash, offline, and nothing is deleted', l.body.data.owner_told === true && toOwner.length === 1 && toOwner[0].subject === 'Bright Studio moved Live Bakery to its trash' && /moved your website, Live Bakery, to its trash in Studio OS and took it offline\./.test(toOwner[0].html) && /Nothing has been deleted\./.test(toOwner[0].html) && /your website, your sign-in and your files stay yours/.test(toOwner[0].html), JSON.stringify(mails.map((m) => [m.to, m.subject])));
   ok('trash (item 204): …and their own history says so too, not only the studio\'s', T.presence_change_events.some((e) => e.site_id === LIVE && e.summary === 'Bright Studio moved this site to their trash and took it offline'));
   ok('trash (item 204): a site with no owner emails nobody', d.body.data.owner_told === false && mails.length === 1);
+  // builder item 1389: the page says whether they were emailed, so an email not known to have gone is its own answer
+  ok('trash (item 1389): told, or nobody to tell: neither is called missed', !('owner_missed' in l.body.data) && !('owner_missed' in d.body.data));
+  reset(); mailDown = true;
+  const m = await call(asMember(), 'POST', `/agency/sites/${LIVE}/trash`);
+  mailDown = false;
+  ok('trash (item 1389): an email that was refused is said so, and the site is in the trash all the same', m.status === 200 && m.body.data.owner_told === false && m.body.data.owner_missed === true && linkOf(LIVE).status === 'trashed', JSON.stringify(m.body));
+  reset({ ownerReadFails: true });
+  const q = await call(asMember(), 'POST', `/agency/sites/${LIVE}/trash`);
+  ok('trash (item 1389): …and so is an owner who couldn’t be read, never “nobody”', q.status === 200 && q.body.data.owner_told === false && q.body.data.owner_missed === true && mails.length === 0, JSON.stringify(q.body));
+  reset(); await call(asMember(), 'POST', `/agency/sites/${DRAFT}/trash`); await call(asMember(), 'POST', `/agency/sites/${LIVE}/trash`);
   const list = await call(asMember(), 'GET', '/agency/sites');
   const ids = (list.body.data || []).map((x) => x.site_id);
   ok('Sites: trashed sites leave the cards and the table', !ids.includes(DRAFT) && !ids.includes(LIVE));

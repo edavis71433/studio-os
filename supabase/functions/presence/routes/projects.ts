@@ -131,6 +131,10 @@ export async function handleProjectTemplates(req: Request, jwt: string, site: Si
     if (!ms.ok || !ts.ok) return json({ error: 'read_failed', message: 'That project couldn’t be read just now.' }, 502, cors);
     const tpl = templateFromProject({ id: crypto.randomUUID(), name, now: new Date().toISOString(), startDate: project.start_date, milestones: rows(ms), tasks: rows(ts) });
     if (!templateStepCount(tpl)) return json({ error: 'empty', message: 'That project has no steps of its own to save yet.' }, 422, cors);
+    if (b.names_ok !== true) {   // sales item 611: the next client would read these words
+      const no = await (await import('../lib/template_names.ts')).templateNames(site.id, tpl, principal.email || '');
+      if (no) return json(no.body, no.status, cors);
+    }
     let full = false;
     const next = await updateReservedJson(site.id, RESERVED_NAMES.projectTemplates, (cur) => {
       const list = savedTemplates(cur);
@@ -209,7 +213,17 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
       if (!owned && !linked) return json({ error: 'bad_customer', message: 'That customer isn’t one of yours yet — convert their deal first.' }, 422, cors);
       customerSiteId = (owned && owned.converted_site_id) || (linked && linked.customer_site_id) || null;
     }
-    const clientVisible = b.client_visible === false ? false : true;
+    // A4: a starter scaffold, or (sales item 106) one of the studio's own templates, by its id
+    let tmpl: ProjectTemplate | SavedProjectTemplate | null = templateByKey(clean(b.template, 40));
+    const ownOne = !tmpl && UUID_RE.test(String(b.template || ''));
+    if (ownOne) {
+      const kept = await readReservedJsonOrThrow(site.id, RESERVED_NAMES.projectTemplates).then(savedTemplates).catch(() => null);
+      if (!kept) return json({ error: 'read_failed', message: 'That template couldn’t be read just now, so nothing was made. Please try again.' }, 502, cors);
+      tmpl = kept.find((t) => t.id === b.template) || null;
+    }
+    // sales item 611: its steps were written for somebody else, so it waits for Show to client
+    const waits = ownOne && !!tmpl && !!customerClientId;
+    const clientVisible = b.client_visible === false || waits ? false : true;
     // builder item 758 (review Dec 13, 22 #21d): a customer another studio manages is refused before anything is
     // written. The project was saved first, then refused, and the empty project stayed. A read that fails stops.
     if (customerClientId) {
@@ -240,14 +254,10 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
       }
     }
 
-    // A4: seed a starter scaffold into the (empty) new project — fills only, never merges.
-    // Sales item 106: or one of the studio's own saved templates, by its id, dated from the start.
-    let tmpl: ProjectTemplate | SavedProjectTemplate | null = templateByKey(clean(b.template, 40));
-    if (!tmpl && UUID_RE.test(String(b.template || ''))) tmpl = savedTemplates(await readReservedJsonOrThrow(site.id, RESERVED_NAMES.projectTemplates).catch(() => null)).find((t) => t.id === b.template) || null;
     // sales item 345: dated from the studio's day (after 4 PM in Burbank it was tomorrow, on London's)
     if (tmpl) await applyTemplate(site.id, project.id, tmpl, sd.v || (await import('../lib/special_dates.ts')).todayIn(new Date().toISOString(), await (await import('../lib/studio_clock.ts')).studioZone(site.id).catch(() => null)));
 
-    return json({ data: project, templated: !!tmpl, bridged: !!customerClientId, ...(back ? { restored: back.name, people_note: back.people_note } : {}) }, 201, cors);
+    return json({ data: project, templated: !!tmpl, bridged: !!customerClientId, ...(waits ? { hidden: true } : {}), ...(back ? { restored: back.name, people_note: back.people_note } : {}) }, 201, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
 }

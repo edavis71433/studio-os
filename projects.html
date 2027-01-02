@@ -1150,11 +1150,14 @@ async function inviteOffer(){
     if(seq!==INVITE_SEQ)return;   // they picked someone else meanwhile
     const d=(r&&r.data)||{},pt=d.portal||{},email=String(pt.email||'').trim();
     if(!(d.offers&&d.offers.invite)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return;
-    $('np-invite-note').textContent='We’ll email '+email+' a link to sign in. They’ll see this project there.';
-    row.dataset.cid=cid;row.dataset.email=email;row.hidden=false;
+    row.dataset.cid=cid;row.dataset.email=email;row.hidden=false;inviteNote();
   }catch(_){/* nothing offered: they can be invited from their record */}
 }
+// sales item 611: from one of the studio's own templates a client's project starts hidden
+const ownTpl=()=>{const v=$('np-template').value;return !!v&&v!=='website';};
+const inviteNote=()=>{$('np-invite-note').textContent='We’ll email '+$('np-invite-row').dataset.email+' a link to sign in. '+(ownTpl()?'They’ll see this project once you press Show to client.':'They’ll see this project there.');};
 if($('np-customer'))$('np-customer').addEventListener('change',inviteOffer);
+$('np-template').addEventListener('change',inviteNote);
 // sales item 106: the studio's own project templates in the Start from list, each removable
 let TPLS=null;
 async function loadTemplateOptions(){
@@ -1183,14 +1186,14 @@ $('newForm').onsubmit=async(e)=>{
   const tmpl=$('np-template')&&$('np-template').value; if(tmpl)body.template=tmpl;
   const row=$('np-invite-row'),invite=!!(cust&&row&&!row.hidden&&row.dataset.cid===cust&&$('np-invite').checked);   // builder item 810
   try{ const r=await api('/projects','POST',body); $('newDlg').close();
-    const made=r.templated?(tmpl==='website'?'Project created with a starter checklist':'Project created from your template'):'Project created';
+    const made=r.templated?(tmpl==='website'?'Project created with a starter checklist':'Project created from your template'):'Project created',hid=r.hidden?' It’s hidden from them until you press Show to client.':'';
     const back=r.restored?` ${r.restored} was in Recently deleted, and is back on Customers.${r.people_note?' '+r.people_note:''}`:'';   // builder item 868: they came back with it, by name
     // builder item 810: the invitation goes only once the project is made, so they find it when they sign in
     if(invite){
       try{ const iv=await api('/sales/customers/'+encodeURIComponent(cust)+'/invite','POST',{}); const d=(iv&&iv.data)||{};
-        toast((d.invited?made+', and the invitation went to '+(d.email||row.dataset.email||'them')+'.':made+'. Their portal is ready, but the invitation email didn’t go out. Send it again from their record.')+back,!d.invited); }
-      catch(e){ toast(made+'. The invitation didn’t go out: '+nice(e)+' Invite them from their record.'+back,true); }
-    } else toast(back?made+'.'+back:made);
+        toast((d.invited?made+', and the invitation went to '+(d.email||row.dataset.email||'them')+'.':made+'. Their portal is ready, but the invitation email didn’t go out. Send it again from their record.')+hid+back,!d.invited); }
+      catch(e){ toast(made+'. The invitation didn’t go out: '+nice(e)+' Invite them from their record.'+hid+back,true); }
+    } else toast(hid||back?made+'.'+hid+back:made);
     await load(); openProject(r.data.id); }
   catch(err){ toast(nice(err),true); } finally{ if(btn)btn.disabled=false; }
 };
@@ -1916,7 +1919,9 @@ async function openProject(id,opts){
     // sales item 106: save this project as a template; the steps' dates are kept as days from its start
     if(STUDIO&&$('saveTpl'))$('saveTpl').onclick=()=>miniForm($('tplForm'),[{name:'name',label:'Template name',placeholder:'e.g. Website build, our way'}],async v=>{
       if(!v.name){toast('Give the template a name.',true);return;}
-      const r=await api('/projects/templates','POST',{name:v.name,from_project_id:id});
+      let r;
+      // sales item 611: its steps name a client, which the next one would read
+      try{r=await api('/projects/templates','POST',{name:v.name,from_project_id:id});}catch(e){const q=e.body&&e.body.ask;if(!q)throw e;if(!(await ddsConfirm(q)))throw new Error(q.not);r=await api('/projects/templates','POST',{name:v.name,from_project_id:id,names_ok:true});}
       $('tplForm').innerHTML='';TPLS=null;
       toast('Saved “'+((r.data&&r.data.name)||v.name)+'” with '+((r.data&&r.data.steps)||0)+' steps. Pick it under Start from on + New project.');
     });

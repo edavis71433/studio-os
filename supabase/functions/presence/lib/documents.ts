@@ -23,7 +23,7 @@ import { splitLineItems, computeProposalTotals, subtotalOf, readQty, type LineIt
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { UUID_RE } from './uuid.ts';
 import { agreementHtml, agreementBlocks, agreementContents } from './agreement_layout.ts';   // sales item 88: headings and numbered sections
-import { scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
+import { partName, scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
 import { typedNote } from './invoice_note.ts';   // sales item 438
 
 // ── the studio's identity on the page (structurally the EmailBrand shape) ─────
@@ -557,7 +557,7 @@ function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | und
       ${t.tax_cents > 0 ? `<tr class="sub"><td style="color:var(--soft)">${esc(taxLabel)}</td><td style="color:var(--soft)">+${esc(money(t.tax_cents, currency))}</td></tr>` : ''}` : '';
   // sales item 106: how they'll pay, part by part (an estimate never has parts)
   const parts = scheduleView(meta.schedule ?? null, t.total_cents);
-  const partsHtml = parts ? `<div class="hr"></div><div class="doclabel" style="margin-top:0">How you’ll pay</div><table><tbody>${parts.map((r) => `<tr><td>Part ${r.n} of ${r.of} · ${esc(r.words)}</td><td>${esc(money(r.amount_cents, currency))}</td></tr>`).join('')}</tbody></table>` : '';
+  const partsHtml = parts ? `<div class="hr"></div><div class="doclabel" style="margin-top:0">How you’ll pay</div><table><tbody>${parts.map((r) => `<tr><td>${partName(r.n, r.of)} · ${esc(r.words)}</td><td>${esc(money(r.amount_cents, currency))}</td></tr>`).join('')}</tbody></table>` : '';
   // who it's from and who it's for, when the page knows (the PDF has always said so)
   const from = partyLines(ctx?.studio ? { ...ctx.studio, name: brand.name } : null);
   const parties = (from.length || partyLines(ctx?.billTo).length || o.details?.length) ? `<div class="parties">${partyBox('From', from)}${partyBox('Prepared for', partyLines(ctx?.billTo))}${o.details?.length ? partyBox('Details', o.details) : ''}</div>` : '';
@@ -568,7 +568,7 @@ function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | und
     ${p?.terms ? `<div class="hr"></div><div class="lbl" style="margin-bottom:8px">Good to know</div><p class="terms">${esc(p.terms)}</p>` : ''}
     <p class="note">${esc(o.note)}</p>`;
   const total = only ? only.words(currency) : money(t.total_cents, currency);
-  const aside = `<div class="lbl">Total</div><div class="n">${esc(total)}</div>${parts ? `<p>${esc(`Paid in ${parts.length} parts.`)}</p>` : ''}${ctx?.pdfUrl ? pdfButton('Download PDF') : `<button type="button" class="btn" onclick="window.print()">Print</button>`}`;
+  const aside = `<div class="lbl">Total</div><div class="n">${esc(total)}</div>${parts ? `<p>${esc(parts.length === 1 ? 'Paid in one payment.' : `Paid in ${parts.length} parts.`)}</p>` : ''}${ctx?.pdfUrl ? pdfButton('Download PDF') : `<button type="button" class="btn" onclick="window.print()">Print</button>`}`;
   return shell({ title: `${o.heading} — ${brand.name}`, brand, kickerHtml: kicker(`<div class="doclabel">${esc(o.docLabel)}</div>`, forWhomOf(ctx)), heading: o.heading, figure: { label: 'Total', amount: total, pillHtml: o.pill }, bodyHtml: body, asideHtml: aside, pdfUrl: ctx?.pdfUrl, pdfName: ctx?.pdfName });
 }
 

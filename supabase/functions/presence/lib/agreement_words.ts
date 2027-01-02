@@ -43,6 +43,13 @@ export function partsPassages(parts: SchedulePart[], totalCents: number): Record
   const sums = parts.length > 0 && parts.every((p) => Number.isInteger(p.cents));   // sales item 373: sums, not percents
   const terms = parts.map((p, i) => `${sums ? m(amounts[i]) : p.pct + '%'} ${ph[i].terms}`);
   const sep = terms.some((t) => t.includes(',')) ? '; ' : ', ';
+  // sales item 634: all of it when they sign
+  if (n === 1) return {
+    cover: `Payment:        ${m(total)} in full when you sign`,
+    table: pad('Paid in full at signing') + m(total),
+    fee: `The project fee of ${m(total)} is paid in full at signing and before work begins.`,
+    terms: 'The total project fee is due in full upon signing, before work begins.',
+  };
   return {
     cover: `Payment:        In ${n} parts: ` + parts.map((p, i) => `${sums ? m(amounts[i]) : `${p.pct}% (${m(amounts[i])})`} ${ph[i].short}`).join(' · '),
     table: parts.map((p, i) => pad(`Part ${i + 1} of ${n}, ${ph[i].short}${sums ? '' : `, ${p.pct} percent`}`) + m(amounts[i])).join('\n'),
@@ -92,6 +99,7 @@ export function planIntoAgreement(text: string | null | undefined, plan: { label
   } else {
     swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, (hit) => `${hit}, then ${per}`);
     swap(' The site goes live once the balance is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);
+    swap(' is paid in full at signing and before work begins.', (hit) => `${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);
     swap(' The site goes live once every part due by launch is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);
   }
   return { text: out, changed };
@@ -103,7 +111,7 @@ export function planIntoAgreement(text: string | null | undefined, plan: { label
  *  No parts, or no total yet, changes nothing. Pure. */
 export function partsIntoAgreement(text: string | null | undefined, parts: SchedulePart[] | null | undefined, totalCents: number): { text: string; changed: number; left: boolean } {
   let out = String(text ?? '');
-  if (!parts || parts.length < 2 || !(Math.trunc(Number(totalCents)) > 0)) return { text: out, changed: 0, left: false };
+  if (!parts || !parts.length || !(Math.trunc(Number(totalCents)) > 0)) return { text: out, changed: 0, left: false };
   const next = partsPassages(parts, totalCents);
   let changed = 0;
   for (const k of Object.keys(HALF_PASSAGES) as PassageKey[]) {

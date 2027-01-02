@@ -41,7 +41,7 @@ async function signedAs(kind: LinkKind, msg: string, token: string): Promise<boo
 
 // ── Builder item 532: each business keeps its own unsubscribe list (_shared/email_scope.ts) ──
 /** What a stored row's scope reads as: a row written before 0331 has none, and stopped everything. Pure. */
-const rowScope = (v: unknown): string => {
+export const rowScope = (v: unknown): string => {
   const s = String(v ?? '').trim().toLowerCase();
   return s === SCOPE_PLATFORM || SITE_SCOPE_RE.test(s) ? s : SCOPE_ALL;
 };
@@ -110,7 +110,24 @@ export async function unsubscribePageUrl(email: string, scope: string = SCOPE_PL
   return `${app}/unsubscribe.html?e=${encodeURIComponent(e)}&t=${await unsubscribeToken(e, s)}&s=${s}${s === SCOPE_PLATFORM ? '' : `&studio=${s}`}`;
 }
 
-export interface Suppression { reason: string; since: string | null; scope: string }
+// Builder item 1380: passing bounces (a full mailbox) are counted behind a row's source, ";soft:2@<when>#<the email's id>".
+// The third in a row rests the address three days, and then email goes again by itself (the story: presence/lib/bounces.ts).
+const REST_AFTER = 3, REST_MS = 3 * 86_400_000;
+export const SOFT = /;soft:(\d{1,4})@([^;#]+)(?:#([\w-]*))?$/;
+/** Behind the source of an address that bounced for good: it had unsubscribed from everyone, and since when. */
+export const STAYS_OUT = /;was:opt_out@([^;#]+)$/;
+/** The passing bounces counted on a row, or null. Pure. */
+export function softOf(source: unknown): { n: number; at: string; email: string } | null {
+  const m = SOFT.exec(String(source ?? ''));
+  return m && Number.isFinite(Date.parse(m[2])) ? { n: Number(m[1]), at: m[2], email: m[3] || '' } : null;
+}
+/** Until when they rest the address, or null. Pure. */
+export function restsUntil(soft: { n: number; at: string } | null, nowMs: number = Date.now()): string | null {
+  const till = soft && soft.n >= REST_AFTER ? Date.parse(soft.at) + REST_MS : 0;
+  return till > nowMs ? new Date(till).toISOString() : null;
+}
+
+export interface Suppression { reason: string; since: string | null; scope: string; until?: string }   // until: it rests only till then
 /** Round eight, review L01 #10: a row that says yes to one business after an unsubscribe from
  *  everyone (migration 0556). It stops nothing; it lets that business's mail through the 'all'
  *  unsubscribe, and only that business's. */
@@ -119,17 +136,21 @@ export const OPT_IN = 'opt_in';
  *  spam report on any row (the address is dead or said "spam", whoever sent it), else an
  *  unsubscribe for this scope or for everyone, unless they said yes to this business since an
  *  unsubscribe from everyone (OPT_IN). Null: nothing stops it. Pure. */
-export function suppressionFor(rows: unknown, scope: string): Suppression | null {
+export function suppressionFor(rows: unknown, scope: string, nowMs: number = Date.now()): Suppression | null {
   const want = scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
-  const list = (Array.isArray(rows) ? rows : []).map((r: any) => ({ reason: String(r?.reason || 'opt_out'), since: r?.created_at ? String(r.created_at) : null, scope: rowScope(r?.scope) }));
+  const every = (Array.isArray(rows) ? rows : []).map((r: any) => ({ reason: String(r?.reason || 'opt_out'), since: r?.created_at ? String(r.created_at) : null, scope: rowScope(r?.scope) }));
+  const soft = (Array.isArray(rows) ? rows : []).map((r: any) => softOf(r?.source));
+  const list = every.filter((r, i) => !(soft[i] && r.reason === 'bounce'));   // a row that only counts stops nothing by itself
   const hard = list.find((r) => r.reason !== 'opt_out' && r.reason !== OPT_IN);
   if (hard) return hard;
+  const resting = soft.find((x) => restsUntil(x, nowMs));
+  if (resting) return { reason: 'bounce', since: resting.at, scope: SCOPE_ALL, until: restsUntil(resting, nowMs)! };
   if (want !== SCOPE_ALL && list.some((r) => r.reason === OPT_IN && r.scope === want)) return null;
   return list.find((r) => r.reason === 'opt_out' && (r.scope === SCOPE_ALL || r.scope === want)) || null;
 }
 /** Every row the store holds for an address. `*`, so a store from before 0331 (no scope column)
  *  still answers, and its rows read as stopping everything. Null on a store hiccup. */
-async function rowsOf(email: string): Promise<unknown[] | null> {
+export async function rowsOf(email: string): Promise<unknown[] | null> {
   try {
     const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&select=*&limit=200`, { headers: svcHeaders, signal: AbortSignal.timeout(STORE_WAIT_MS) });
     if (!r.ok) return null;
@@ -167,16 +188,26 @@ export async function suppress(email: string, reason: string, source: string, sc
   const write = (path: string, body: Record<string, unknown>, merge: boolean) => fetch(`${SB_URL}/rest/v1/${path}`, {
     method: 'POST', headers: { ...svcHeaders, Prefer: `resolution=${merge ? 'merge' : 'ignore'}-duplicates,return=minimal` }, body: JSON.stringify(body), signal: AbortSignal.timeout(STORE_WAIT_MS),
   }).then((r) => r.ok, () => false);
+  const held = !hard && s === SCOPE_ALL ? await rowsOf(e) as any[] | null : [];
   // round eight, review L01 #10: an unsubscribe takes back the yes it overrides. From everyone: every
   // business's yes goes first. From one business: its row is written over (a yes sits on the same key)
-  if (!hard && s === SCOPE_ALL && ((await rowsOf(e)) ?? [{ reason: OPT_IN }]).some((r: any) => r?.reason === OPT_IN)) {   // a store that can't be read: deleted anyway
+  if (!hard && s === SCOPE_ALL && (held ?? [{ reason: OPT_IN }]).some((r: any) => r?.reason === OPT_IN)) {   // a store that can't be read: deleted anyway
     const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.${OPT_IN}`, { method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' }, signal: AbortSignal.timeout(STORE_WAIT_MS) }).then((r) => r.ok, () => false);
     if (!yes) return false;
   }
+  if (!held) return false;   // a bounce's row would swallow it unseen: "That didn't go through", so they press again
+  // item 1380: written over a row that only counts bounces, and the count stays on it; on a bounce for good it is remembered
+  const b = held.find((r: any) => r?.reason === 'bounce'), at = new Date().toISOString(), src = String(b?.source ?? '');
+  if (b && STAYS_OUT.test(src)) return true;
+  if (b) return await patchRow(`email=eq.${encodeURIComponent(e)}&scope=eq.all&reason=eq.bounce`, softOf(src) ? { reason, source: source + src.match(SOFT)![0], created_at: at } : { source: `${src};was:opt_out@${at}` });
   if (await write('suppressed_emails?on_conflict=email,scope', { email: e, reason, source, scope: s, ...(hard ? { created_at: new Date().toISOString() } : {}) }, hard || s !== SCOPE_ALL)) return true;
   // before APPLY-0331 the store has no scope column: the old row stops every business, never fewer
   return await write('suppressed_emails?on_conflict=email', { email: e, reason, source }, false);
 }
+
+const patchRow = (filter: string, body: Record<string, unknown>): Promise<boolean> => fetch(`${SB_URL}/rest/v1/suppressed_emails?${filter}`, {
+  method: 'PATCH', headers: { ...svcHeaders, Prefer: 'return=minimal' }, body: JSON.stringify(body), signal: AbortSignal.timeout(STORE_WAIT_MS),
+}).then((r) => r.ok, () => false);
 
 /** Sales item 74, "Start emails again": take back an UNSUBSCRIBE, and only that. A bounce or a
  *  spam complaint stays (the address is dead or the person said "spam"; mailing it again only
@@ -196,7 +227,7 @@ export async function resubscribe(email: string, scope: string = SCOPE_ALL): Pro
     // gets a yes of its own, which lets its mail through that unsubscribe.
     const rows = await rowsOf(e);
     if (!rows) return false;
-    if (!suppressionFor(rows, s)) return true;
+    if (suppressionFor(rows, s)?.reason !== 'opt_out') return true;
     const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?on_conflict=email,scope`, {
       method: 'POST', headers: { ...svcHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({ email: e, reason: OPT_IN, source: 'start_again', scope: s, created_at: new Date().toISOString() }), signal: AbortSignal.timeout(STORE_WAIT_MS),

@@ -19,7 +19,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=21","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","old":"/presence-old-addresses.js?v=1","pages":"/presence-pages.js?v=1","setup":"/presence-search-setup.js?v=1","social":"/social-links.js?v=2","soon":"/presence-coming-soon.js?v=1","tools":"/presence-tools.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=22","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","old":"/presence-old-addresses.js?v=1","pages":"/presence-pages.js?v=1","setup":"/presence-search-setup.js?v=1","social":"/social-links.js?v=2","soon":"/presence-coming-soon.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -4882,6 +4882,12 @@ function bkMine(read) {
   else if (bkOwn(now)) mine.weekly = bkOwn(read) || moved(bkOwn) ? now.weekly.map((d, i) => (moved((p) => [bkOwn(p), (p.weekly || [])[i]]) ? d : (read.weekly || [])[i] || [])) : read.weekly;
   return mine;
 }
+// builder item 1382: an Online booking section on a page while the switch is off says so where the section is added
+function bkOffNote() {
+  const p = el("p", "hint"); p.setAttribute("role", "status"); p.dataset.bkOff = ""; p.hidden = true;
+  api("GET", "/bookings/settings").then((r) => { if (!r || !r.data || r.data.enabled !== false) return; p.hidden = false; p.textContent = "Online booking is off, so visitors can’t book here yet. In Bookings, turn on “Accept bookings on my website”."; }).catch(() => {});
+  return p;
+}
 function renderBookings(wrap, appts, more = 0) {
   const read = BK.settings || {}, mine = bkMine(read), s = { ...read, ...mine }, was = BK.cards && bkNow();
   bkStyleOnce();
@@ -5515,36 +5521,17 @@ function showSuggest(cell, m, done, p) {
   altI.focus(); altI.select();
 }
 // ── Builder item 317: photos go in by the batch, descriptions asked after, big ones made smaller ──
-// A phone photo is often 12 MB and 4,000 px across; the site never shows more than about
-// 2,400 px, so anything past that, or past 3 MB, is redrawn at 2,400 px on its long side here
-// in the browser (a PNG stays a PNG, so it keeps its transparency). The server's 10 MB rule is
-// then never the thing that turns a photo away.
-const PHOTO_MAX_PX = 2400, PHOTO_SHRINK_FROM = 3 * 1024 * 1024, PHOTO_MAX_BYTES = 10 * 1024 * 1024;
-// Builder item 480: an iPhone photo (HEIC) dragged in from a Mac was turned away as "not a JPEG,
-// PNG or WebP photo". Where the browser can read it, as Safari can, it is redrawn here as a JPEG,
-// whatever its size: opts.jpeg. Where it can't, the answer is null, and the caller says so plainly.
-async function dcShrinkPhoto(file, opts) {
-  const must = !!(opts && opts.jpeg);
-  const asIs = { blob: file, mime: file.type, width: undefined, height: undefined, shrunk: false };
-  let src = null, url = "";
-  try { if (window.createImageBitmap) src = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (_) { src = null; }
-  if (!src) src = await new Promise((res) => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); url = URL.createObjectURL(file); img.src = url; });
-  try {
-    if (!src) return must ? null : asIs;
-    const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, big = Math.max(w, h);
-    if (!big) return must ? null : asIs;
-    if (!must && big <= PHOTO_MAX_PX && file.size <= PHOTO_SHRINK_FROM) return { ...asIs, width: w, height: h };
-    const k = Math.min(1, PHOTO_MAX_PX / big), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
-    const c = document.createElement("canvas"); c.width = nw; c.height = nh;
-    c.getContext("2d").drawImage(src, 0, 0, nw, nh);
-    const png = !must && file.type === "image/png";
-    let blob = await new Promise((res) => c.toBlob(res, png ? "image/png" : "image/jpeg", 0.86)), mime = png ? "image/png" : "image/jpeg";
-    if (blob && png && blob.size > PHOTO_MAX_BYTES) { const j = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.86)); if (j) { blob = j; mime = "image/jpeg"; } }
-    if (!blob) return must ? null : { ...asIs, width: w, height: h };
-    return { blob, mime, width: nw, height: nh, shrunk: nw < w, converted: must };
-  } catch (_) { return must ? null : asIs; }
-  finally { if (url) URL.revokeObjectURL(url); if (src && typeof src.close === "function") src.close(); }
-}
+// A phone photo is often 12 MB and 4,000 px across: it is redrawn here in the browser, at 2,400 px on its long side, so
+// the server's 10 MB rule is never the thing that turns a photo away. An iPhone photo (HEIC) is redrawn as a JPEG where the
+// browser can read it, as Safari can (item 480); where it can't, the answer is null, and the caller says so plainly.
+// Builder item 1404: the step is photo-shrink.js, which Files and the content form use too; it loads with the first photo.
+let PHOTO_STEP = null;
+function dcPhotoStep() { return PHOTO_STEP || (PHOTO_STEP = new Promise((res, rej) => {
+  const s = document.createElement("script"); s.src = "/photo-shrink.js?v=1";
+  s.onload = () => res(window.ddsPhoto);
+  s.onerror = () => { PHOTO_STEP = null; s.remove(); rej(new Error("That photo didn’t go in. Check your connection, then add it again.")); };
+  document.head.appendChild(s);
+})); }
 // The kinds the site takes as they are, and an iPhone's own kind, which goes in as a JPEG. A Mac
 // may give no kind at all for a .heic file, so its name decides then.
 const PHOTO_TYPES = /^image\/(jpeg|png|webp)$/, HEIC_TYPES = /^image\/hei[cf](-sequence)?$/i;
@@ -5567,14 +5554,15 @@ async function dcUploadPhotos(files, opts) {
   else if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
   if (!list.length) return [];
   const wid = (opts && opts.whisper) || "topWhisper", done = [], unread = [];
-  let shrunk = 0, converted = 0;
+  let shrunk = 0, converted = 0, flat = "";
   for (let i = 0; i < list.length; i++) {
     const f = list[i];
     whisper(wid, list.length === 1 ? "Bringing it in…" : "Bringing in " + (i + 1) + " of " + list.length + "…");
     try {
-      const out = isPdf(f) ? { mime: f.type, blob: f } : await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
+      const out = isPdf(f) ? { mime: f.type, blob: f } : await (await dcPhotoStep()).shrink(f, isHeicPhoto(f) ? { jpeg: true } : null);
       if (!out) { unread.push(f.name); continue; }   // builder item 480: an iPhone photo this browser can't open
       if (out.converted) converted++; else if (out.shrunk) shrunk++;
+      if (out.flat) flat = f.name;
       const name = isPdf(f) ? f.name.replace(/\.pdf$/i, "").trim() : "", words = isPdf(f) ? (name.length >= 3 ? name : "PDF file") : photoWords(f.name);
       const r = await api("POST", "/media/upload-url", { mime: out.mime, bytes: out.blob.size, alt_text: words, width: out.width, height: out.height });
       const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": out.mime }, body: out.blob });
@@ -5587,7 +5575,7 @@ async function dcUploadPhotos(files, opts) {
   if (unread.length) toast((unread.length === 1 ? "“" + unread[0] + "” is an iPhone photo this browser can’t open." : unread.length + " iPhone photos couldn’t be opened in this browser.") + " Save " + (unread.length === 1 ? "it" : "them") + " as a JPEG first: in Photos, choose File, then Export. Or add " + (unread.length === 1 ? "it" : "them") + " from Safari, which can open " + (unread.length === 1 ? "it." : "them."), true);
   if (done.length) await loadMedia();
   if (done.some((d) => d.file)) toast(done.length === 1 ? "“" + done[0].words + "” is in Files" : done.length + " files are in Files");
-  else if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
+  else if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : "") + (flat ? ". “" + flat + "” was too big to keep its see-through parts, so they’re white now" : ""));   // builder item 1398
   const pics = done.filter((d) => !d.file); if (pics.length && !(opts && opts.quiet)) dcDescribePhotos(pics);
   return done;
 }

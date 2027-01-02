@@ -212,7 +212,7 @@
   <!-- CODE ENTRY (after a code is sent) -->
   <div id="codePanel" class="panel">
     <h1>Check your email</h1>
-    <p class="sub" id="codeSub">If that address can sign in here, a code is on its way. Type it below, or tap the link in the same email. The code works for a short while.</p>
+    <p class="sub" id="codeSub">If that address can sign in here, a code is on its way. Type it below. The code works for a short while.</p>
     <div class="mailbtns"><a class="qbtn" href="https://mail.google.com/mail/u/0/#inbox" target="_blank" rel="noopener">Open Gmail</a><a class="qbtn" href="https://outlook.live.com/mail/0/" target="_blank" rel="noopener">Open Outlook</a></div>
     <form id="fCode" novalidate>
       <label for="code">Code from your email</label>
@@ -521,8 +521,8 @@ function askCode(send){
 }
 function sendCode(email){
   // shouldCreateUser:false → signing in never silently makes a new account.
-  // emailRedirectTo → the magic LINK in the same email lands back here and
-  // role-routes via the bootstrap below.
+  // emailRedirectTo → where a one-use link lands, in an email that still has one (the code stands alone
+  // since builder item 1363: a company's mail filter opened the link, which used the code up too).
   return askCode(function(){ return sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + '/portal.html' } }); });
 }
 // why the service never checked a code or a password ('' when it did)
@@ -540,7 +540,7 @@ $('fEmail').addEventListener('submit', async function(ev){
   var asked = await sendCode(em);
   if (!asked.went) { errIn('errEmail', asked.message); buttonBack(b, 'Email me a code'); return; }
   pendingEmail = em;
-  $('codeSub').innerHTML = "If <span class=\"em\"></span> can sign in here, a code is on its way. Type it below, or tap the link in the same email. The code works for a short while.";
+  $('codeSub').innerHTML = "If <span class=\"em\"></span> can sign in here, a code is on its way. Type it below. The code works for a short while.";
   $('codeSub').querySelector('.em').textContent = em;
   b.disabled = false; b.textContent = 'Email me a code';
   clearErr('errCode');
@@ -556,7 +556,7 @@ $('fCode').addEventListener('submit', async function(ev){
   if (!sb) { errIn('errCode', "Connection problem — check your internet and refresh this page."); return; }
   var token = codeValue();
   if (WRONG >= WRONG_MAX) { errIn('errCode', 'That’s five wrong tries. Send a new code to keep going.'); return; }
-  if (token.length < 6) { errIn('errCode', 'Type all the digits from your email, or tap the sign-in link in it instead.'); return; }
+  if (token.length < 6) { errIn('errCode', 'Type all the digits from your email.'); return; }
   var b = $('codeGo'); b.disabled = true; b.textContent = 'Signing in…';
   try {
     var r = await sb.auth.verifyOtp({ email: pendingEmail, token: token, type: 'email' });

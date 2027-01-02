@@ -207,6 +207,8 @@ export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _princi
 }
 
 // ═══ 162. Change an unpaid invoice ═══
+/** Sales item 631: the email service is down, so the corrected copy is kept and tried for a day. */
+const waits = (ok: boolean, mail: SendResult) => (ok && mail.state === 'queued' ? { waiting: true } : {});
 export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -279,13 +281,14 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   if (inv.deal_id && !(await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, line))) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, line);
   // one already sent goes again, as corrected, with the same number
   let resent = false;
+  const mail: SendResult = {};   // sales item 631: kept to go later isn't "sent again"
   if (wasSent(inv) && b.resend !== false && updated.stripe_url && inv.deal_id) {
     const { emailInvoice } = await import('./sales.ts');
     const note = `This replaces the earlier copy of ${inv.purpose === 'deposit' ? 'deposit request' : 'invoice'}${no ? ' ' + no : ''}: ${words.join('; ')}. The number is the same; please use this one.`;
-    resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), Math.round(Number(updated.amount_cents) || 0), id, note).catch(() => false);
+    resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), Math.round(Number(updated.amount_cents) || 0), id, note, { result: mail }).catch(() => false);
     if (resent && !inv.first_sent_at) await stampFirstSent(id, site.id, nowIso());   // sales item 423: the monthly job sends one that never went
   }
-  return json({ data: updated, changed: true, changes: v.changes, words: told, resent, sent_before: wasSent(inv), link_deactivated: linkDeactivated, fresh_link: freshLink, costs_freed: costsFreed.length }, 200, cors);
+  return json({ data: updated, changed: true, changes: v.changes, words: told, resent, ...waits(resent, mail), sent_before: wasSent(inv), link_deactivated: linkDeactivated, fresh_link: freshLink, costs_freed: costsFreed.length }, 200, cors);
 }
 
 // ═══ 166. Remind now ═══
@@ -497,9 +500,10 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, { detail: { invoice_id: id, number: inv.number ?? null, purpose: String(inv.purpose || 'service'), amount_cents: now, late_fee_waived: true, changes: [{ field: 'amount_cents', from: was, to: now }], words: [`late fee of ${usd(fee)} waived`] } });
   // the client was told the fee and its link; the corrected copy goes with the new one
   let resent = false;
+  const mail: SendResult = {};
   if (b.resend !== false && updated.stripe_url && inv.deal_id) {
-    resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), now, id, waiveNote(no, inv.purpose, fee, now)).catch(() => false);
+    resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), now, id, waiveNote(no, inv.purpose, fee, now), { result: mail }).catch(() => false);
     if (resent && !inv.first_sent_at) await stampFirstSent(id, site.id, nowIso());   // sales item 423
   }
-  return json({ data: updated, waived_cents: fee, amount_cents: now, resent, link_deactivated: linkDeactivated, fresh_link: freshLink }, 200, cors);
+  return json({ data: updated, waived_cents: fee, amount_cents: now, resent, ...waits(resent, mail), link_deactivated: linkDeactivated, fresh_link: freshLink }, 200, cors);
 }

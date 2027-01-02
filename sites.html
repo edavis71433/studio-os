@@ -2031,12 +2031,15 @@ function openTrash(id){
   TRASH_SITE=id;$('trashHead').textContent='Move '+(s.name||'this site')+' to the trash?';
   // builder item 615: published here or not is the server's own rule for telling the owner (lib/site_trash.ts)
   const goes=longDay(new Date(Date.now()+TRASH_DAYS*86400000)),live=s.state!=='not_live'&&s.state!=='elsewhere',published=!!s.published_at;
+  const owned=s.owner?true:s.no_owner?false:null;   // builder item 1389: a site with an owner is emailed about and never deleted (ops/site_trash.ts); null: we can't tell
   $('trashPoints').innerHTML=[
     !published?'Nothing is online to take down, and nothing goes to its owner: it was never published here.':live?'It goes offline now: visitors see a short “temporarily offline” page.':'Nothing is online here to take down: it’s hosted elsewhere.',
+    !published||owned===false?'':(owned?'Its owner will get an email right away saying you moved it to your trash.':'If it has an owner, they’ll get an email right away saying you moved it to your trash.')+' Restoring it doesn’t take the email back.',
     'It leaves Sites and Home. For '+TRASH_DAYS+' days you can restore it from the Trash at the foot of this page.',
     'Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.',   // builder item 534
     'No reports or reminders are emailed to them while it’s in the Trash. A retainer, monthly or yearly, is still charged, and the note before a yearly one still goes. A recurring invoice still goes to them on its day, unless you pause it on their deal.',   // builder item 750
-    'On '+esc(goes)+' it’s deleted for good'+(published?': its website comes down':'')+'. If its owner signs in, they keep their sign-in, files and invoices.',
+    owned?'On '+esc(goes)+' you stop looking after it. The website stays theirs, and so do their files, invoices and sign-in.'+(published?' They’re emailed again that day.':''):
+    'On '+esc(goes)+' it’s deleted for good'+(published?': its website comes down':'')+'.'+(owned===null?' If it has an owner, you only stop looking after it, and the website stays theirs.':''),
     s.domain?'Its domain, '+esc(s.domain)+', isn’t cancelled. It stays wherever it was bought; point it elsewhere if the business still needs it. Its hosting is never removed while the domain still points here, so nobody else can take it.':'',
     s.domain&&!s.leaving&&s.state!=='elsewhere'?'If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.':'',   // builder item 534
   ].filter(Boolean).map(t=>'<li>'+t+'</li>').join('');
@@ -2053,7 +2056,7 @@ $('trashForm').onsubmit=async(e)=>{
   TRASH_BUSY=false;
   if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'We lost the connection, so we can’t tell whether it moved. Refresh to see.',true);b.disabled=false;b.textContent='Move to trash';return;}
   $('trashDlg').close();
-  toast((s.name||'The site')+' is in the trash'+(r.body.data&&r.body.data.offline?' and offline':'')+'.'+(r.body.data&&r.body.data.plan_paused?' Their plan is paused.':'')+' Restore it from the foot of the page within '+TRASH_DAYS+' days.');
+  toast((s.name||'The site')+' is in the trash'+(r.body.data&&r.body.data.offline?' and offline':'')+'.'+(r.body.data&&r.body.data.owner_told?' They’ve been emailed.':r.body.data&&r.body.data.owner_missed?' We couldn’t confirm the email to its owner, so tell them yourself.':'')+(r.body.data&&r.body.data.plan_paused?' Their plan is paused.':'')+' Restore it from the foot of the page within '+TRASH_DAYS+' days.');
   load(true);
 };
 // ── Client is leaving (builder item 534): their website stays up until a last day, they get their
@@ -2140,11 +2143,12 @@ $('leave-stay').onclick=async()=>{
   if(!r||!r.ok){leaveSay((r&&r.body&&r.body.message)||'That didn’t save. Try again.');return;}
   $('leaveDlg').close();toast((s.name||'They')+' are staying. Nothing else changed.');load(true);
 };
-// the Trash at the foot of the page: newest first, with the day each goes for good
+// the Trash at the foot of the page: newest first, with the last day to restore each. Builder item 1389: it said every one is
+// deleted for good, and a site with an owner stays theirs
 function trashHtml(){
   if(!TRASH.length)return'';
-  const left=(t)=>t.days_left==null?'':t.days_left===0?'Deleted for good today':'Deleted for good '+longDay(new Date(t.goes_at))+' · '+t.days_left+' day'+(t.days_left===1?'':'s')+' left';
-  return `<section class="trash" aria-labelledby="trashH"><div class="nhead"><h2 id="trashH">Trash</h2><span class="count">${TRASH.length}</span><span class="hint">Deleted for good ${TRASH_DAYS} days after they were moved here</span></div>
+  const left=(t)=>t.days_left==null?'':t.days_left===0?'The last day to restore it':'You can restore it until '+longDay(new Date(t.goes_at))+' · '+t.days_left+' day'+(t.days_left===1?'':'s')+' left';
+  return `<section class="trash" aria-labelledby="trashH"><div class="nhead"><h2 id="trashH">Trash</h2><span class="count">${TRASH.length}</span><span class="hint">Kept ${TRASH_DAYS} days. Then a site with an owner stays theirs, and the others are deleted for good</span></div>
     <div class="tlist">${TRASH.map(t=>`<div class="trow" data-trashrow="${esc(t.site_id)}"><span class="ti" aria-hidden="true">${esc(initial(t.name))}</span><span class="tw"><b>${esc(t.name||'(unnamed)')}</b>Moved ${esc(day(t.trashed_at))}${t.was_live?' · offline since then':''}<br><span class="${t.days_left!=null&&t.days_left<=14?'soon':''}">${esc(left(t))}</span></span>${META.can_trash?`<button type="button" class="sbtn" data-restore="${esc(t.site_id)}" aria-label="Restore ${esc(t.name||'this site')}">Restore</button>`:''}</div>`).join('')}</div></section>`;
 }
 async function restoreSite(b){

@@ -3,7 +3,7 @@
 // customer's name, unless noticeHrefFor (routes/workspace.ts) happened to know its kind. Most lines say their deal in
 // their key ("plannotmade:<deal>:…"); the rest name an invoice, an agreement or an estimate, which knows it.
 const ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
-const OF_DEAL = new RegExp(`^(?:signed|accepted|declined|deal|nextstep|estimate|estdeclined|plannotmade|retainer|refund|refundfailed|dispute|disputewon|disputelost|recurnext|recurpause|recurlink|recuremail|removed):${ID}(?::|$)`, 'i');
+const OF_DEAL = new RegExp(`^(?:signed|accepted|declined|deal|nextstep|estimate|estdeclined|plannotmade|retainer|refund|refundfailed|dispute|disputewon|disputelost|recurnext|recurpause|recurlink|recuremail|removed|cameback):${ID}(?::|$)`, 'i');
 // what else a key can start with → where that row is, and the column its id is in
 const OF_ROW: Array<[RegExp, string[], string]> = [
   [new RegExp(`^(?:paid|bounced|paidtwice|payamount|saidpaid|invremind):${ID}(?::|$)`, 'i'), ['presence_invoices'], 'id'],
@@ -12,6 +12,13 @@ const OF_ROW: Array<[RegExp, string[], string]> = [
   [new RegExp(`^extradone:${ID}$`, 'i'), ['presence_estimates'], 'id'],
   [new RegExp(`^extrawork:${ID}$`, 'i'), ['presence_estimates'], 'approval_id'],
 ];
+const OR_NONE = ID.replace(/\)$/, '|-)');
+const BACK = new RegExp(`^cameback:${OR_NONE}:${OR_NONE}:([a-z]+):${OR_NONE}:`, 'i');
+/** What the key of a "came back" line says (sales item 598): '' for what isn't known, null for any other line's. Pure. */
+export function backOf(period: unknown): { deal: string; contact: string; what: string; invoice: string } | null {
+  const m = BACK.exec(String(period ?? '')), id = (v: string) => (v === '-' ? '' : v.toLowerCase());
+  return m ? { deal: id(m[1]), contact: id(m[2]), what: m[3], invoice: id(m[4]) } : null;
+}
 /** The deal a line's own key names, else ''. Pure. */
 export const dealOfPeriod = (period: unknown): string => (OF_DEAL.exec(String(period ?? '')) || [])[1]?.toLowerCase() || '';
 

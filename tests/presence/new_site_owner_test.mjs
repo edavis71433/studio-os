@@ -46,6 +46,7 @@ const ME = '11111111-1111-4111-8111-111111111111', RO = '33333333-3333-4333-8333
 const UID = '99999999-0000-4000-8000-000000000009';
 const S1 = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', OWN = 'e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5', STRANGER = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
 const C1 = 'c1000000-0000-4000-8000-000000000001', CO = 'c5000000-0000-4000-8000-000000000005';
+const SEAT = '5ea75ea7-5ea7-4ea7-8ea7-5ea75ea75ea7';
 const KIT = 'abcdabcd-abcd-4bcd-8bcd-abcdabcdabcd', THEIR_KIT = 'bcdebcde-bcde-4cde-8cde-bcdebcdebcde';
 let T, writes, outside, opts;
 function reset(o = {}) {
@@ -100,6 +101,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.pathname.startsWith('/auth/v1/')) {
     outside.push({ to: 'auth', method, path: u.pathname, body });
     if (u.pathname === '/auth/v1/admin/users' && method === 'POST') return opts.authExists ? reply({ msg: 'A user with this email address has already been registered' }, 422) : reply({ id: crypto.randomUUID(), email: body.email }, 200);
+    if (u.pathname === '/auth/v1/admin/users' && opts.authExists) return reply({ users: [{ id: SEAT, email: 'june@juniper.example', email_confirmed_at: '2026-01-01T00:00:00Z' }] });
     if (u.pathname === '/auth/v1/admin/generate_link') return reply({ action_link: 'http://stub.local/magic-link' });
     return reply({}, 200);
   }
@@ -205,6 +207,7 @@ let MADE;
   ok('invite: the refusals wrote nothing and emailed nobody', writes.length === 0 && !outside.length);
   reset({ authExists: true });
   const m2 = (await call(asMember(), 'POST', '/agency/sites', { business_name: 'Juniper Floral Co.' })).body.data;
+  T.presence_site_members = [{ id: SEAT, site_id: KIT, email: 'june@juniper.example', user_id: SEAT, role: 'client_reviewer', status: 'active' }];   // on somebody's website (sales item 587: one nobody uses is taken over)
   writes = []; outside = [];
   const signsIn = await inv(m2.site_id, { email: 'june@juniper.example' });
   ok('invite: someone who already signs in with that email is refused too', signsIn.status === 409 && signsIn.body.error === 'account_exists' && writes.length === 0 && !outside.some((o) => o.to === 'resend'));

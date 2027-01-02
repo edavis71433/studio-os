@@ -1381,8 +1381,9 @@ export async function trashClientSite(siteId: string, member: AgencyMember, prin
   // item 204: a site with an owner is theirs, so they hear it from us, and it shows in their history too
   // builder item 615: a site never published here sends its owner nothing, not even to their history (lib/site_trash.ts)
   const notice = trashOwnerNotice(site);
-  const owner_told = notice.tell ? await tellOwnerTrashed(siteId, studioWord(member), wasLive, at, principal, own?.id || null).catch(() => false) : false;
-  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told, ...(notice.tell ? {} : { owner_quiet: notice.reason }), plan_paused: plan.plan === 'paused', billing: plan.billing } };
+  // builder item 1389: the page says which it was. 'missed': it has an owner, or that couldn't be read, and no email is known to have gone
+  const heard = notice.tell ? await tellOwnerTrashed(siteId, studioWord(member), wasLive, at, principal, own?.id || null).catch(() => 'missed' as const) : 'nobody';
+  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told: heard === 'told', ...(heard === 'missed' ? { owner_missed: true } : {}), ...(notice.tell ? {} : { owner_quiet: notice.reason }), plan_paused: plan.plan === 'paused', billing: plan.billing } };
 }
 
 /** Restore from the trash (item 154): back in every list. A site that was taken offline
@@ -1411,18 +1412,19 @@ function studioWord(member: AgencyMember): string {
   return String((member as { branding?: { display_name?: string } }).branding?.display_name || member.agency_name || 'Your studio').trim();
 }
 /** Item 204: the owner of a trashed site with an owner is emailed, on the site's own brand,
- *  and the move is written on their side. A reply reaches the studio. False when the site has
- *  no owner, or the email didn't go. */
-async function tellOwnerTrashed(siteId: string, studio: string, wasLive: boolean, at: string, principal: Principal, studioSiteId: string | null): Promise<boolean> {
+ *  and the move is written on their side. A reply reaches the studio. 'nobody' when the site has
+ *  no owner; 'missed' when that couldn't be read, or the email isn't known to have gone. */
+async function tellOwnerTrashed(siteId: string, studio: string, wasLive: boolean, at: string, principal: Principal, studioSiteId: string | null): Promise<'told' | 'nobody' | 'missed'> {
   const facts = await ownerFacts(siteId);
-  if (!hasOwnerFacts(facts)) return false;
+  if (!facts?.client) return 'missed';   // every site here has a client record, so this is a read that failed
+  if (!hasOwnerFacts(facts)) return 'nobody';
   await writeChangeEvent({ siteId, entityType: 'site', entityId: siteId, action: 'update', summary: `${studio} moved this site to their trash${wasLive ? ' and took it offline' : ''}`, principal, provenance: 'human' }).catch(() => {});
   const to = ownerEmailsOf(facts)[0];
-  if (!to) return false;
+  if (!to) return 'missed';
   const [brand, studioEmail, tz] = await Promise.all([loadEmailBrand(siteId), studioSiteId ? ownerReplyTo(studioSiteId).catch(() => '') : Promise.resolve(''), studioZone(siteId).catch(() => '')]);
   const mail = trashedEmail({ studio, site: String(facts?.client?.name || '').trim() || 'your website', wasLive, goesAt: goesAt(at, TRASH_DAYS), studioEmail, tz });
   // to the owner, about their own website: it always arrives (critical), and a reply reaches the studio
-  return await sendEmail(to, mail.subject, mail.html, brand, { critical: true, replyTo: studioEmail || undefined });
+  return await sendEmail(to, mail.subject, mail.html, brand, { critical: true, replyTo: studioEmail || undefined }) ? 'told' : 'missed';
 }
 
 const REFUSED: Record<AttachOwnerError, [number, string]> = {
