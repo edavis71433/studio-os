@@ -13,7 +13,7 @@ import { json } from '../../_shared/http.ts';
 import { mustRows, svc } from '../lib/db.ts';
 import { lacksColumn } from '../agency/auth.ts';   // builder 783b
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
-import { findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, sendEmail } from '../commerce/account.ts';
+import { findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser } from '../commerce/account.ts';
 import { oldAddressOff, provisionForSignup } from '../commerce/provision.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { getTemplate } from '../lib/render.ts';
@@ -808,16 +808,12 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
   });
   if (!seat.ok) { const cleared = await rollbackOwner(); await rollbackAgency(); return json({ error: 'write_failed', message: `The owner seat didn’t save.${cleared ? '' : LEFT_BEHIND}` }, 502, cors); }
 
-  // 5) the set-password invite (best-effort; the seat row is the truth)
-  const base = appBase();
-  const link = await generateSetPasswordLink(ownerEmail, `${base}/set-password.html?next=/agency.html`);
-  const cta = link
-    ? `<a href="${link}">Create your password &amp; sign in →</a> — you’ll land in your agency workspace.`
-    : `<a href="${base}/studio.html">Sign in at the studio door →</a> — use “Forgot your password?” to set one any time.`;
+  // 5) the invitation (best-effort; the seat row is the truth). Builder item 1363: the same one a teammate gets (lib/workspace.ts):
+  //    it opens the studio's sign-in page with their email filled in, any day. It held a one-use link to set a password, which a
+  //    company's mail filter uses up before they open it; they can still set one under "Forgot your password?".
   const nameHtml = name.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  const invited = await sendEmail(ownerEmail, `Your agency workspace is ready — ${name}`,
-    `<p>Welcome! <strong>${nameHtml}</strong> is set up on Studio OS.</p><p>${cta}</p>`,
-    undefined, { critical: true, keep: 'sign_in' }).catch(() => false);   // login access = transactional; kept until it goes (item 393)
+  const [{ sendInviteLink }, { EMAIL_BRAND_DEFAULT }] = await Promise.all([import('../lib/workspace.ts'), import('../lib/email_brand.ts')]);
+  const invited = await sendInviteLink(ownerEmail, { subject: `Your agency workspace is ready — ${name}`, intro: `Welcome! <strong>${nameHtml}</strong> is set up on Studio OS.`, brand: EMAIL_BRAND_DEFAULT, next: '/agency.html' }).catch(() => false);
 
   return json({ data: { id: agency.id, agency_id: agency.id, client_id: clientId, site_id: prov.siteId, invited: !!invited, already_existed: alreadyExisted } }, 200, cors);
 }

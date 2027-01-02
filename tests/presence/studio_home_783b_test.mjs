@@ -250,6 +250,10 @@ for (const t of ['contacts', 'clients', 'presence_sites']) {
   const body = await res.json().catch(() => null);
   const ag = db.tables.presence_agencies[0];
   ok('24: a studio made by the platform has its own site as its home, on record', res.status === 200 && !!body?.data?.site_id && ag?.home_site_id === body.data.site_id, JSON.stringify([res.status, body, ag]));
+  // builder item 1363: its owner's invitation opens the sign-in page, any day and however often. It held a link that works once, and a
+  // company's mail filter, which opens every link to check it, used that up first
+  const mail = mails.find((m) => String([].concat(m.to)[0]) === 'owner@elm.example'), links = [...String(mail?.html || '').matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  ok('24b: its owner’s invitation opens the studio’s sign-in page with their email filled in, and holds no link that works once', body?.data?.invited === true && links.some((l) => /\/studio\.html#email=owner%40elm\.example$/.test(l)) && !links.some((l) => /auth\/v1|token=|set-password/.test(l)) && /Email me a code/.test(mail.html), JSON.stringify([body, links]));
 }
 
 // ═══ review of PR 711 ═══

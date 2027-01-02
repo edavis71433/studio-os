@@ -969,18 +969,15 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (mm && method === 'POST') { const cm = await import('./routes/contacts_more.ts'); return mm[2] === 'merge' ? cm.handleContactMerge(req, site, principal, mm[1], cors) : cm.handleContactUnmerge(req, site, principal, mm[1], cors); }
   }
   {
-    // Contact DETAIL: tap a contact → their deals + recent activity + last-spoke
-    // + custom-field values (GET); edit info + field values (PATCH); remove them
-    // from the roster (DELETE — a SOFT delete that cascades to nothing, and that
-    // answers 409 with the attached history until ?confirm=1). Site-scoped.
+    // One contact: their deals, recent activity and field values (GET); edit (PATCH); remove from the
+    // roster (DELETE: a SOFT delete, 409 with the attached history until ?confirm=1). Site-scoped.
     const m = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})$/);
     if (m && (method === 'GET' || method === 'PATCH' || method === 'DELETE')) return handleSalesContact(req, site, principal, m[1], cors);
     const oe = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/other-emails\/([0-9a-f-]{36})$/);   // sales item 357: "Also writes from", Remove
     if (oe && method === 'DELETE') return (await import('./routes/contacts_more.ts')).handleContactOtherEmailRemove(site, oe[1], oe[2], cors);
-    // Phase 4 (delete safety): the Undo behind a removal — the soft delete is
-    // reversed in place (deleted_at → null). Site-scoped; 404 once nothing is there.
-    const mr = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/restore$/);
-    if (mr && method === 'POST') return handleSalesContactRestore(site, mr[1], cors);
+    // the Undo behind a removal (deleted_at → null; 404 once nothing is there), and item 1380: "Try this address again"
+    const mr = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/(restore|try-address)$/);
+    if (mr && method === 'POST') return mr[2] === 'restore' ? handleSalesContactRestore(site, mr[1], cors) : (await import('./routes/try_address.ts')).handleTryAddress(site, mr[1], cors);
   }
   // Add an EXISTING customer directly — no deal/sign/convert ceremony. Studio-gated
   // like every /sales/* route (relationship feature + the reviewer boundary above).

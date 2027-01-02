@@ -93,7 +93,8 @@ test.describe('The Recently deleted page (item 83)', () => {
     await expect(rows.nth(0).locator('.dw')).toHaveText('Deleted 3 days ago');
     await expect(rows.nth(2).locator('.dw')).toHaveText('Deleted 2 weeks ago');
     await expect(page.locator('.kchip')).toHaveText([/All\s*4/, /Deals\s*2/, /Contacts\s*1/, /To-dos\s*1/]);
-    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a project, and a deal with an invoice or a signed agreement, which are kept for the records. Websites you moved to the trash stay there for 90 days, on Sites.');   // builder item 546
+    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a project, and a deal with an invoice or a signed agreement, which are kept for the records.');
+    await expect(page.locator('.note')).toContainText('Websites you moved to the trash stay there for 90 days, on Sites.');   // builder item 546
     await page.locator('.kchip', { hasText: 'Deals' }).click();
     await expect(rows).toHaveCount(2);
     await expect(page.locator('.kchip', { hasText: 'Deals' })).toHaveAttribute('aria-pressed', 'true');

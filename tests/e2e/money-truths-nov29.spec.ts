@@ -53,6 +53,16 @@ test.describe('Money truths on the Invoices page (sales items 224, 225)', () => 
     await expect(page.getByRole('menuitem', { name: 'Waive the late fee' })).toHaveCount(0);
   });
 
+  test('631: the new copy only waits, because the email service is down: it says so, not that they got it', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/invoices': INVOICES } });
+    await spy(page, [], /\/sales\/invoices\/[^/]+\/waive-late-fee$/, () => ({ data: { id: I(1), amount_cents: 100000, stripe_url: 'https://pay.example/fresh' }, waived_cents: 2500, amount_cents: 100000, resent: true, waiting: true, link_deactivated: true, fresh_link: true }));
+    await page.goto('/invoices.html');
+    await menuOf(page, '#0070').click();
+    await page.getByRole('menuitem', { name: 'Waive the late fee' }).click();
+    await page.getByRole('dialog', { name: 'Waive the $25 late fee on #0070?' }).getByRole('button', { name: 'Waive the fee' }).click();
+    await expect(page.locator('.dds-toast', { hasText: 'It now comes to $1,000. The corrected copy is waiting to go. We’ll keep trying for a day.' })).toBeVisible();
+  });
+
   test('225: money given back by hand has its own Undo, which asks first', async ({ page }) => {
     const sent: Sent[] = [];
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/invoices': INVOICES } });

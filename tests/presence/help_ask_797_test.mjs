@@ -234,7 +234,7 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   const longStep = all.filter(({ s }) => s.text.length > 110);
   ok('no step is longer than a line or two', longStep.length === 0, longStep.slice(0, 2).map((x) => x.s.text).join(' | '));
   const goes = H.helpChoices().flatMap((c) => H.HELP_WHERE.map((w) => H.helpAnswerFor(c.id, w)?.go)).filter(Boolean);
-  ok('Take me there always opens one of our own pages', goes.every((g) => /^\/[a-z-]+\.html(#[a-z:-]+)?$/.test(g.href) && g.label));
+  ok('Take me there always opens one of our own pages', goes.every((g) => /^\/[a-z-]+\.html(#[a-zA-Z:-]+)?$/.test(g.href) && g.label));
 }
 
 // ═══ 5. the AI step: only when the words weren't sure and the person pressed Ask ═══

@@ -10,6 +10,7 @@
 //      page. A form keeps it in Spam, and the robot sees "thank you"; booking refuses
 //      it, so no robot holds a time.
 //   2. Words: a web link in the name box, or three or more links in a message.
+//      What a check held back this week is a line on Home (lib/spam_week.ts), so a wrong guess is seen.
 //   3. Memory: once the owner marks a message as spam (the Inbox's Spam button, or the
 //      "This was spam" link in the alert email), more from that email address goes to
 //      Spam. Not spam forgets it. Only a hash of the address is kept.
@@ -57,10 +58,16 @@ export async function readTicket(ticket: unknown, siteId: string, nowSec: number
   return age > maxAgeS ? 'stale' : 'ok';
 }
 
-/** A link in the name box, or three or more in the message: a robot's or a pitch's mark. */
+/** How many web addresses are in it. "https://www." starts one address, not two (builder item 1442). */
+const linksIn = (v: unknown): number => (String(v ?? '').match(/https?:\/\/(?:www\.)?|\bwww\./gi) || []).length;
+/** Six answers with an address each are more than anyone's website, Instagram, Facebook and a site or two they like. */
+const LINKS_IN_ALL = 6;
+/** A link in the name box, or three or more in what they wrote: a robot's or a pitch's mark. A form with no message box
+ *  gives each answer by itself (a list), so a website, an Instagram and a Facebook address in three boxes are a person. */
 export function wordsLookLikeSpam(name: unknown, message: unknown): 'link_in_name' | 'many_links' | null {
   if (/https?:\/\/|www\./i.test(String(name ?? ''))) return 'link_in_name';
-  return (String(message ?? '').match(/https?:\/\/|www\./gi) || []).length >= 3 ? 'many_links' : null;
+  const each = (Array.isArray(message) ? message : [message]).map(linksIn);
+  return each.some((n) => n >= 3) || each.reduce((a, n) => a + n, 0) >= LINKS_IN_ALL ? 'many_links' : null;
 }
 
 /** Why a message is in Spam, in the owner's words (the Inbox's Spam filter shows it). */

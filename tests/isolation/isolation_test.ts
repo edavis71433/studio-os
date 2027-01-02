@@ -238,6 +238,8 @@ async function run() {
   // whoami still says who someone is (the sign-in pages ask it), and nothing about a signed-out caller
   const anon = await bodyOf(null, { type: 'whoami' });
   check('whoami, signed out -> no role, not the team', (await callFn(null, { type: 'whoami' })) === 200 && anon.role === null && anon.isTeam === false);
+  // the form counts by the clock's minute: begin with enough of it left for this and for [F], or the press after the turn isn't refused (builder item 1462)
+  { const left = 60_000 - (Date.now() % 60_000); if (left < 15_000) await new Promise((r) => setTimeout(r, left + 250)); }
   // rate limited: exceed the public per-IP limit
   for (let i = 0; i < 14; i++) await callFn(null, { type: 'lead_intake' });   // no message: refused (400), counted
   check('rate-limited request -> 429', (await callFn(null, { type: 'lead_intake' })) === 429);

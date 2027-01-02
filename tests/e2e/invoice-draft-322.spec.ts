@@ -77,4 +77,13 @@ test.describe('A draft nobody sent stays one (sales item 322)', () => {
     expect(bodies[0].send_first).toBe(false);
     await expect(page.locator('.dds-toast').last()).toContainText('nothing was sent');
   });
+
+  test('a payment plan whose first payment’s email only waits says so, never that it was emailed (sales item 631)', async ({ page }) => {
+    await installApp(page, { api: API });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/schedule`, (route: Route) => route.request().method() !== 'POST' ? route.fallback()
+      : route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { stages: [], count: 2, linked: true, emailed: true, waiting: true } }) }));
+    await page.goto(`/pipeline.html?deal=${DEAL}#schedule`);
+    await page.locator('#pl-create').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Payment plan created. The first payment’s email is waiting to go. We’ll keep trying for a day.');
+  });
 });

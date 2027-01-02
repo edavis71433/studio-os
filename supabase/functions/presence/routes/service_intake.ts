@@ -100,7 +100,7 @@ export async function handleSurveyRespond(req: Request, jwt: string, site: SiteR
   if (!survey || survey.status !== 'active') return json({ error: 'not_found', message: 'That survey isn’t open.' }, 404, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const norm = normalizeAnswers(b.answers, survey.questions || []);
-  if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
+  if (!norm.ok) return json({ error: 'validation', message: norm.error, field: norm.field }, 422, cors);
   const respondent = readerKey(principal);
   // idempotent: one submitted response per (survey, respondent) — the unique index enforces it
   const existing = rows(await svc(`presence_survey_responses?survey_id=eq.${id}&site_id=eq.${site.id}&respondent=eq.${encodeURIComponent(respondent)}&status=eq.submitted&select=id&limit=1`))[0];
@@ -270,11 +270,8 @@ async function emailStudioSupportReply(site: SiteRow, reqRow: any, body: string)
     const requester = String(reqRow?.requester || '').trim();
     // Sales item 350 (review L15 #2): every reply reaches the client. A second studio reply within 15 minutes was
     // never emailed, then or later ("the earlier email already carries the thread": it holds only the first).
-    const REPLY_CUT = 500;
-    const cut = body.length > REPLY_CUT;   // builder item 344: a long reply is cut, and the email says so
-    const safe = body.slice(0, REPLY_CUT).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
-    const { emailPreheader } = await import('../lib/email_brand.ts');
-    const replyHtml = `${emailPreheader(body)}<p>You have a reply on your request:</p><blockquote style="margin:8px 0;padding:8px 14px;border-left:3px solid #ccc">${safe}${cut ? '…' : ''}</blockquote>${cut ? '<p style="font-size:13px;color:#6b6478">That is the first part. Read the rest in your client portal.</p>' : ''}<p>Just reply to this email to continue the conversation.</p>`;
+    const { emailPreheader } = await import('../lib/email_brand.ts'), { messageQuote } = await import('../lib/message_quote.ts');
+    const replyHtml = `${emailPreheader(body)}<p>You have a reply on your request:</p>${messageQuote(body)}<p>Just reply to this email to continue the conversation.</p>`;
     // sales item 92: "A reply from <the studio>", by its name, on both branches
     const { loadEmailBrand, EMAIL_BRAND_DEFAULT } = await import('../lib/email_brand.ts');
     const brand = await loadEmailBrand(site.id);

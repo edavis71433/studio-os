@@ -871,7 +871,7 @@ const meanwhile = async (id, change, items) => {
   // they are its name too. Was: kept once and lost the second time, for the mark that says so stayed on the old version
   fresh(); let n = 90;
   const answer = (r) => ({ ok: r.status < 300, status: r.status, body: r.json });
-  const { stillFileName, replaceWith } = liftFrom('files.html', ['cameraName', 'titleOf', 'stillFileName', 'stays', 'replaceWith'], { scope: {
+  const { stillFileName, replaceWith } = liftFrom('files.html', ['cameraName', 'titleOf', 'stillFileName', 'stays', 'PHOTO_MAX', 'fitPhoto', 'replaceWith'], { scope: {
     S: {}, toast: () => {}, followFile: async () => {}, dimsOf: async () => ({}), fileHash: async () => '', fetch: async () => ({ ok: true }),
     api: async (path, _method, body) => {
       if (path === '/media/upload-url') { db.tables.presence_media.push(photo(ph(++n), body.alt_text)); return { ok: true, body: { data: { media_id: ph(n), upload_url: 'https://store.example/put' } } }; }

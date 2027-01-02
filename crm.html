@@ -78,7 +78,7 @@
   .mp-next{display:flex;flex-direction:column;gap:6px;border-left:1px solid var(--line);padding-left:18px;min-width:0}
   .mp-why{margin:0;font-size:13.5px}
   .mp .rbtn{min-height:36px}
-  @media (max-width:760px){.mp{grid-template-columns:1fr}.mp-next{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}.mp-facts{grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.mp-v{font-size:19px}.mp .rbtn{min-height:44px}}
+  @media (max-width:760px){.mp{grid-template-columns:1fr}.mp-next{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}.mp-facts{grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.mp-v{font-size:19px}.mp .rbtn,[data-try-address]{min-height:44px}}
   .papers .pp{padding:4px 0}.papers .pp+.pp{border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
   .pp-h{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 4px}
   .papers .rrow:first-of-type{border-top:0}
@@ -424,7 +424,7 @@
   .dkv{display:grid;grid-template-columns:16px minmax(0,1fr);gap:var(--dds-s2,8px) 10px;font-size:13px;align-items:center}
   .dkv svg{width:15px;height:15px;stroke:var(--faint);fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
   .dkv span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .dkv .muted{color:var(--faint);font-size:12.5px}
+  .dkv .muted{color:var(--faint);font-size:12.5px} .dkv [data-email-status]{white-space:normal} .dkv .rbtn{border-color:var(--line);color:var(--ink)}
   .dkv a{color:var(--p);text-decoration:none} .dkv a:hover{text-decoration:underline}
   @media (pointer:coarse){.dkv a{max-width:100%;white-space:normal;overflow-wrap:anywhere}}   /* shell.css makes it a 44px box there, and a box is cut off with no "…" */
   .composer-tabs button{font-size:12.5px;padding:var(--dds-s2,8px) var(--dds-s2,8px);border-bottom-width:2px}
@@ -709,7 +709,9 @@ function proposalOutcome(){
   return null;
 }
 // one word and one colour per proposal, the same on Billing, Deal and Files
-function propWord(p){if(propReplaced(p))return['Replaced',''];if(p.status==='accepted')return['Accepted','good'];if(p.status==='declined')return['Declined','bad'];if(p.status==='withdrawn')return['Withdrawn',''];if(propExpired(p))return['Expired',''];if(p.status==='sent')return['Sent',''];return['Draft','warn'];}
+// sales item 598: whose email came back: an invoice's id, or 'proposal', 'contract', 'estimate'
+const cameBack=(k,x)=>((DEAL&&DEAL.came_back)||[]).includes(k)&&!(x&&x.first_viewed_at);
+function propWord(p){if(propReplaced(p))return['Replaced',''];if(p.status==='accepted')return['Accepted','good'];if(p.status==='declined')return['Declined','bad'];if(p.status==='withdrawn')return['Withdrawn',''];if(propExpired(p))return['Expired',''];if(p.status==='sent')return cameBack('proposal',p)?['Came back','bad']:['Sent',''];return['Draft','warn'];}
 function guideNow(stage){
   const out=(stage!=='won'&&stage!=='lost')?proposalOutcome():null;
   if(out)return out.state==='declined'
@@ -1072,7 +1074,7 @@ function openDeleteCustomer(){
 }
 // the profile is gone: say so in place, with Undo for the next while and the way back to Customers
 function showDeleted(name,d){
-  const s=d&&d.site;const where=s?(s.kept===false?' Their website went to the Trash on Sites.':' Their website stayed on Sites.'):'';
+  const s=d&&d.site;const where=s?(s.kept===false?' Their website went to the Trash on Sites'+(s.owner_told?', and they’ve been emailed.':s.owner_missed?'. We couldn’t confirm the email to them, so tell them yourself.':'.'):' Their website stayed on Sites.'):'';
   $('main').innerHTML=`<div class="cs-gone"><h2 id="pagehead" tabindex="-1">${esc(name)} is deleted</h2><p>${esc('They’re off Customers and Contacts.'+where)}</p><p>You can bring them back from <a href="/recently-deleted.html" id="csDeleted">Recently deleted</a> for ${esc(String((d&&d.days)||30))} days.</p><div class="cs-acts"><button type="button" class="cs-go" id="csUndo">Undo</button><a class="cs-go" href="/customers.html">Back to Customers</a></div></div>`;
   const h=$('pagehead');if(h)h.focus();
   const u=$('csUndo');if(u)u.addEventListener('click',async()=>{u.disabled=true;u.textContent='Bringing them back…';const r=await window.ddsCustomerDelete.restore({request:(m,p,b)=>apiAg(p,m,b)},CUST.client_id);if(r&&r.ok){location.reload();return;}u.disabled=false;u.textContent='Undo';toast((r&&r.body&&r.body.message)||'That didn’t come back just now. Try again from Recently deleted.','err');});
@@ -1150,6 +1152,7 @@ function emailStatusWords(s){
   const on=t&&!isNaN(t)?' on '+t.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
   if(s.reason==='opt_out')return 'Unsubscribed from emails'+on+'. Invoices, receipts and documents still reach them.';
   if(s.reason==='complaint')return 'Marked an email as spam'+on+', so no emails go to them.';
+  if(s.until)return 'Their mailbox refused the last three emails, so none go to it until '+atLabel(s.until)+'.';   // builder item 1380
   return 'Emails to this address bounce'+(on?' (since'+on.slice(3)+')':'')+', so no emails go to them.';
 }
 // The "Customer details" card in the rail: the contact facts always in view,
@@ -1164,6 +1167,7 @@ function renderDetailsCard(){
   // sales item 74: when they unsubscribed (or their address stopped taking email), under the address
   const es=emailStatusWords(hd.email_status);
   if(hd.email&&es)rows.push(['<span></span>',`<span class="muted" data-email-status>${esc(es)}</span>`]);
+  if(es&&hd.email_status.again)rows.push(['<span></span>','<button type="button" class="rbtn" data-try-address data-needs="edit">Try this address again</button>']);
   // item 89: both numbers are a tap to call (from a deal, coming back offers to log the call), the job title,
   // the address and the tags beside them
   const dealId=(REC&&REC.identity&&REC.identity.deal_id)||'';
@@ -1187,6 +1191,9 @@ function renderDetailsCard(){
   const eb=host.querySelector('[data-edit-details]');
   // the Edit used to look for a [data-edit] the contact card never had, so it only switched tabs
   if(eb)eb.addEventListener('click',()=>{WANT_EDIT='ec-name';showTab('details');});
+  // builder item 1380: a person says the address works again (a full mailbox, emptied since)
+  const ta=host.querySelector('[data-try-address]');
+  if(ta)ta.addEventListener('click',async()=>{ta.disabled=true;const r=await apiAg('/sales/contacts/'+hd.email_status.again+'/try-address','POST',{}),b=r.body||{};if(r.ok){REC.header.email_status=null;renderDetailsCard();}else ta.disabled=false;toast((b.data||b).message||'That didn’t go through.',r.ok?'':'err');});
   const ab=host.querySelector('[data-add-biz]');
   if(ab)ab.addEventListener('click',()=>{WANT_EDIT='ec-company';showTab('details');});
 }
@@ -2164,7 +2171,7 @@ function renderBillingTab(host){
       if(st==='disputed'&&dsp&&dsp.answer_url)acts+=`<a class="rbtn" href="${esc(dsp.answer_url)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Answer in Stripe</a>`;}
     else if(!st){state=`<span class="schip" style="background:var(--bg);color:var(--faint)">Voided</span>`;}
     else if(st==='processing'){state=`<span class="schip info">Processing</span>`;sub=(sub?sub+' · ':'')+'Payment on its way';due=v.due_date?esc(dueLabel(v.due_date)):'';}
-    else{state=`<span class="schip ${MONEY_TONE[st]}">${MONEY_WORD[st]}</span>`;
+    else{state=cameBack(v.id)?'<span class="schip bad">Email came back</span>':`<span class="schip ${MONEY_TONE[st]}">${MONEY_WORD[st]}</span>`;
       if(parts.length)sub=(sub?sub+' · ':'')+esc(fmtC(parts.reduce((a,b)=>a+(b.amount_cents||0),0)))+' paid so far';
       if(!v.stripe_url)sub=(sub?sub+' · ':'')+(parts.length&&v.not_sent!==true?'Send it for a link for what’s left':'Not sent yet');
       if(v.late_fee_cents>0){sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';acts+=act(`data-waive-inv="${esc(v.id)}"`,'Waive the late fee','Take the '+fmtC(v.late_fee_cents)+' late fee off. They get the invoice again at the new amount.');}   // sales items 167, 224
@@ -2223,7 +2230,7 @@ function renderBillingTab(host){
     if(k.status==='draft'&&!both)acts+=act(`data-send-con="${esc(k.id)}"`,'Send for signature');
     else if(k.status==='sent')acts+=act(`data-send-con="${esc(k.id)}" data-resend="1"`,'Copy signing link');
     acts+=act(`data-doc="contracts:${esc(k.id)}"`,k.status==='signed'?'View signed copy':'View / print');
-    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(k.signed_words||atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
+    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(k.signed_words||atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts">${k.status==='sent'&&cameBack('contract',k)?'<span class="schip bad">Came back</span>':`<span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>`}${acts}</span></div>`;
   }).join(''):`<p class="muted" style="font-size:13.5px;margin:0">No agreement yet. <a class="link" href="${esc(link)}">Draft one in the pipeline →</a></p>`);
   html+=`<section><h2>Proposals and papers</h2><div class="card papers">${papers}</div></section>`;
   // ── ongoing money: the retainer and the recurring invoice, in one card ──
@@ -2289,7 +2296,7 @@ async function billingSend(path,okLabel,body){
   const dep=b.deposit||(b.data&&b.data.deposit)||null;
   const depNote=dep&&dep.minted?' A '+fmtC(dep.amount_cents)+' deposit request is ready — they can pay the moment they sign.':(dep&&dep.warning==='no_value'?' The agreement mentions a deposit, but this deal has no value yet, so no deposit request was added.':'');
   // a resend inside two minutes of the last one is held back by the server (no second email)
-  const msg=b.emailed?okLabel+' — emailed to the client':(b.double_tap?'Already sent a moment ago — link copied':(/copied$/.test(okLabel)?okLabel:(url?okLabel.replace('sent','prepared')+' — link copied, nothing was emailed':okLabel)));
+  const msg=b.waiting?okLabel+', and the email is waiting to go. We’ll keep trying for a day.':b.emailed?okLabel+' — emailed to the client':(b.double_tap?'Already sent a moment ago — link copied':(/copied$/.test(okLabel)?okLabel:(url?okLabel.replace('sent','prepared')+' — link copied, nothing was emailed':okLabel)));
   toast(msg+depNote);
   if(b.ask_reminders&&window.ddsAskReminders)window.ddsAskReminders(ownBusiness());   // sales item 166: asked once
   return b;
@@ -2323,7 +2330,7 @@ function wireBilling(host,d){
     if(!(await ddsConfirm(off?`Take out this ${fmtC(v.amount_cents)} part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.`:v.payment_for?`Undo this ${fmtC(v.amount_cents)} part payment? Its amount goes back on the invoice as due.`:`Undo this payment? ${no} goes back to unpaid (${fmtC(v.amount_cents)} due) and its reminders can start again. Use this only for a payment recorded by mistake.`,null,off?'Take it out':v.payment_for?'Undo part payment':'Undo payment',{danger:true})))return;
     b.disabled=true; const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/payment/undo','POST',{});
     if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link.';
-      toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(v.payment_for?'Part payment undone. Its amount is due again.':`Payment undone. ${no} is open again.`)+link+(x.moved_back?' The deal is back where it was.':''));reloadDeal();}
+      toast((x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':x.never_off?'Part payment taken out.':(v.payment_for?'Part payment undone. Its amount is due again.':`Payment undone. ${no} is open again.`)+link+(x.moved_back?' The deal is back where it was.':''))+(x.note?' '+x.note:''),x.note?'err':undefined);reloadDeal();}
     else{toast((r.body&&r.body.message)||'Couldn’t undo it.','err');b.disabled=false;}}));
   const ea=host.querySelector('[data-edit-address]'); if(ea)ea.addEventListener('click',()=>{WANT_EDIT='ec-address';showTab('details');});   // item 81
   // sales item 172: Confirm opens Record payment with what they said; Not received clears it
@@ -2334,7 +2341,7 @@ function wireBilling(host,d){
     if(!(await ddsConfirm(`Waive the ${fmtC(v.late_fee_cents)} late fee on ${no}? It comes off the invoice, and they get it again at the new amount with a fresh pay link. It is never added again.`,null,'Waive the fee')))return;
     b.disabled=true;const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/waive-late-fee','POST',{resend:true});
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Nothing changed.','err');b.disabled=false;return;}
-    const x=r.body||{};let m='The '+fmtC(v.late_fee_cents)+' late fee is off '+no+'. It now comes to '+fmtC(x.amount_cents||0)+'.';if(x.resent)m+=' They got it again with a fresh pay link.';if(x.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';if(x.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
+    const x=r.body||{};let m='The '+fmtC(v.late_fee_cents)+' late fee is off '+no+'. It now comes to '+fmtC(x.amount_cents||0)+'.';if(x.resent)m+=x.waiting?' The corrected copy is waiting to go. We’ll keep trying for a day.':' They got it again with a fresh pay link.';if(x.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';if(x.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
     toast(m,(x.fresh_link===false||x.link_deactivated===false)?'err':undefined);reloadDeal();}));
   // sales item 225: money given back by hand, recorded by mistake, comes off on its own line
   host.querySelectorAll('[data-unback]').forEach(b=>b.addEventListener('click',async()=>{const rid=b.getAttribute('data-unback'),id=b.getAttribute('data-inv');const ret=((DEAL&&DEAL.returns)||[]).find(x=>x.id===rid)||{};const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===id)||{};
@@ -2525,7 +2532,7 @@ function payForm(row,v){
     <p class="muted pf-what" id="pf-what" aria-live="polite"></p>
     <div class="bacts"><button type="button" id="pf-cancel">Cancel</button><button type="button" class="primary" id="pf-go">Mark paid</button></div></div>`;
   const box=host.firstElementChild;
-  const amt=$('pf-amt'), go=$('pf-go');
+  const amt=$('pf-amt'), go=$('pf-go'), press=crypto.randomUUID();   // sales item 580: this box's own number, so a second press of it never records twice
   const say=()=>{const a=ddsAmount.soFar(amt)||0;
     if(a>0&&a<due){go.textContent='Record '+fmtC(a)+' part payment';$('pf-what').textContent=`${fmtC(due-a)} stays due on ${no}. Its card link is switched off and a fresh one is made for what’s left, so reminders and their Pay button keep working.`;}
     else{go.textContent='Mark '+(invNo(v.number)||'it')+' paid';$('pf-what').textContent=`This marks ${no} paid, stops its reminders and switches its card link off, so it can’t be paid twice. It counts in Paid and in your money reports.`;}};
@@ -2542,11 +2549,11 @@ function payForm(row,v){
     if(on>today){toast('The day you were paid can’t be in the future.','err');$('pf-on').focus();return;}
     go.disabled=true;
     const rc=$('pf-rcpt');
-    const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/payment?today='+today,'POST',{amount_cents:a,paid_on:on,method:how,note:$('pf-note').value.trim(),private_note:$('pf-private').value.trim(),email_receipt:!!(rc&&rc.checked)});
+    const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/payment?today='+today,'POST',{press,due_cents:due,amount_cents:a,paid_on:on,method:how,note:$('pf-note').value.trim(),private_note:$('pf-private').value.trim(),email_receipt:!!(rc&&rc.checked)});
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.','err');go.disabled=false;return;}
     const x=(r.body&&r.body.data)||{}; const live=x.link_deactivated===false;
     let m=x.part?`Recorded a ${fmtC(a)} part payment. ${fmtC(x.left_cents)} is still due on ${no}.`:`Marked ${no} paid, ${(PAY_WORDS[how]||'paid').replace(/^Paid /,'')}.`;
-    if(x.receipt_emailed)m+=` Receipt emailed to ${first||'them'}.`;
+    if(x.receipt_emailed)m+=` Receipt emailed to ${first||'them'}.`;else if(rc&&rc.checked)m+=' The receipt email didn’t go out.';
     if(live)m+=' Its card link may still be live, so switch it off in Stripe.';
     if(x.part&&x.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on the invoice to make one.';
     toast(m,live?'err':undefined);
@@ -2607,7 +2614,7 @@ function editForm(row,v){
     const b=r.body||{};
     if(!b.changed){toast('Nothing changed.');clear();return;}
     let m='Changed '+no+': '+(b.words||[]).join('; ')+'.';
-    if(b.resent)m+=' Sent again to '+(first||'them')+' as corrected.';else if(b.sent_before&&body.resend)m+=' The corrected copy didn’t email; press Resend to send it.';
+    if(b.resent)m+=b.waiting?' The corrected copy is waiting to go. We’ll keep trying for a day.':' Sent again to '+(first||'them')+' as corrected.';else if(b.sent_before&&body.resend)m+=' The corrected copy didn’t email; press Resend to send it.';
     if(b.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';
     if(b.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
     toast(m,(b.fresh_link===false||b.link_deactivated===false)?'err':undefined);
@@ -2650,7 +2657,7 @@ function backForm(row,v){
 function retainerPaidNow(){const r=DEAL&&DEAL.retainer_paid;return r&&typeof r==='object'?{cents:Number(r.cents)||0,count:Number(r.count)||0,last_at:r.last_at||null}:{cents:0,count:0,last_at:null};}
 // item 108 (J6): estimates and recurring invoices on the record, in the deal page's words
 const estExpired=(e)=>!!(e&&e.status==='sent'&&e.expires_at&&Date.parse(e.expires_at)<Date.now());
-function estWord(e){if(propReplaced(e))return['Replaced',''];if(e.status==='approved')return['Approved','good'];if(e.status==='declined')return['Not now','bad'];if(e.status==='withdrawn')return['Withdrawn',''];if(estExpired(e))return['Expired',''];if(e.status==='sent')return['Sent',''];return['Draft','warn'];}
+function estWord(e){if(propReplaced(e))return['Replaced',''];if(e.status==='approved')return['Approved','good'];if(e.status==='declined')return['Not now','bad'];if(e.status==='withdrawn')return['Withdrawn',''];if(estExpired(e))return['Expired',''];if(e.status==='sent')return cameBack('estimate',e)?['Came back','bad']:['Sent',''];return['Draft','warn'];}
 const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
 const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='removed'?'they’re off your contact list':r==='deleted'?'you deleted this customer':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
 // the inline forms: invoice · deposit · proposal · estimate (each filled in like the document
@@ -2888,7 +2895,7 @@ async function sendMoney(body,host){
     if(b.warning==='link_failed'){toast(b.message||'Invoice saved, but the payment link didn’t generate — tap Send again.','err');if(host)host.innerHTML='';reloadDeal();return;}
     if(b.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
     if(url&&navigator.clipboard)navigator.clipboard.writeText(url).catch(()=>{});
-    toast(b.double_tap?label+' already sent a moment ago'+(url?' — link copied':''):b.emailed?label+(b.reused?' re-sent':' sent')+' — emailed to the client':(url?label+' prepared — payment link copied, nothing was emailed':label+' sent'));
+    toast(b.double_tap?label+' already sent a moment ago'+(url?' — link copied':''):b.waiting?label+' saved, and the email is waiting to go. We’ll keep trying for a day.':b.emailed?label+(b.reused?' re-sent':' sent')+' — emailed to the client':(url?label+' prepared — payment link copied, nothing was emailed':label+' sent'));
     if(b.ask_reminders&&window.ddsAskReminders)window.ddsAskReminders(ownBusiness());   // sales item 166: asked once
     if(host)host.innerHTML='';
     reloadDeal(); return;

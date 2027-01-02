@@ -118,7 +118,11 @@ export const SENDER_CSS = STYLE.replace(/^<style>|<\/style>$/g, '');
  *  says so before anything is sent (the server refuses it too: need_contact, the not-sent page's own words). */
 /** The sender's code by itself: the page's own copy (senderTag) or, on a page with no form of its
  *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). `photos`: a form on the page
- *  asks for photos or files; a page with none doesn't carry the lines that send them (builder item 1183). */
+ *  asks for photos or files; a page with none doesn't carry the lines that send them (builder item 1183).
+ *  Builder item 1404: a photo over the limit, or an iPhone's own kind, is made smaller on the visitor's device before it goes, as
+ *  the editor's photo-shrink.js does it; with more than 20 MB in all, every photo over 3 MB is. What can't be made smaller is
+ *  named, with what to do. One at a time: ten big photos open at once can take all the memory a phone has. An iPhone or iPad isn't
+ *  told that its own kind is welcome: it makes the JPEG itself then, and an older one can't open that kind in a page. */
 export function senderJs(endpoint: string, photos = true): string {
   const js = `(function(){
 if(!window.fetch||!window.FormData)return;
@@ -137,7 +141,16 @@ function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
 function busy(f,on){var b=btnOf(f),k=b&&b.tagName==='INPUT'?'value':'textContent';if(on){f.setAttribute('data-sending','1');f.setAttribute('aria-busy','true');if(b){b.setAttribute('data-label',b[k]);b.disabled=true;b[k]='Sending…';}}
 else{f.removeAttribute('data-sending');f.removeAttribute('aria-busy');if(b){var l=b.getAttribute('data-label');if(l!=null)b[k]=l;b.disabled=false;}}}
-${photos ? `function tooBig(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++){var fs=ins[i].files||[];for(var j=0;j<fs.length;j++)if(fs[j].size>${FILE_MAX_MB}*1048576)return {input:ins[i],name:fs[j].name};}return null;}
+${photos ? `function small(f,lim){var h=/^image\\/hei[cf]/i.test(f.type)||!f.type&&/\\.hei[cf]$/i.test(f.name);if(!h&&(f.size<=lim||!/^image\\//.test(f.type)))return Promise.resolve(f);
+return new Promise(function(res){var i=new Image(),u=URL.createObjectURL(f);function out(b){URL.revokeObjectURL(u);res(b?new File([b],f.name.replace(/\\.\\w+$/,'')+'.jpg',{type:'image/jpeg'}):h?null:f);}
+i.onerror=function(){out();};i.onload=function(){try{var w=i.naturalWidth,t=i.naturalHeight,k=Math.min(1,2400/Math.max(w,t)),c=el('canvas'),g=c.getContext('2d');c.width=Math.round(w*k);c.height=Math.round(t*k);
+g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);c.toBlob(out,'image/jpeg',.86);}catch(_){out();}};i.src=u;});}
+function ready(f,ev){var ins=[].filter.call(f.querySelectorAll('input[type=file]'),function(x){return !x.disabled&&x.files&&x.files.length;}),all=0,no=null,M=1048576;
+ins.forEach(function(x){[].forEach.call(x.files,function(y){all+=y.size;});});var lim=all>20*M?3*M:${FILE_MAX_MB}*M;
+busy(f,true);var p=note(f);p.className='ps-note';p.textContent='Getting your photos ready…';
+var q=Promise.resolve(),fit=[];ins.forEach(function(x){var fs=[];fit.push([x.name,fs]);[].forEach.call(x.files,function(y){q=q.then(function(){return small(y,lim);}).then(function(z){
+if(!no&&(!z||z.size>${FILE_MAX_MB}*M))no=[x.name,'“'+y.name+'” '+(!z?'is an iPhone photo this browser can’t open. Add it from your iPhone, or save it as a JPEG first.':'is bigger than ${FILE_MAX_MB} MB'+(/^image/.test(y.type)?', and this browser can’t make it smaller. Open it, take a screenshot, and add that.':'. Try a smaller one.'))];fs.push(z);});});});
+q.then(function(){if(no)return fail(f,'check',no[1],no[0]);f.psFit=fit;busy(f,false);send(f,ev);});}
 ` : ''}${whyJs('ps-why')}
 function bad(f){var es=f.elements,n=0,two=(f.getAttribute('data-one-of')||'').split(' '),none=two[0]&&!two.some(function(x){return es[x]&&es[x].value.trim();});for(var i=0;i<es.length;i++){var e=es[i];
 if(none&&e.name===two[0]){why(e,'Leave an email or a phone number, so we can reply.',n=1);continue;}if(!e.willValidate)continue;
@@ -150,7 +163,7 @@ ${photos ? `function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');
 f.before(box);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
 if(bad(f))return;
-${photos ? `var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.',big.input.name);return;}
+${photos ? `var fit=f.psFit;f.psFit=0;if(!fit&&hasFiles(f))return ready(f,ev);
 ` : ''}var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);
 var ac=window.AbortController?new AbortController():null,over=false,${photos ? 'x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,' : ''}cap=0;
@@ -163,14 +176,15 @@ x.upload.onprogress=function(e){if(over)return;moved=true;arm();if(e.lengthCompu
 x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onabort=function(){rej(new Error('send'));};
 x.onerror=function(){if(over||moved||again)return rej(new Error('send'));setTimeout(function(){if(over)return rej(new Error('send'));up(fd,true).then(res,rej);},${SEND_RETRY_MS});};x.send(fd);});}
 ` : ''}ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
-${photos ? 'if(files)return up(fd);\n' : ''}return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
+${photos ? `if(fit)fit.forEach(function(x){fd.delete(x[0]);x[1].forEach(function(y){fd.append(x[0],y);});});
+` : ''}${photos ? 'if(files)return up(fd);\n' : ''}return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
 .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});});})
 .then(function(o){if(over||!o)return;end();var d=o.j&&o.j.data;
 if(o.s>=200&&o.s<300&&d&&d.ok){if(d.redirect){location.href=d.redirect;return;}busy(f,false);sent(f,d.message);return;}
 if(o.s===400&&o.j&&o.j.message){fail(f,'check',o.j.message,o.j.field);return;}
 fail(f,o.s===429?'busy':(o.s===404?'closed':'gone'));})
 .catch(function(){if(over)return;end();fail(f,'gone');});}
-document.querySelectorAll('form[action="'+EP+'"]').forEach(function(f){f.noValidate=true;});
+document.querySelectorAll('form[action="'+EP+'"]').forEach(function(f){f.noValidate=true;${photos ? `if(!(navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent)))f.querySelectorAll('input[type=file]').forEach(function(x){if(/image/.test(x.accept))x.accept+=',image/heic,image/heif,.heic,.heif';});` : ''}});
 document.addEventListener('submit',function(ev){var f=ev.target;if(f&&f.getAttribute&&f.getAttribute('action')===EP)send(f,ev);},false);
 function mine(ev){var f=ev.target&&ev.target.form;return f&&f.getAttribute('action')===EP?f:0;}
 document.addEventListener('focusin',function(ev){if(mine(ev))ticket().catch(function(){});},false);

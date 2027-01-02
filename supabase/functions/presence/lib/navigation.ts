@@ -356,7 +356,7 @@ export function buildNav(c: NavContext): NavSection[] {
   if (studioLevel && f.hasRelationship) settings.push(hid('deleted', 'Recently deleted', '/recently-deleted.html', 'Deals, projects, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).'));
   // builder item 800: the retainer clients' page is Monthly care (it was "This month")
   if (studioLevel && f.hasRelationship) settings.push(hid('care', 'Monthly care', '/care.html', 'Your monthly care clients: their website, what they asked for, and what you did this month (retainers).'));
-  if (f.hasClientPortal && has(c, 'invite')) settings.push(hid('sharing', 'Sharing & access', '/sharing.html', 'Who can sign in — your team, what clients can see, reviewer links.'));
+  if (f.hasClientPortal && has(c, 'invite')) settings.push(hid('sharing', 'Sharing & access', '/sharing.html', 'Your team and who else can sign in, and with which role. Reviewer links.'));
   if (f.hasDeveloper && has(c, 'use_developer_mode')) settings.push(hid('developer', 'Developer tools', '/developer.html', 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.'));   // builder item 165: its plain name
   // Oct 2026 audit change 11: the Health Center's door — a status line on the studio's
   // home for platform staff, and ⌘K "health" finds the page itself (staff only).

@@ -25,9 +25,11 @@ const mail = [];
 let hurt = null;   // { table, how, left }: the next reads of that table go wrong
 let pressed = null;   // what a press on another server does to the schedule just after the round read its list
 let pauseSave = null;   // how the next save of a pause ends: 'lost' (done, no answer), 'late' (done, 504), 'refused'
+let resendDown = false;   // the email service takes nothing
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url), method = (init.method || 'GET').toUpperCase();
+  if (u.hostname === 'resend.test' && resendDown) return reply(503, { name: 'internal_server_error' });
   if (u.hostname === 'resend.test') { mail.push(JSON.parse(String(init.body))); return reply(200, { id: `em_${mail.length}` }); }
   if (u.hostname === 'api.stripe.com') return u.pathname.endsWith('/prices') ? reply(200, { id: 'price_1' }) : reply(200, { id: 'plink_1', url: 'https://pay.example/1' });
   if (u.pathname === '/rest/v1/rpc/rate_hit') return reply(200, true);
@@ -69,6 +71,13 @@ const told = () => db.tables.presence_plan_notices.filter((n) => n.status === 'a
 const press = async (what, body = {}) => { const site = { ...db.tables.presence_sites[0] }, req = new Request('https://fn.test/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const r = await quiet(() => (what === 'start' ? RI.handleRecurringStart(req, site, me, DEAL, {}) : RI.handleRecurringAction(req, site, me, REC, what, {}))); return { code: r.status, ...(await r.json()) }; };
 const START = { title: 'Website care', amount_cents: 15000, every: 'month', first_on: '2026-12-03' };
+
+// sales item 631: started while the email service is down: the first one waits, and the answer says so
+for (const down of [true, false]) {
+  world({ none: true }); resendDown = down;
+  const r = await press('start', START), sent = r.data?.sent; resendDown = false;
+  ok(down ? 'Start while the email service is down: the answer says the first email waits' : '…and when it went, it doesn’t', sent?.result === 'sent' && sent.emailed === true && (down ? sent.waiting === true && mail.length === 0 : !('waiting' in sent) && mail.length === 1), { sent, mails: mail.length });
+}
 
 // ═══ A. a read that failed is not an answer ═══
 for (const [table, name] of [['presence_deals', 'the deal'], ['presence_contacts', 'the contact']]) for (const how of ['refused', 'no answer']) {

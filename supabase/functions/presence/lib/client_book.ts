@@ -4,7 +4,7 @@
 // somebody with a deal or a website here, never everybody the studio writes to. Every read throws when it fails
 // (lib/db.ts ReadFailed): "couldn't tell" is never "nobody".
 import { mustRows, readAll, svc } from './db.ts';
-import { clientsNamed, clientsReached, type Named, type Reach } from './template_words.ts';
+import { clientsNamed, clientsReached, webOf, type Named, type Reach } from './template_words.ts';
 
 export interface ClientBook { contact: any | null; own: string[]; others: string[]; reach: Reach[]; studio: string }
 const low = (v: unknown) => String(v ?? '').trim().toLowerCase();
@@ -35,12 +35,18 @@ export async function clientBook(siteId: string, deal: { contact_id?: unknown; c
     const signer = to === others && !!signs && low(c.name) === signs;   // the owner's own test contact
     if (to) to.push(signer ? '' : String(c.name || ''), String(c.company || ''));
     if (to === own) for (const w of ways(c)) shared.add(w);
-    if (to === others && !signer) reach.push({ name: String((!beside(c) && c.company) || c.name || '').trim() || String(c.email || ''), emails: [String(c.email || '')], phones: [String(c.phone || ''), String(c.phone2 || '')], street: String(c.address?.street || '') });
+    if (to === others && !signer) reach.push({ name: String((!beside(c) && c.company) || c.name || '').trim() || String(c.email || ''), emails: [String(c.email || '')], phones: [String(c.phone || ''), String(c.phone2 || '')], street: String(c.address?.street || ''), webs: [webOf(c.email)] });
+    if (to === own) shared.add(webOf(c.email));
   }
   // a business is often known only by the name on its own website
   const siteOf = new Map((links.rows as any[]).filter((l) => l.customer_site_id && l.customer_site_id !== siteId).map((l) => [String(l.customer_site_id), String(l.customer_client_id)])), sites = [...siteOf.keys()];
   for (let i = 0; i < sites.length; i += 100) {
     for (const x of mustRows(await svc(`presence_identity?site_id=in.(${sites.slice(i, i + 100).join(',')})&select=site_id,business_name&limit=100`), 'the customers’ names')) (theirs.has(siteOf.get(String(x.site_id)) || '') ? own : others).push(String(x.business_name || ''));
+    // sales item 611: and by its address
+    for (const x of mustRows(await svc(`presence_sites?id=in.(${sites.slice(i, i + 100).join(',')})&custom_domain=not.is.null&select=id,client_id,custom_domain&limit=100`), 'the customers’ websites') as any[]) {
+      const web = webOf(x.custom_domain), client = siteOf.get(String(x.id)) || '', c = (contacts.rows as any[]).find((p) => p.client_id === client);
+      if (theirs.has(client)) shared.add(web); else if (web) reach.push({ name: String(c?.company || c?.name || web), emails: [], phones: [], street: '', webs: [web] });
+    }
   }
   // a customer with nobody in Contacts has their name on their account alone
   const accounts = [...new Set((links.rows as any[]).map((l) => String(l.customer_client_id || '')).filter(Boolean))];
@@ -49,7 +55,7 @@ export async function clientBook(siteId: string, deal: { contact_id?: unknown; c
   }
   const some = (l: string[]) => [...new Set(l.map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean))];
   // two clients at one address, or with one number: it gives nobody away on either's deal
-  const theirsAlone = reach.map((x) => ({ ...x, emails: x.emails.filter((e) => !shared.has(low(e))), phones: x.phones.filter((p) => !shared.has(digits(p))), street: shared.has(low(x.street)) ? '' : x.street }));
+  const theirsAlone = reach.map((x) => ({ ...x, emails: x.emails.filter((e) => !shared.has(low(e))), phones: x.phones.filter((p) => !shared.has(digits(p))), street: shared.has(low(x.street)) ? '' : x.street, webs: (x.webs || []).filter((w) => w && !shared.has(w)) }));
   return { contact, own: some(own), others: some(others).filter((n) => !signs || low(n) !== signs), reach: theirsAlone, studio };
 }
 
@@ -59,7 +65,7 @@ export function othersNamed(book: ClientBook, texts: unknown[]): Named[] {
   return [...found, ...clientsReached(text, book.reach).filter((r, i, l) => !found.some((f) => f.name === r.name) && l.findIndex((x) => x.name === r.name) === i)];
 }
 
-const list = (l: string[]) => (l.length < 3 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
+export const list = (l: string[]) => (l.length < 3 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
 type Paper = 'proposal' | 'agreement' | 'both' | 'proposal template' | 'agreement template';
 /** What the page asks (`not`: what it says after a no), and what a page open from before this shows. Pure. */
 export function namesAnother(found: Named[], what: Paper, label = ''): Record<string, unknown> {

@@ -27,6 +27,8 @@ import { idFrom } from '../lib/one_time_id.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItems, proposalTotals, computeProposalTotals, type ProposalMeta } from '../lib/sales_lifecycle.ts';
 import { pricingSays } from '../lib/amount.ts';
+import { CHANGES_MAX } from '../lib/intake.ts';   // builder item 1323
+import { cutAtWord } from '../lib/cut_words.ts';
 import { linesFromProposal } from '../lib/invoice_billing.ts';   // sales item 81
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE } from '../lib/estimates.ts';
@@ -301,9 +303,10 @@ export async function draftExtraWork(siteId: string, deal: { id: string; title?:
   const had = rows(await svc(`presence_estimates?approval_id=eq.${approval.id}&site_id=eq.${siteId}&deleted_at=is.null&select=id&limit=1`))[0];
   if (had) return String(had.id);
   const title = `Extra work: ${clean(approval.title, 150) || 'the changes they asked for'}`;
+  const asked = note ? `What they asked for: ${clean(note, CHANGES_MAX)}` : '';   // builder item 1323: the whole list, so the price is for all of it
   const ins = await svc('presence_estimates', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: siteId, deal_id: deal.id, title, line_items: [{ label: clean(note, 200) || 'The changes they asked for', qty: 1, unit_cents: 0 }], subtotal_cents: 0, currency: 'usd',
-      terms: note ? `What they asked for: ${clean(note, 1000)}` : '', status: 'draft', extra_work: true, approval_id: approval.id, project_id: projectId, created_by: 'client-request' }) });
+    body: JSON.stringify({ site_id: siteId, deal_id: deal.id, title, line_items: [{ label: cutAtWord(clean(note, CHANGES_MAX), 200) || 'The changes they asked for', qty: 1, unit_cents: 0 }], subtotal_cents: 0, currency: 'usd',
+      terms: asked.length <= CHANGES_MAX ? asked : clean(note, CHANGES_MAX), status: 'draft', extra_work: true, approval_id: approval.id, project_id: projectId, created_by: 'client-request' }) });
   const row = rows(ins)[0];
   if (!ins.ok || !row) return null;   // a second request that raced this one made it (the unique index)
   await dealEvent(siteId, deal.id, 'note', ANSWER_SYS, { detail: { change: 'extra_work', title, estimate_id: row.id } });

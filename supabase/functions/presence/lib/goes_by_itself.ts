@@ -10,6 +10,7 @@
 import { svc, mustRows } from './db.ts';
 import { raiseNotice, raiseNoticeDetailed, clearNotice, unclaim } from './notice.ts';
 import { HOLD_MS, SAME_KEY_MS, reminderLine } from './reminder_once.ts';
+import { wentOut } from './went_out.ts';
 import { DELETED_KEEP_DAYS } from './deleted_rows.ts';
 import { studioZone, localClock } from './studio_clock.ts';
 import { byEmails, byId, byIds, chunks, ids, ms, type Row } from './read_many.ts';
@@ -131,12 +132,12 @@ export async function leftPart(inv: { id: string; updated_at?: string | null }, 
   if (nowMs - Date.parse(String(inv.updated_at || '')) < HOLD_MS) return 'wait';
   try {
     const [mail, lines] = await Promise.all([
-      svc(`email_outbox?id=eq.${inv.id}&select=status,created_at&limit=1`).then((r) => mustRows<Row>(r, 'its email')[0]),
+      svc(`email_outbox?id=eq.${inv.id}&select=status,created_at,last_error&limit=1`).then((r) => mustRows<Row>(r, 'its email')[0]),
       clientId ? svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=like.${encodeURIComponent(`invremind:${inv.id}`)}*&select=period,body,created_at&order=created_at.asc&limit=100`).then((r) => mustRows<Row>(r, 'its lines')) : [],
     ]);
     const mark = lines.find((l) => l.period === goingPeriod(inv.id)), reminded = lines.find((l) => reminderLine(l.period, l.body));
     if (mail && nowMs - ms(mail.created_at) < HOLD_MS) return 'wait';
-    if (mail) return mail.status === 'sent' || mail.status === 'queued' ? { went: String(mail.created_at), ours: !!mark, how: 'email' } : 'refused';
+    if (mail) return wentOut(mail) ? { went: String(mail.created_at), ours: !!mark, how: 'email' } : 'refused';
     if (reminded) return { went: String(reminded.created_at), ours: false, how: 'reminder' };
     return mark && nowMs - ms(mark.created_at) < SAME_KEY_MS ? 'ours' : 'asks';
   } catch { return 'unread'; }

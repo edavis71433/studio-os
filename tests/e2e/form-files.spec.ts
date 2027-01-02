@@ -47,7 +47,7 @@ test.describe('a photo sent with a form', () => {
     await page.getByLabel('Your name').fill('Ana');
     await page.getByLabel('Photos of the problem').setInputFiles({ name: 'huge.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(FILE_MAX_MB * 1024 * 1024 + 1, 0xff) });
     await page.getByRole('button', { name: 'Request a quote' }).click();
-    await expect(page.locator('.ps-why')).toHaveText(`“huge.jpg” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.`);
+    await expect(page.locator('.ps-why')).toHaveText(`“huge.jpg” is bigger than ${FILE_MAX_MB} MB, and this browser can’t make it smaller. Open it, take a screenshot, and add that.`);
     expect(asked).toBe(0);
   });
 });

@@ -604,12 +604,14 @@ test.describe('Sites: the trash (item 154)', () => {
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
     for (const part of [dlg.locator('h3'), dlg.getByRole('button', { name: 'Cancel' }), dlg.getByRole('button', { name: 'Move to trash' })]) await expect(part).toBeInViewport({ ratio: 1 });   // longer than a phone's screen: it opens at the question, with its buttons in sight
     expect(await dlg.locator('.dbody').evaluate((b) => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.bottom - 3); return !!at && !!at.closest('.row2'); })).toBe(true);   // and no words show through under them
-    await expect(dlg.locator('li')).toHaveCount(7);   // builder item 534: the plan pauses, and the calmer way for a client who leaves; 750: no reports or reminders
+    await expect(dlg.locator('li')).toHaveCount(8);   // builder item 534: the plan pauses, and the calmer way for a client who leaves; 750: no reports or reminders
     await expect(dlg).toContainText('No reports or reminders are emailed to them while it’s in the Trash. A retainer, monthly or yearly, is still charged, and the note before a yearly one still goes. A recurring invoice still goes to them on its day, unless you pause it on their deal.');
     await expect(dlg).toContainText('Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.');
     await expect(dlg).toContainText('It goes offline now: visitors see a short “temporarily offline” page.');
     await expect(dlg).toContainText('For 90 days you can restore it from the Trash at the foot of this page.');
-    await expect(dlg).toContainText('it’s deleted for good: its website comes down. If its owner signs in, they keep their sign-in, files and invoices.');
+    // builder item 1389: whether it has an owner couldn't be read here, so both are said, and neither as a fact
+    await expect(dlg).toContainText('If it has an owner, they’ll get an email right away saying you moved it to your trash. Restoring it doesn’t take the email back.');
+    await expect(dlg).toContainText('it’s deleted for good: its website comes down. If it has an owner, you only stop looking after it, and the website stays theirs.');
     await expect(dlg).toContainText('Its domain, bistro.example, isn’t cancelled.');
     await expect(dlg).toContainText('Its hosting is never removed while the domain still points here, so nobody else can take it.');
     await expect(dlg).toContainText('If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.');
@@ -625,13 +627,44 @@ test.describe('Sites: the trash (item 154)', () => {
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/sites/s1/trash']);
   });
 
+  // Builder item 1389: the press emails the owner at once and the box never said so, nor did the message afterwards; and it
+  // said "deleted for good" of a website that stays its owner's
+  for (const [what, answer, says] of [
+    ['told', { owner_told: true }, 'Bistro Nine is in the trash and offline. They’ve been emailed. Restore it from the foot of the page within 90 days.'],
+    ['not known to be told', { owner_told: false, owner_missed: true }, 'We couldn’t confirm the email to its owner, so tell them yourself.'],
+  ] as const) {
+    test(`a site with an owner: the box says they’ll get an email and the website stays theirs; afterwards, ${what}`, async ({ page }) => {
+      await pinClock(page, '2026-12-04T18:00:00Z');
+      await openSites(page, [{ ...BISTRO, owner: { name: 'Nora Pine', email: 'nora@bistro.example' } }]);
+      await page.route('**/functions/v1/presence/agency/sites/s1/trash', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { site_id: 's1', offline: true, was_live: true, ...answer } }) }));
+      await page.locator('.scard[data-site="s1"] [data-menu]').click();
+      await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Move to trash' }).click();
+      const dlg = page.locator('#trashDlg');
+      await expect(dlg).toContainText('Its owner will get an email right away saying you moved it to your trash. Restoring it doesn’t take the email back.');
+      await expect(dlg).toContainText('On Mar 4, 2027 you stop looking after it. The website stays theirs, and so do their files, invoices and sign-in. They’re emailed again that day.');
+      await expect(dlg).not.toContainText('deleted for good');
+      await dlg.locator('#trash-go').click();
+      await expect(page.locator('.dds-toast', { hasText: says })).toBeVisible();
+    });
+  }
+
+  test('a site with no owner: nobody is emailed, and it is deleted for good', async ({ page }) => {
+    await openSites(page, [{ ...BISTRO, no_owner: true }]);
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Move to trash' }).click();
+    await expect(page.locator('#trashDlg')).toContainText('it’s deleted for good: its website comes down.');
+    await expect(page.locator('#trashDlg')).not.toContainText('get an email');
+    await expect(page.locator('#trashDlg')).not.toContainText('stays theirs');
+  });
+
   test('a site that was never published has nothing to take down, and no domain line', async ({ page }) => {
     await openSites(page, [BISTRO, CAFE]);
     await page.locator('.scard[data-site="s3"] [data-menu]').click();
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Move to trash' }).click();
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toContainText('Nothing is online to take down, and nothing goes to its owner: it was never published here.');   // builder item 615
-    await expect(dlg).toContainText('it’s deleted for good. If its owner signs in, they keep their sign-in, files and invoices.');
+    await expect(dlg).toContainText('it’s deleted for good. If it has an owner, you only stop looking after it, and the website stays theirs.');
+    await expect(dlg).not.toContainText('get an email');
     await expect(dlg).not.toContainText('its website comes down');
     await expect(dlg.locator('li')).toHaveCount(5);   // builder item 534: the plan pauses while it is in the Trash; 750: no reports or reminders
   });
@@ -662,7 +695,7 @@ test.describe('Sites: the trash (item 154)', () => {
     await expect(trash.locator('.trow')).toHaveCount(2);
     await expect(trash.locator('.trow').nth(0)).toContainText('Ortiz Photography');
     await expect(trash.locator('.trow').nth(0)).toContainText('Moved Nov 10 · offline since then');
-    await expect(trash.locator('.trow').nth(0)).toContainText('Deleted for good Feb 8, 2027 · 90 days left');
+    await expect(trash.locator('.trow').nth(0)).toContainText('You can restore it until Feb 8, 2027 · 90 days left');
     await expect(trash.locator('.trow').nth(1).locator('.soon')).toContainText('9 days left');   // soon is said in the warning colour
     await expect(page.locator('.scard[data-site="s8"]')).toHaveCount(0);                   // a trashed site has no card
     await trash.getByRole('button', { name: 'Restore Ortiz Photography' }).click();

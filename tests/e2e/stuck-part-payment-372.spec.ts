@@ -9,7 +9,9 @@ const now = new Date(PINNED_NOW), iso = (h: number) => new Date(now.getTime() - 
 const INV = 'eeeeeeee-1111-4000-8000-000000000001', PART = 'eeeeeeee-1111-4000-8000-000000000002', DEAL = 'dddddddd-4444-4444-8444-dddddddddddd', CLIENT = 'cccccccc-3333-4333-8333-cccccccccccc', CID = 'ffffffff-6666-4666-8666-ffffffffffff';
 const SAYS = 'Part of this invoice is already paid: $300.00. Voiding it only withdraws the $300.00 still owed. The $300.00 stays in your paid totals, and nothing is sent back. If it was recorded by mistake, undo it on its own line, before or after.';
 /** The books: a $600 invoice with $300 recorded on it, voided and undone the way the real server does it. */
-function books(over: { voided?: boolean } = {}) {
+const NO_SIGN = 'We found no sign that it had come off the invoice, so $300.00 is due, as before. Check that this is right.';
+const NO_SIGN_VOID = 'We found no sign that it had come off the invoice, so that stays at $300.00, as before. Check that this is right.';
+function books(over: { voided?: boolean; neverOff?: boolean } = {}) {
   const inv: Record<string, unknown> = { id: INV, number: 42, number_label: '#0042', title: 'Website', description: 'Website', amount_cents: 30000, purpose: 'service', status: over.voided ? 'void' : 'open', state: over.voided ? '' : 'upcoming', due_date: '2099-12-01', issued_at: iso(200), created_at: iso(200), paid_at: null, paid_method: '', paid_note: '', processing: false, payment_for: null, deal_id: null, stripe_url: null, business: 'Harbor Yoga', person: 'Sam Ortiz' };
   const part: Record<string, unknown> = { id: PART, number: null, number_label: '', title: 'Part payment — Website', amount_cents: 30000, purpose: 'service', status: 'paid', state: 'paid', due_date: null, issued_at: iso(0), created_at: iso(0), paid_at: iso(0), paid_method: 'check', paid_note: '', processing: false, payment_for: INV, deal_id: null, business: 'Harbor Yoga', person: 'Sam Ortiz' };
   const sent: Array<{ at: string; method: string; body: unknown }> = []; let gone = false;
@@ -27,7 +29,10 @@ function books(over: { voided?: boolean } = {}) {
       await page.route(`**/functions/v1/presence/sales/invoices/${PART}/payment/undo`, (route) => {
         sent.push({ at: 'undo', method: 'POST', body: route.request().postDataJSON() });
         if (inv.status === 'paid') return answer(route, 409, { error: 'bad_state', message: 'The rest of that invoice was paid since, so this part payment stays. Undo that first.' });
-        gone = true; inv.amount_cents = 60000;
+        gone = true;
+        // sales item 580: it was written down and never came off the invoice, so nothing goes back on
+        if (over.neverOff) return answer(route, 200, { data: { invoice: inv, undone: true, part: true, ...(inv.status === 'void' ? { invoice_void: true } : {}), payment_id: PART, never_off: true, note: inv.status === 'void' ? NO_SIGN_VOID : NO_SIGN } });
+        inv.amount_cents = 60000;
         return answer(route, 200, { data: { invoice: inv, undone: true, part: true, ...(inv.status === 'void' ? { invoice_void: true, payment_id: PART } : { fresh_link: true }) } });
       });
     },
@@ -74,6 +79,13 @@ test.describe('Invoices: a part payment on a voided invoice (sales item 372)', (
     await expect(page.locator('.tot').nth(3).locator('.v')).toHaveText('$0');
   });
 
+  for (const voided of [false, true]) test(`one that never came off its invoice${voided ? ', voided since' : ''}: it says only what happened (sales item 580)`, async ({ page }) => {
+    const b = books({ voided, neverOff: true }); await open(page, b); await onAsk(page, () => true);
+    await menu(page, 'Undo the $300 part payment');
+    await expect(toast(page, `Part payment taken out. ${voided ? `#0042 stays void, so nothing is due. ${NO_SIGN_VOID}` : NO_SIGN}`)).toBeVisible();
+    await expect(toast(page, 'due again')).toHaveCount(0);
+  });
+
   test('undone while the rest is still due, its amount is due again; an invoice paid in full offers no such line', async ({ page }) => {
     const b = books(); await open(page, b);
     const asked: string[] = []; await onAsk(page, (q) => { asked.push(q); return true; });
@@ -96,7 +108,17 @@ test.describe('the record and the deal say the same (sales item 372)', () => {
   for (const [name, at, api] of [
     ['the customer’s record', `/crm.html?client=${CLIENT}&tab=billing`, { '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } }, '/sales/stages': { data: { chances: {} } }, [`/sales/contacts/${CID}`]: { data: { contact: { ...contact, notes: '', custom: {} }, custom_fields: [], deals: [] } } }],
     ['the deal in Pipeline', `/pipeline.html?deal=${DEAL}&dtab=billing`, { '/portal/context': STUDIO_CTX, [`/sales/deals/${DEAL}/tasks`]: { data: [] }, '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] }, '/identity': { data: { business_name: 'Example Studio' } }, '/sales/deals': { data: [{ id: DEAL, title: 'Website', stage: 'won', source: 'manual', expected_value_cents: 60000, contact_id: CID, converted_client_id: null, updated_at: iso(9) }] }, '/sales/summary': { data: { total: 1, open: { count: 0, value_cents: 0 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } } }],
-  ] as Array<[string, string, Record<string, unknown>]>) test(`${name}: Void says it first, then Undo takes the part payment out`, async ({ page }) => {
+  ] as Array<[string, string, Record<string, unknown>]>) {
+  test(`${name}: one that never came off its invoice, undone: no amount is due again, and no new link (sales item 580)`, async ({ page }) => {
+    const b = books({ neverOff: true });
+    await installApp(page, { api: { ...api, [`/sales/deals/${DEAL}`]: deal(b) } });
+    await b.install(page); await onAsk(page, () => true);
+    await page.goto(at);
+    await page.locator(`[data-undo-pay="${PART}"]`).filter({ visible: true }).first().click();
+    await expect(toast(page, `Part payment taken out. ${NO_SIGN}`)).toBeVisible();
+    await expect(page.getByText(/due again|fresh payment link/)).toHaveCount(0);
+  });
+  test(`${name}: Void says it first, then Undo takes the part payment out`, async ({ page }) => {
     const b = books();
     await installApp(page, { api: { ...api, [`/sales/deals/${DEAL}`]: deal(b) } });
     await b.install(page);
@@ -112,4 +134,5 @@ test.describe('the record and the deal say the same (sales item 372)', () => {
     expect(asked[1]).toContain('The rest of its invoice was voided, so nothing is due again. It comes off your paid totals.');
     await expect(page.locator(`[data-undo-pay="${PART}"]`)).toHaveCount(0);
   });
+  }
 });

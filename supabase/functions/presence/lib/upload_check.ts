@@ -21,7 +21,7 @@ const storageEnv = () => ({
 type Fetch = typeof fetch;
 
 /** The stored object against what was declared: type, size, then the bytes themselves. */
-export async function verifyStoredUpload(storagePath: string, declaredMime: string, fetchImpl: Fetch = fetch): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function verifyStoredUpload(storagePath: string, declaredMime: string, fetchImpl: Fetch = fetch): Promise<{ ok: true; size?: { width: number; height: number } | null } | { ok: false; message: string }> {
   const { url, key } = storageEnv();
   if (!url || !key || !storagePath) return { ok: true };   // nothing to check against — fail open
   const objectPath = storagePath.replace(`${BUCKET}/`, '');
@@ -58,7 +58,8 @@ export async function verifyStoredUpload(storagePath: string, declaredMime: stri
   // nothing came back: an empty object is refused; a store whose HEAD counted bytes it then
   // didn't send is no positive read, so that fails open like the rest
   if (!bytes.byteLength) return Number.isFinite(size) && size > 0 ? { ok: true } : { ok: false, message: 'That file is empty, so it wasn’t kept.' };
-  return checkStudioBytes(bytes, declaredMime);
+  const v = checkStudioBytes(bytes, declaredMime);
+  return v.ok && IMAGE_MIME.has(declaredMime) ? { ok: true, size: (await import('./picture_size.ts')).pictureSize(bytes) } : v;   // builder item 1405
 }
 
 /** Best-effort: the object first (frees the real bytes), then the row. */
@@ -263,5 +264,8 @@ export async function runUploadChecks(limit = UPLOAD_CHECKS_PER_RUN): Promise<Re
     const w = refusedWords(name, v.message);
     await tellSite(m.site_id, (clientId, raiseNotice) => raiseNotice({ siteId: m.site_id, clientId, kind: 'upload_refused', period: `media:${m.id}`, headline: w.headline, body: w.body }));
   });
-  return { read: list.length, checked, refused, waiting, kept_older, warned };
+  // builder item 1405: ten photos in Files that came without a size. Their reader loads only when there is one
+  const bare = await svc(`presence_media?width=is.null&deleted_at=is.null&checked_at=not.is.null&mime=in.(image/jpeg,image/png,image/webp)&or=(check_after.is.null,check_after.lte.${new Date(now).toISOString()})&order=created_at.desc&limit=10&select=id,site_id,storage_path`).catch(() => null);
+  const sized = (bare?.json as unknown[])?.[0] ? await (await import('./picture_size.ts')).fillPictureSizes(f, now, bare!.json) : 0;
+  return { read: list.length, checked, refused, waiting, kept_older, warned, sized };
 }

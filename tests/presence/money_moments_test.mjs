@@ -417,7 +417,7 @@ try {
   ok('sign: …and it returns whether the studio was told just now, not a constant',   // sales item 371: true for a second yes too
     /const fresh = await raiseNoticeAgain\(\{ siteId, clientId: site\.client_id, kind: 'deal_signed'/.test(sales) && /\n    return fresh;/.test(sales));
   const signFn = sales.slice(sales.indexOf('export async function handleSalesContractSign'), sales.indexOf('export async function handleSalesPublicView'));
-  ok('sign: the sign path tells the studio on Home', /await raiseDealReady\(tok\.site_id, dealId, 'signed', id, undefined, signedBefore, '', deposit\);/.test(signFn));
+  ok('sign: the sign path tells the studio on Home', /await raiseDealReady\(tok\.site_id, dealId, 'signed', id, undefined, signedBefore, '', deposit, W\?\.signedWords\(sentTo, signerName, signerEmail\)\);/.test(signFn));
   // sales item 458: the email goes also when that line couldn’t be written. The history’s own line stops a replay, and the email is kept under the agreement’s number
   ok('sign: …and the operator email goes one time only, so a replayed sign emails once',
     /isUniqueViolation\(line\)\) return null;[\s\S]*emailOperator\(tok\.site_id,[\s\S]{0,1800}?once: `signed:\$\{id\}`/.test(signFn));

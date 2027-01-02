@@ -6,7 +6,7 @@
 // agency workspace; a customer can only ever reach their own linked, client-
 // visible records. Internal notes/tasks/files/approvals never appear here.
 import { newestPerRequest, supportActivityAt, clientSupportNews, lastLine } from '../lib/support_activity.ts';
-import { customerNames, loadCustomerNames } from '../lib/customer_names.ts';
+import { customerEmail, customerNames, loadCustomerNames, type NamedCustomer } from '../lib/customer_names.ts';
 import { leadProject } from '../lib/lead_project.ts';   // sales item 452
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows } from '../lib/db.ts';
@@ -20,6 +20,7 @@ import { deriveTaskState, compareOrder, clampLimit, clampOffset, progressOf, rep
 import { canDecideApproval, isDecision } from '../lib/approvals.ts';
 import { roundsUsed, roundOf, nextRoundWords, type Rounds } from '../lib/revision_rounds.ts';   // sales item 179
 import { normalizeAnswers, isSupportPriority, composeServiceBrief } from '../lib/intake.ts';
+import { CHANGES_MAX } from '../lib/intake.ts';   // builder item 1323
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, notifAbout, newsToClient, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
@@ -324,6 +325,7 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
     await discardRejectedUpload(s, mediaId, String(media.storage_path || ''));
     return json({ error: 'upload_mismatch', message: verdict.message }, 422, cors);
   }
+  if (verdict.size) await import('../lib/picture_size.ts').then((m) => m.keepSize(s, mediaId, verdict.size)).catch(() => {});   // builder item 1405
   const title = clean(b.title, 200) || clean(media.alt_text, 200) || 'Client upload';
   const ins = await svc('presence_deliverables', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: s, project_id: projectId, media_id: mediaId, title, note: 'Uploaded by the client.', status: 'shared', client_visible: true }) });
@@ -561,8 +563,9 @@ export async function handleClientApprovalDecide(req: Request, site: SiteRow, pr
   if (!canDecideApproval(a.status)) return json({ error: 'already_decided', message: 'This request has already been decided or replaced.' }, 409, cors);
   const presented = clean(b.presented_hash, 64);
   if (presented && presented !== a.content_hash) return json({ error: 'version_mismatch', message: 'This item was updated — reload the latest version before deciding.' }, 409, cors);
+  const long = b.note ? (await import('../lib/whole_words.ts')).refuseLongChanges(b.note, cors) : null; if (long) return long;   // builder item 1323
   const up = await svc(`presence_approvals?id=eq.${id}&site_id=eq.${s}&status=eq.pending&content_hash=eq.${a.content_hash}&select=project_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: b.decision, decided_by: readerKey(principal), decided_by_kind: principal.kind, decided_at: nowIso(), decision_note: clean(b.note, 1000) }) });
+    body: JSON.stringify({ status: b.decision, decided_by: readerKey(principal), decided_by_kind: principal.kind, decided_at: nowIso(), decision_note: clean(b.note, CHANGES_MAX) }) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
   await clientEvent(s, a.project_id, 'approval_decided', principal, { approval_id: id, decision: b.decision });
   await clearApprovalOverdue(s, a.project_id, id);   // audit change 8: the studio's "still waiting" row ends with the client's answer
@@ -573,11 +576,11 @@ export async function handleClientApprovalDecide(req: Request, site: SiteRow, pr
     agencySiteId: s, kind: 'client_approval', threadKey: `approval:${id}`, bucket: false,
     customerClientId: me, projectId: a.project_id,
     subject: `${b.decision === 'approved' ? 'Approved' : b.decision === 'rejected' ? 'Rejected' : 'Changes requested'} — ${clean(a.title, 120) || 'an approval'}`,
-    excerpt: clean(b.note, 400),
+    excerpt: clean(b.note, CHANGES_MAX),   // builder item 1323: the email shows its first part, ending in “…” when there is more
     href: `/crm.html?project=${a.project_id}&tab=approvals`,
   }).catch(() => {});
   // sales item 179: a change request uses a round; past the deal's last one it becomes an Extra work estimate
-  const round = b.decision === 'changes_requested' ? await requestRound(s, a, clean(b.note, 1000)).catch(() => null) : null;
+  const round = b.decision === 'changes_requested' ? await requestRound(s, a, clean(b.note, CHANGES_MAX)).catch(() => null) : null;
   return json({ data: { status: b.decision, ...(round ? { round } : {}) } }, 200, cors);
 }
 
@@ -610,7 +613,7 @@ export async function handleClientSurveyRespond(req: Request, site: SiteRow, pri
   if (survey?.status !== 'active') return notOpen(survey, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const norm = normalizeAnswers(b.answers, survey.questions || []);
-  if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
+  if (!norm.ok) return json({ error: 'validation', message: norm.error, field: norm.field }, 422, cors);
   const respondent = readerKey(principal);
   const existing = mustRows(await svc(`presence_survey_responses?survey_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(respondent)}&status=eq.submitted&select=id&limit=1`), 'their answers')[0];
   if (existing) return json({ data: { id: existing.id, status: 'submitted' }, already: true }, 200, cors);
@@ -1111,7 +1114,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   const clientIds = [...new Set(links.map((l) => l.customer_client_id).filter(Boolean).map(String))];
   const projectIds = [...new Set(links.map((l) => l.project_id).filter(Boolean).map(String))];
   const [clientsR, projectsR, supR] = await Promise.all([
-    clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email,status`) : Promise.resolve({ json: [] }),
+    clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email,contact_email,status`) : Promise.resolve({ json: [] }),
     projectIds.length ? svc(`presence_projects?id=in.(${projectIds.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,status`) : Promise.resolve({ json: [] }),
     svc(`presence_support_requests?site_id=eq.${site.id}&status=in.(open,in_progress)&deleted_at=is.null&select=id,project_id,client_id,requester&limit=500`)
       .then((r) => (r.ok ? r : svc(`presence_support_requests?site_id=eq.${site.id}&status=in.(open,in_progress)&deleted_at=is.null&select=id,project_id&limit=500`))),
@@ -1148,13 +1151,15 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     if (!cid) continue;
     if (!byCustomer.has(cid)) {
       const c = clientById[cid] || {};
-      const names = namesByClient[cid] || customerNames({ clientName: c.name });
+      const names: Partial<NamedCustomer> = namesByClient[cid] || customerNames({ clientName: c.name });
+      // sales item 616: as their own page has it. One that couldn't be read is said, never "no email"
+      const email = clientById[cid] ? clean(customerEmail(c, names.email), 200) : '', unread = !email && c.status !== 'deleted' && (!clientById[cid] || names.email === undefined);
       byCustomer.set(cid, {
         client_id: cid,
         name: clean(names.name, 200) || 'Customer',
         business_name: clean(names.business_name, 200),
         person_name: clean(names.person_name, 200),
-        email: c.status === 'deleted' ? '' : clean(c.email, 200),   // sales item 533: a closed account's is a stand-in
+        email, ...(unread ? { email_unread: true } : {}),
         project_id: readOk ? null : l.project_id || null,
         project_name: '',
         status: 'active',

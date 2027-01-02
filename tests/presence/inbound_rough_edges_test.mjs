@@ -146,7 +146,7 @@ ok('Project messages and support threads fold the quote (all three lists)', (pro
 // ═══ (a) + (b) pins: who wrote is named ═══
 ok('the inbound door matches clients and contacts WITH their names', /select=id,name,email,contact_email,contact_id,created_at/.test(inbound) && /select=id,name,email,created_at&order=created_at\.asc,id\.asc&limit=25/.test(inbound));
 ok('every studio alert from the email door names the sender (contact name, else their From name, else the address)', (inbound.match(/actorName: match\.name \|\| from_name \|\| from_email/g) || []).length === 4);
-ok('the email door hands the alert only what they wrote (the stored body keeps everything)', /const said = splitQuotedReply\(text\)\.text;/.test(inbound) && (inbound.match(/excerpt: said \|\| subject, viaEmail: true,/g) || []).length === 4 && !/excerpt: text \|\| subject/.test(inbound));
+ok('the email door hands the alert only what they wrote (the stored body keeps everything)', /const said = alertWords\(parsed\.text, files, /.test(inbound) && (inbound.match(/excerpt: said \|\| subject, viaEmail: true,/g) || []).length === 4 && !/excerpt: text \|\| subject/.test(inbound));
 ok('the stored body is still the WHOLE text (body: text || subject …)', /body: text \|\| subject \|\| '\(no content\)'/.test(inbound));
 ok('the alert falls back to actorName before "A client"', /whoRow\?\.name \|\| whoRow\?\.email \|\| String\(n\.actorName \|\| ''\)\.trim\(\) \|\| 'A client'/.test(bridge));
 ok('the Inbox names a contact before showing their email', /client: c\.client \|\| owners\.nameOf\[String\(r\.id\)\] \|\| owners\.emailOf\[String\(r\.id\)\] \|\| ''/.test(workspace));

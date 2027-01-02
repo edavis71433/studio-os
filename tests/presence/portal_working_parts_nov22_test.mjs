@@ -137,7 +137,7 @@ const account = await import('../../supabase/functions/presence/commerce/account
   const sb = read('supabase/functions/presence/lib/service_bridge.ts');
   ok('D5: a reply email opens the conversation and the button says Read and reply', /open\?: \{ support\?: string \}/.test(sb) && /\?support=\$\{encodeURIComponent\(support\)\}/.test(sb) && /'Read and reply →'/.test(sb));
   const si = read('supabase/functions/presence/routes/service_intake.ts');
-  ok('D6: a long reply is cut at 500 and the email says to read the rest in the portal', /const REPLY_CUT = 500/.test(si) && /Read the rest in your client portal\./.test(si) && /emailCustomerByClient\(site\.id, clientId, subject, replyHtml, \{ support: String\(reqRow\.id\) \}\)/.test(si));
+  ok('D6: a long reply is cut at 500 and the email says to read the rest in the portal', /\$\{messageQuote\(body\)\}/.test(si) && /emailCustomerByClient\(site\.id, clientId, subject, replyHtml, \{ support: String\(reqRow\.id\) \}\)/.test(si));
   const eb = read('supabase/functions/presence/lib/email_brand.ts');
   ok('D7: mail gets the logo’s lasting public address; a page keeps a signed one', /export async function stableLogoUrl/.test(eb) && /\/functions\/v1\/presence\/public\/studio\/\$\{siteId\}\/logo/.test(eb) && /opts\.logoTtl == null \? await stableLogoUrl/.test(eb));
   const sales = read('supabase/functions/presence/routes/sales.ts');

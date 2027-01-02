@@ -26,7 +26,7 @@ const world = (over = {}) => {
     presence_identity: [{ site_id: SITE, business_name: 'Jordan Ellis' }],
     presence_deals: [{ converted_client_id: CL, contact_id: DEALCT }],
     contacts_by_client: [],
-    contacts_by_id: [{ id: DEALCT, client_id: null, name: 'Jordan Ellis', company: 'Larkspur Kitchen + Wine Bar', phone: '(555) 010-0000' }],
+    contacts_by_id: [{ id: DEALCT, client_id: null, name: 'Jordan Ellis', company: 'Larkspur Kitchen + Wine Bar', phone: '(555) 010-0000', email: 'jordan@larkspur.example' }],
     ...over,
   };
   const read = async (p) => {
@@ -43,7 +43,7 @@ const world = (over = {}) => {
 {
   const w = world();
   const r = await N.loadCustomerNames(AS, [{ clientId: CL, clientName: 'Jordan Ellis', customerSiteId: SITE }], w.read);
-  eq('the contact is found through the won deal (it has no client stamp)', r[CL], { name: 'Larkspur Kitchen + Wine Bar', business_name: 'Larkspur Kitchen + Wine Bar', person_name: 'Jordan Ellis', contact_id: DEALCT, phone: '(555) 010-0000' });
+  eq('the contact is found through the won deal (it has no client stamp)', r[CL], { name: 'Larkspur Kitchen + Wine Bar', business_name: 'Larkspur Kitchen + Wine Bar', person_name: 'Jordan Ellis', contact_id: DEALCT, phone: '(555) 010-0000', email: 'jordan@larkspur.example' });
   // (a website's own name and whether it changed hands are read by the customer's and the website's id: they belong to no studio)
   const scopedReads = w.paths.filter((p) => !/^presence_(identity|site_transfers)\?/.test(p));
   ok('…and what isn’t is asked for by this customer’s own id alone', w.paths.filter((p) => !scopedReads.includes(p)).every((p) => p.includes(SITE) || p.includes(CL)));

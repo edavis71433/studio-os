@@ -81,10 +81,10 @@ test.describe('Transfer ownership page', () => {
     await expect(page.locator('main')).toContainText('lapsed after 14 days');
   });
 
-  test('signed out: a sign-in form that keeps the request in its link, and asks nothing of the server', async ({ page }) => {
+  test('signed out: a sign-in form that emails a code, and asks nothing of the server before it', async ({ page }) => {
     await installApp(page, { session: null });
     // builder item 677: the sign-in library itself, and a service that takes the request. The stand-in had no way to
-    // send anything, and the page still said a link was on its way.
+    // send anything, and the page still said an email was on its way.
     await page.route(/\/vendor\/supabase-js/, (r) => r.continue());
     await page.route(/\/auth\/v1\/otp(\?|$)/, (r) => r.fulfill(json({})));
     let asked = 0;
@@ -93,10 +93,40 @@ test.describe('Transfer ownership page', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to answer');
     await page.getByLabel('Your email').fill('owner@example.com');
     const link = page.waitForRequest(/\/auth\/v1\/otp/);
-    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    await page.getByRole('button', { name: 'Email me a code' }).click();
     expect(new URL((await link).url()).searchParams.get('redirect_to')).toMatch(new RegExp(`/transfer\\.html\\?id=${ASKED_OWNER.id}$`));
-    await expect(page.locator('#sent')).toContainText('a sign-in link is on its way');
+    await expect(page.locator('#box')).toContainText('If owner@example.com has an account, a code is on its way. Type it below.');
+    await expect(page.getByLabel('Code from your email')).toBeFocused();
     expect(asked).toBe(0);
+  });
+
+  // builder item 1363: this page took the link alone, and a company's mail filter opens that first. Now the code does it, with
+  // the old email (link and code) and the new one (the code alone)
+  test('signed out: the code from the email signs them in, and what waits for them opens', async ({ page }) => {
+    await installApp(page, { session: null, api: { '/transfers': { data: [ASKED_OWNER] } } });
+    await page.route(/\/vendor\/supabase-js/, (r) => r.continue());
+    await page.route(/\/auth\/v1\/otp(\?|$)/, (r) => r.fulfill(json({})));
+    await page.route(/\/auth\/v1\/user(\?|$)/, (r) => r.fulfill(json({ id: 'u1', email: 'owner@example.com', factors: [] })));
+    const typed: Array<Record<string, string>> = [];
+    await page.route(/\/auth\/v1\/verify(\?|$)/, (r) => {
+      const b = r.request().postDataJSON(); typed.push(b);
+      return b.token === '12345678' ? r.fulfill(json({ access_token: 'x.eyJzdWIiOiJ1MSJ9.x', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, user: { id: 'u1', email: 'owner@example.com', factors: [] } }))
+        : r.fulfill({ ...json({ code: 'otp_expired', msg: 'Token has expired or is invalid' }), status: 403 });
+    });
+    await page.goto('/transfer.html?id=' + ASKED_OWNER.id);
+    await page.getByLabel('Your email').fill('owner@example.com');
+    await page.getByRole('button', { name: 'Email me a code' }).click();
+    const code = page.getByLabel('Code from your email'), go = page.getByRole('button', { name: 'Sign in', exact: true });
+    await go.click();
+    await expect(page.locator('#sent')).toHaveText('Type all the digits from your email.');
+    await code.fill('00000000'); await go.click();
+    await expect(page.locator('#sent')).toContainText('That code didn’t work.');
+    await expect(code).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Send a new code' })).toBeDisabled();   // for a minute, as on the other doors
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await code.fill('1234 5678'); await go.click();
+    await expect(page.getByRole('button', { name: 'Agree' })).toBeVisible();
+    expect(typed.map((t) => [t.email, t.token, t.type])).toEqual([['owner@example.com', '00000000', 'email'], ['owner@example.com', '12345678', 'email']]);
   });
 
   test('no serious or critical accessibility problems (desktop)', async ({ page }, testInfo) => {

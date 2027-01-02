@@ -333,7 +333,8 @@ export interface CleanFormSubmission {
   values: Record<string, string>;
   name: string; email: string; phone: string;
   message: string;   // their own words and every other answer with its question (builder item 1277): what the business reads
-  words: string;     // their own words alone: what the spam check judges, and what the automatic reply quotes back to them
+  words: string;     // their own words alone: what the automatic reply quotes back to them
+  judge: { name: string; said: string[] };   // what the spam check reads (builder item 1442): the name box, if the form has one, and their long text, or else each answer by itself
 }
 export function validateFormValues(def: FormDefinition, raw: FormValues, files: Record<string, SentFile[]> = {}):
   { ok: true; sub: CleanFormSubmission } | { ok: false; error: string; field?: string } {
@@ -441,7 +442,8 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
 
   if (!email && !phone) return { ok: false, error: 'need_contact', field: emailF?.key || phoneF?.key };
   if (Object.keys(out).length === 0) return { ok: false, error: 'empty' };
-  return { ok: true, sub: { values: out, name, email, phone, message, words } };
+  const judge = { name: nameF && isWho(nameF) ? name : '', said: msgF ? [words] : answered.map((f) => out[f.key]) };
+  return { ok: true, sub: { values: out, name, email, phone, message, words, judge } };
 }
 
 // ═════════ renderForm — typed fields → accessible, responsive, safe HTML ═════════

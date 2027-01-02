@@ -407,6 +407,20 @@ test.describe('sign.html — sales item 106: a proposal paid in parts', () => {
     await expect(page.locator('#step-choose .side .why')).toHaveText('Paid in 3 parts. The first, $1,700, when you sign the agreement.');
   });
 
+  test('all of it when they sign: one payment, never called a part or a deposit (sales item 634)', async ({ page }) => {
+    const whole = [{ n: 1, of: 1, pct: 100, amount_cents: 300000, when: 'sign', words: 'When you sign the agreement', date: null, days: null }];
+    await serve(page, { view: () => inParts({ proposal: { ...PROPOSAL, schedule: whole }, deposit: { ...DEPOSIT_LOCKED, amount_cents: 300000 } }) });
+    await open(page);
+    await expect(page.locator('.hero .pill')).toHaveText('Paid in one payment · $3,000 when you sign');
+    await expect(page.locator('#step-choose .parts li')).toContainText('Full payment');
+    await expect(page.locator('#step-choose .side .why')).toHaveText('Paid in one payment, $3,000, when you sign the agreement.');
+    await page.unroute('**/functions/v1/presence/**');
+    await serve(page, { view: () => inParts({ proposal: { ...PROPOSAL, status: 'accepted', schedule: whole }, contract: AGREEMENT_SIGNED, deposit: { ...DEPOSIT_READY, amount_cents: 300000 } }) });
+    await open(page);
+    await expect(page.locator('#step-pay h3')).toHaveText('Your payment');
+    await expect(page.locator('#step-pay')).not.toContainText(/deposit|Part 1/);
+  });
+
   test('signed by both, with Part 1 of 3 to pay and when the rest come', async ({ page }) => {
     const both = { ...AGREEMENT_SIGNED, signer_email: 'sam@example.com', countersigned_name: 'Alex Rivera', countersigned_title: 'Owner', countersigned_at: AGREEMENT_SIGNED.signed_at, pdf_url: PDF };
     await serve(page, { view: () => inParts({ proposal: { ...PROPOSAL, status: 'accepted', schedule: PARTS }, contract: both, deposit: { ...DEPOSIT_READY, amount_cents: 170000 }, client: CLIENT, studio_signer: SIGNER }) });

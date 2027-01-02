@@ -82,8 +82,26 @@ test.describe('item 31 — Customers: saved views, columns, pick and act', () =>
     await page.getByLabel('Select Acme Bakery').check();
     await page.getByLabel('Select Zeta Gym').check();                                   // Zeta has no email: left out
     await page.getByRole('region', { name: 'Selected customers' }).getByRole('button', { name: 'Send an update' }).click();
+    // sales item 616: whoever is left out is named, and nothing goes on without a yes
+    const ask = page.getByRole('group', { name: 'Zeta Gym has no email address, so they’re left out. Go on with the other one?' });
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    expect(listBody).toBeNull();
+    await page.getByRole('region', { name: 'Selected customers' }).getByRole('button', { name: 'Send an update' }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await ask.getByRole('button', { name: 'Go on' }).click();
     await expect(page).toHaveURL(/\/broadcasts\.html\?list=list-0042$/);
     expect(listBody).toEqual({ name: '', people: [{ email: 'a@acme.example', name: 'Acme Bakery' }] });
+  });
+
+  test('an email that couldn’t be read is said so, never “no email” (sales item 616)', async ({ page }) => {
+    await pinTable('dds-display:customers')(page);
+    await installApp(page, { api: { '/studio/customers': { data: [{ ...CUSTOMERS.data[0], email: '', email_unread: true }, CUSTOMERS.data[2]] } } });
+    await page.goto('/customers.html');
+    await expect(page.locator('tr', { hasText: 'Acme Bakery' }).locator('[data-col="email"]')).toHaveText('couldn’t load');
+    await expect(page.locator('tr', { hasText: 'Zeta Gym' }).locator('[data-col="email"]')).toHaveText('—');
+    await page.getByLabel('Select Acme Bakery').check();
+    await page.getByRole('region', { name: 'Selected customers' }).getByRole('button', { name: 'Send an update' }).click();
+    await expect(page.locator('.dds-toast', { hasText: 'We couldn’t load their email addresses just now. Refresh to try again.' })).toBeVisible();
   });
 });
 

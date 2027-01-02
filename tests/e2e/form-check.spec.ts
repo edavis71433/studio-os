@@ -148,7 +148,30 @@ test.describe('the Inbox’s Spam filter', () => {
     await held.click();
     await expect(page.locator('#rpane')).toContainText('It was full of web links.');
     await page.getByRole('button', { name: 'Not spam' }).click();
-    await expect.poll(() => notSpam).toEqual([{ spam: false }]);
+    await expect.poll(() => notSpam).toEqual([{ spam_seen: true }, { spam: false }]);   // builder item 1442: the list was looked at, then Not spam
     await expect(rows.getByRole('option').filter({ hasText: 'Rank Booster' })).toHaveCount(0);
+  });
+
+  test('Home says something went to Spam this week, and its link opens the list on it; Done clears the line (builder item 1442)', async ({ page }) => {
+    const posts: unknown[] = [];
+    await openSpam(page, posts);
+    const line = { key: 'spam:s1', kind: 'spam', site_id: null, client_id: null, name: 'Your website', what: '1 message went to Spam this week', when: 'Nobody was emailed about it', verb: 'Have a look', href: '/inbox.html#enquiries?show=spam', since: '2026-07-13T00:00:00Z', clear: { kind: 'spam', site_id: null, ids: ['l-7'] } };
+    await page.route('**/functions/v1/presence/agency/needs-you**', (route) => answer(route, 200, { data: { total: 1, more: 0, partial: false, own_site: true, empty_line: '', next_by_site: {}, rest: [], rows: [line] } }));
+    await page.goto('/agency.html');
+    const row = page.locator('#needs .row').filter({ hasText: 'Your website' });
+    await expect(row).toContainText('1 message went to Spam this week · Nobody was emailed about it');
+    await row.getByRole('link', { name: /Have a look/ }).click();
+    const rows = page.locator('#rows');
+    await expect(rows.getByRole('option').filter({ hasText: 'Rank Booster' })).toBeVisible();
+    await expect(page.locator('#efilt [data-ef="spam"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => posts).toEqual([{ spam_seen: true }]);   // looking at the list is what clears the line, told once
+    await page.goto('/agency.html');
+    // on a phone the line keeps only its verb, and Done is in "Go through them"
+    if ((page.viewportSize()?.width || 0) < 768) {
+      await page.getByRole('button', { name: 'Go through them' }).click();
+      await page.getByRole('button', { name: 'Mark done' }).click();
+    } else await page.getByRole('button', { name: 'Done: Your website' }).click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1]).toMatchObject({ spam_seen: true });
   });
 });

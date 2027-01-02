@@ -486,7 +486,7 @@
       + '<p class="cd-what">They leave Customers and Contacts, with their project and its messages. Their invoices stay in Invoices, as money records always do.' + dealsStay(c.open_deals) + '</p>'
       + (hasSite ? '<fieldset id="cd-site"><legend>Their ' + what + '</legend>'
         + '<label class="cd-opt"><input type="radio" name="cdsite" value="trash"' + (canTrash ? ' checked' : ' disabled') + '><span><strong>Move it to the Trash</strong><span>'
-        + (canTrash ? 'It leaves Sites' + (w.live ? ' and goes offline' : '') + '. You can restore it from the Trash on Sites for 90 days.' : 'Only someone who looks after your clients’ sites can move one to the Trash.') + '</span></span></label>'
+        + (canTrash ? 'It leaves Sites' + (w.live ? ' and goes offline' : '') + '. You can restore it from the Trash on Sites for 90 days.' + esc(w.trash_note || '') : 'Only someone who looks after your clients’ sites can move one to the Trash.') + '</span></span></label>'
         + '<label class="cd-opt"><input type="radio" name="cdsite" value="keep"' + (canTrash ? '' : ' checked') + '><span><strong>Keep it on Sites</strong><span>It stays as it is, and you keep looking after it without a customer.</span></span></label>'
         + '</fieldset>' : (w.in_trash ? '<p class="cd-what">Their website is already in the Trash on Sites.</p>' : ''))
       + '<p class="cd-note">' + CLOCK + '<span id="cd-back">Changed your mind? Bring them back from Recently deleted for 30 days' + (hasSite && canTrash ? ', and their ' + what + ' with them' : '') + '.</span></p>'

@@ -29,7 +29,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows, ReadFailed, isReadFailed } from '../lib/db.ts';
 import { isPossibleDuplicate, sameName } from '../crm/dedupe.ts';
-import { loadCustomerNames } from '../lib/customer_names.ts';
+import { customerEmail, loadCustomerNames } from '../lib/customer_names.ts';
 import { validEmail, attachOwnerLogin, findClientByEmail } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -112,7 +112,8 @@ async function elsewhereAddress(ws: Watched): Promise<string> {
  *  shows on Sites as it always did. */
 async function markPortalOnly(agencyId: string, siteId: string, portalOnly: boolean): Promise<void> {
   if (!UUID_RE.test(String(agencyId)) || !UUID_RE.test(String(siteId))) return;
-  await svc(`presence_agency_clients?site_id=eq.${siteId}&agency_id=eq.${agencyId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ portal_only: portalOnly }) }).catch(() => null);
+  const mark = () => svc(`presence_agency_clients?site_id=eq.${siteId}&agency_id=eq.${agencyId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ portal_only: portalOnly }) }).catch(() => null);
+  if (!(await mark())?.ok) await mark();   // sales item 587: once more, so one hiccup doesn't put a portal on Sites
 }
 
 // ═══ Save: the customer and nothing else ═══════════════════════════════════════════
@@ -275,8 +276,9 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     open_deals: openDeals,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
     website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed',
+      trash_note: (await import('../lib/trash_words.ts')).trashTellsWords(ws, client),   // builder item 1389
       moving_from: website === 'ours' && elsewhere && !sameSiteName(ws?.custom_domain, elsewhere) ? elsewhere : null },
-    portal: { state: portalState, email: gone ? '' : pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null,
+    portal: { state: portalState, email: gone ? '' : pp?.email || customerEmail(client, person?.email), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null,
       gets_email: !gone && !!String(client.email || '').trim() },   // sales item 466: what a project sends goes to this address alone (lib/service_bridge.ts), never to a contact's
     offers: { ...customerOffers(website, portalState, gone ? 'closed' : leaving), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
@@ -460,13 +462,23 @@ export async function handleCustomerInvite(req: Request, site: SiteRow, principa
   // Builder item 615's follow-up: it is no website, so it is marked portal-only (0394): Sites leaves it
   // out, and it doesn't count against the plan's sites, so a full plan doesn't stop an invite.
   let ws = await siteOfClient(clientId);
-  const am = await studioMember(principal).catch(() => null);
-  if (!ws) {
+  const am = await studioMember(principal, { stopOnFail: true });   // sales item 587: a team that couldn't be read isn't "no studio", which left the portal off its list
+  // Sales item 587: a press that stopped partway leaves the workspace half made, and any row that was there counted as a
+  // finished one. So each of its steps that isn't done is done now; all of them only fill in what is missing. A website's own
+  // workspace is left alone: only one without a website is made here
+  if (!ws || ws.status === 'provisioning' && ws.edition === 'monitor') {
     const prov = await provisionForSignup({ clientId, businessName: String(client.name || person?.name || email), plan: 'business_os_only', patch: { status: 'active' } as any, actorEmail: principal.email });
     if (!prov.ok || !prov.siteId) return json({ error: prov.error || 'provision_incomplete', message: 'We couldn’t get their portal ready just now — please try again.' }, 502, cors);
-    if (am && (await claimPortfolioSite(am.agency_id, prov.siteId, email).catch(() => 'failed')) === 'linked') await markPortalOnly(am.agency_id, prov.siteId, true);
-    await linkCustomerSite(site.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
     ws = await siteOfClient(clientId);
+    if (!ws || ws.status === 'provisioning') return json({ error: 'provision_incomplete', message: 'We couldn’t get their portal ready just now — please try again.' }, 502, cors);   // its last step didn't land
+  }
+  const portalWs = ws.edition === 'monitor' ? ws.id : '';
+  if (portalWs && !links.some((l) => l.customer_site_id === portalWs)) {
+    const claim = () => am ? claimPortfolioSite(am.agency_id, portalWs, email).catch(() => 'failed') : Promise.resolve('');
+    let listed = await claim();
+    if (listed === 'failed') listed = await claim();   // its answer was lost: asked once more, so it is on the studio's list whichever it was
+    if (am && (listed === 'linked' || listed === 'already') && !(await elsewhereAddress(ws))) await markPortalOnly(am.agency_id, portalWs, true);
+    await linkCustomerSite(site.id, clientId, portalWs);   // builder item 615: the links, the deal and its invoices
   }
   const login = await attachOwnerLogin(clientId, email, String(person?.name || client.name || ''));
   if (!login.ok) { const [status, message] = INVITE_REFUSED[login.error]; return json({ error: login.error, message }, status, cors); }

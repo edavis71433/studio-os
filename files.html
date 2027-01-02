@@ -1951,14 +1951,24 @@ function askRepeats(list){
     dlg.showModal();setTimeout(()=>skip.focus(),20);
   });
 }
+// builder item 1404: a photo over 10 MB, or an iPhone's own kind, was refused here while the editor made it smaller. The
+// same step (photo-shrink.js, loaded with the first one) does it here: { file } to send, or { say }, what to do instead.
+const PHOTO_MAX=10*1024*1024,isPhotoKind=(f)=>/^image\/(jpeg|png|webp|hei[cf](-sequence)?)$/i.test(f.type)||(!f.type&&/\.hei[cf]$/i.test(f.name));
+let photoStep=null;
+async function fitPhoto(file){
+  if(!isPhotoKind(file)||(/^image\/(jpeg|png|webp)$/.test(file.type)&&file.size<=PHOTO_MAX))return {file,made:''};
+  photoStep=photoStep||new Promise((res,rej)=>{const s=document.createElement('script');s.src='/photo-shrink.js?v=1';s.onload=()=>res(window.ddsPhoto);s.onerror=()=>{photoStep=null;s.remove();rej(new Error('load'));};document.head.appendChild(s);});
+  try{return await (await photoStep).ready(file,PHOTO_MAX);}catch(_){return {say:`“${file.name}” didn’t upload. Check your connection, then add it again.`};}
+}
 async function uploadFiles(files){
   // Count what actually landed — the summary toast tells the truth ("Uploaded N ·
   // M failed"), instead of the old unconditional "Uploaded" over any failures.
-  let ok=0,fail=0,firstErr='',skipped=0,openAfter='';
+  let ok=0,fail=0,firstErr='',skipped=0,openAfter='',made=0,sayWhy='';
   const target=S.col==='folder'?S.folder:'';   // item 56: a file added inside a folder lands in it
   // item 115: look every file up first, so ONE question covers the batch
   const prep=[];
-  for(const file of files){const dims=await dimsOf(file);const hash=await fileHash(file);prep.push({file,dims,hash,match:await repeatOf(file,dims,hash)});}
+  if([...files].some(f=>f.size>PHOTO_MAX&&isPhotoKind(f)))toast('Making a big photo smaller…');
+  for(const one of files){const fit=await fitPhoto(one);if(!fit.file){fail++;sayWhy=sayWhy||fit.say;continue;}if(fit.made)made++;const file=fit.file;const dims=await dimsOf(file);const hash=await fileHash(file);prep.push({file,dims,hash,match:await repeatOf(file,dims,hash)});}
   let todo=prep;
   const reps=prep.filter(x=>x.match);
   if(reps.length){
@@ -1992,12 +2002,14 @@ async function uploadFiles(files){
   if(away)S.client='studio';
   const whereNote=away?`. ${ok===1?'It went':'They went'} to your studio’s own files, not ${away}’s, so Studio is showing.`:'';
   toast(fail
-    ?(ok?`Uploaded ${ok} · ${fail} failed${skipNote}${whereNote}`:(firstErr||'Uploads failed — nothing was added'))
-    :ok?`Uploaded ${ok} file${ok===1?'':'s'}${skipNote}${whereNote}`
+    ?(ok?`Uploaded ${ok} · ${fail} failed${skipNote}${whereNote}${sayWhy?'. '+sayWhy:''}`:(sayWhy||firstErr||'Uploads failed — nothing was added'))
+    :ok?`Uploaded ${ok} file${ok===1?'':'s'}${made?`, ${made===1?'one':made} made smaller for the web`:''}${skipNote}${whereNote}`
     :skipped?`Nothing new — ${skipped===1?'that file is':'those files are'} already in Files`:`Uploaded ${ok} files`,fail?'err':'ok');
   if(ok)await load();
   if(openAfter)openDetail(openAfter);
 }
+// an iPhone or iPad isn't told that its own kind is welcome: it hands over a JPEG then, and an older one can't open that kind in a page (builder item 1404)
+if(!(navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent)))for(const i of ['picker','replacer'])$(i).accept+=',image/heic,image/heif,.heic,.heif';
 $('picker').onchange=(e)=>{const f=[...e.target.files];e.target.value='';if(f.length)uploadFiles(f);};
 // builder item 737 (review Dec 13, 21 #7a): Replace showed nothing while it worked and said nothing if the
 // upload dropped. It says it is replacing, one at a time, and a dropped upload says nothing was replaced.
@@ -2014,6 +2026,7 @@ $('replacer').onchange=async(e)=>{
   finally{REPLACING=false;}
 };
 async function replaceWith(old,file){
+  const fit=await fitPhoto(file);if(!fit.file){toast(fit.say,'err');return;}file=fit.file;   // builder item 1404
   const isDoc=file.type==='application/pdf';const dims=await dimsOf(file);
   // builder item 854: a photo still under its old file name takes the new one's, unless a camera gave it; words someone wrote stay. The panel says to check what stayed
   const fresh=String(file.name||'').replace(/\.[a-z0-9]+$/i,'').trim(),title=titleOf(old);
@@ -2031,7 +2044,7 @@ async function replaceWith(old,file){
 // drag & drop
 ['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,(e)=>{if(!S.canEdit)return;e.preventDefault();const d=$('drop');if(d)d.classList.add('on');}));
 ['dragleave','drop'].forEach(ev=>document.addEventListener(ev,(e)=>{if(e.relatedTarget&&ev==='dragleave')return;const d=$('drop');if(d&&(ev==='drop'||e.clientX<=0))d.classList.remove('on');}));
-document.addEventListener('drop',(e)=>{if(!S.canEdit)return;e.preventDefault();const d=$('drop');if(d)d.classList.remove('on');if(document.querySelector('dialog[open]'))return;   /* a file dropped on the photo editor (or a question) isn't an upload */const f=[...(e.dataTransfer.files||[])].filter(x=>/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(x.type));if(f.length)uploadFiles(f);});
+document.addEventListener('drop',(e)=>{if(!S.canEdit)return;e.preventDefault();const d=$('drop');if(d)d.classList.remove('on');if(document.querySelector('dialog[open]'))return;   /* a file dropped on the photo editor (or a question) isn't an upload */const f=[...(e.dataTransfer.files||[])].filter(x=>x.type==='application/pdf'||isPhotoKind(x));if(f.length)uploadFiles(f);});
 $('scrim').onclick=closeDetail;
 // Bug hunt D9: Escape closes one thing at a time. While a question, the photo editor or a
 // menu of the shell's is open, the key is theirs and the open file stays where it is.

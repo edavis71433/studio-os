@@ -26,7 +26,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('three parts, cleaned', n3.ok && n3.parts.length === 3 && n3.parts[1].date === '2026-12-15' && n3.parts[2].when === 'done');
   const bad = (raw) => { const r = normalizeSchedule(raw); return r.ok ? '' : r.error; };
   ok('they must add up to 100', bad([{ pct: 50, when: 'sign' }, { pct: 40, when: 'done' }]) === 'The parts add up to 90%. Make them 100%.');
-  ok('two to six parts, whole percents', /two parts or more/.test(bad([{ pct: 100, when: 'sign' }])) && /up to 6 parts/.test(bad(Array.from({ length: 7 }, () => ({ pct: 10, when: 'done' })))) && /whole percent/.test(bad([{ pct: 50.5, when: 'sign' }, { pct: 49.5, when: 'done' }])) && MAX_PARTS === 6);
+  ok('two to six parts, whole percents', /two parts or more/.test(bad([{ pct: 100, when: 'done' }])) && /up to 6 parts/.test(bad(Array.from({ length: 7 }, () => ({ pct: 10, when: 'done' })))) && /whole percent/.test(bad([{ pct: 50.5, when: 'sign' }, { pct: 49.5, when: 'done' }])) && MAX_PARTS === 6);
   ok('only the first part is paid when they sign', /Only the first part/.test(bad([{ pct: 50, when: 'done' }, { pct: 50, when: 'sign' }])));
   ok('a dated part needs a date, in order; "days after" needs 1–365', /Pick a date/.test(bad([{ pct: 50, when: 'sign' }, { pct: 50, when: 'date' }])) && /dated before/.test(bad([{ pct: 30, when: 'date', date: '2026-12-15' }, { pct: 70, when: 'date', date: '2026-12-01' }])) && /how many days/.test(bad([{ pct: 50, when: 'sign' }, { pct: 50, when: 'days', days: 0 }])));
   ok('amounts: the last part takes what rounding left', JSON.stringify(scheduleAmounts(n3.parts, 480001)) === JSON.stringify([163200, 158400, 158401]) && scheduleAmounts(n3.parts, 480001).reduce((a, b) => a + b, 0) === 480001);
@@ -48,8 +48,8 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('packed and read back', splitLineItems(packed).meta.schedule.length === 2 && packed.length === 2);
   ok('one payment adds no meta', packLineItems([{ label: 'Design', qty: 1, unit_cents: 1 }], { schedule: null }).length === 1);
   const sales = read('supabase/functions/presence/routes/sales.ts');
-  ok('create: the editor\'s parts, else the template\'s; bad parts are refused', /const sch = normalizeSchedule\(b\.schedule !== undefined \? b\.schedule : \(tplMeta\.schedule \?\? null\)\);/.test(sales) && /if \(!sch\.ok\) return json\(\{ error: 'validation', message: sch\.error \}, 422, cors\);/.test(sales));
-  ok('revise: the prior\'s parts unless changed', /normalizeSchedule\(b\.schedule !== undefined \? b\.schedule : \(priorSplit\.meta\.schedule \?\? null\)\)/.test(sales));
+  ok('create: the editor\'s parts, else the template\'s; bad parts are refused', /const sch = offeredSchedule\(b\.schedule !== undefined \? b\.schedule : \(tplMeta\.schedule \?\? null\)\);/.test(sales) && /if \(!sch\.ok\) return json\(\{ error: 'validation', message: sch\.error \}, 422, cors\);/.test(sales));
+  ok('revise: the prior\'s parts unless changed', /offeredSchedule\(b\.schedule !== undefined \? b\.schedule : \(priorSplit\.meta\.schedule \?\? null\)\)/.test(sales));
   ok('templates keep the parts and the terms; using one brings them', /body = t\.body; line_items = packLineItems\([^\n]*schedule: sp\.meta\.schedule \?\? null \}\);/.test(sales) && /terms: b\.terms !== undefined \? b\.terms : String\(t\.body \|\| ''\)/.test(sales));
   ok('the agreement\'s send makes part 1 the deposit, from the proposal it goes with; parts with no signing part make none', /const plan = await proposalSchedule\(site\.id, dealId, false, contract, going\)\.catch\(\(\) => 'unread' as const\);\s*if \(plan === 'unread'\) return \{ mint: false, unread: true \};[^\n]*\s*const first = plan \? signingPart\(plan\.parts, plan\.total_cents\) : null;/.test(sales) && /if \(plan \? !first : !\/deposit\/i\.test\(String\(contract\.body \|\| ''\)\)\) return \{ mint: false,/.test(sales));
   ok('the proposal it goes with: accepted, else the newest sent or drafted (not superseded)', /list\.find\(\(x: any\) => x\.status === 'accepted'\) \|\| \(acceptedOnly \? null : \(list\.find\(\(x: any\) => x\.status === 'sent'\) \|\| list\.find\(\(x: any\) => x\.status === 'draft'\)\)\)/.test(sales) && /\.filter\(\(x: any\) => !splitLineItems\(x\.line_items\)\.meta\.superseded_by\)/.test(sales));
@@ -76,7 +76,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   const cases = [[{ pct: 34, when: 'sign' }, { pct: 33, when: 'days', days: 30 }, { pct: 33, when: 'done' }], [{ pct: 50, when: 'date', date: '2027-03-01' }, { pct: 50, when: 'days', days: 1 }]];
   ok('pipeline.html mirrors the amounts and the words', cases.every((c) => JSON.stringify(mirror.schedAmounts(c, 123457)) === JSON.stringify(scheduleAmounts(c, 123457)) && c.every((p) => mirror.partWhen(p) === partWhen(p))));
   const presets = pipe.match(/const PAY_PRESETS=(\{.*?\});/);
-  ok('pipeline.html: the ready-made splits are the same', !!presets && JSON.stringify(Function('return ' + presets[1])()) === JSON.stringify({ half: presetSchedule('half'), thirds: presetSchedule('thirds') }));
+  ok('pipeline.html: the ready-made splits are the same', !!presets && JSON.stringify(Function('return ' + presets[1])()) === JSON.stringify({ all: presetSchedule('all'), half: presetSchedule('half'), thirds: presetSchedule('thirds') }));
   ok('pipeline.html: Save sends the parts, checked first; a template fills the editor', /if\(PARTS&&partsSum\(\)!==100\)\{toast\('The parts add up to '/.test(pipe) && /body\.schedule=collectSchedule\(\);if\(TPL_ID&&!rev&&!edit\)body\.template_id=TPL_ID;/.test(pipe) && /data-tpl-fill=/.test(pipe));
 }
 
@@ -148,7 +148,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   const grab = (re) => { const m = pipe.match(re); if (!m) throw new Error('not found: ' + re); return m[0]; };
   const src = [/function schedAmounts\(parts,total\)\{.*?\n/s, /const HALF_PASSAGES=.*?\n/s, /const HALF_AND_HALF_RE=.*?\n/s, /function partPhrases\(p\)\{.*?\n/s, /function partsPassages\(parts,totalCents\)\{.*?\n.*?\n/s, /function partsIntoAgreement\(text,parts,totalCents\)\{.*?\n/s, /const docMoney=.*?\n/s].map(grab).join('');
   const mirror = new Function(src + 'return { partsIntoAgreement };')();
-  const cases = [thirds, presetSchedule('half'), [{ pct: 60, when: 'date', date: '2026-12-15' }, { pct: 40, when: 'days', days: 1 }], [{ pct: 25, when: 'sign' }, { pct: 25, when: 'date', date: '2027-01-02' }, { pct: 25, when: 'days', days: 45 }, { pct: 25, when: 'done' }]];
+  const cases = [thirds, presetSchedule('half'), presetSchedule('all') || [], [{ pct: 60, when: 'date', date: '2026-12-15' }, { pct: 40, when: 'days', days: 1 }], [{ pct: 25, when: 'sign' }, { pct: 25, when: 'date', date: '2027-01-02' }, { pct: 25, when: 'days', days: 45 }, { pct: 25, when: 'done' }]];
   let drift = '';
   for (const k of keys) for (const c of cases) for (const total of [480000, 333333, 99]) {
     const s1 = partsIntoAgreement(PKGS[k].body, c, total), s2 = mirror.partsIntoAgreement(PKGS[k].body, c, total);

@@ -133,7 +133,7 @@ async function clearHeadsUp(clientId: string | null, s: any, went = false): Prom
 // Sales item 423: a date is done only when its invoice went out, or needs no sending (paid,
 // withdrawn, sent by hand), or the address refused it for good. When an answer is lost or a
 // run is stopped in the middle, the date stays, and the next run goes on from what it finds.
-type SendOutcome = { result: 'sent' | 'paused' | 'stopped' | 'failed' | 'skipped'; invoice_id?: string; emailed?: boolean; reason?: PauseReason };
+type SendOutcome = { result: 'sent' | 'paused' | 'stopped' | 'failed' | 'skipped'; invoice_id?: string; emailed?: boolean; waiting?: boolean; reason?: PauseReason };   // waiting (sales item 631): kept to go later, not gone
 export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId: string | null }): Promise<SendOutcome> {
   const { dealEvent, emailInvoice } = await salesCode();
   // the round read its list before that code came and before the sends ahead of this one: Stop, Pause, Skip or Change pressed since counts
@@ -232,12 +232,13 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
 
   // 4. its email, once: whoever saved the link, and whenever. Another run, or a press on Send, may be writing it this second,
   // and only one of them can
-  let emailed = false, emailFailed = false;
+  let emailed = false, emailFailed = false, waiting = false;
   if (inv.status === 'open' && !inv.processing_since && !inv.first_sent_at) {
     const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
     const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
     const came: SendResult = {}, said: { changed?: boolean; once: boolean; result: SendResult } = { once: true, result: came };
     emailed = await emailInvoice(s.site_id, s.deal_id, String(inv.title), String(inv.stripe_url), Number(inv.amount_cents), inv.id, `This is your ${kind} invoice for ${s.title}.${due}`, said);
+    waiting = emailed && came.state === 'queued';
     // it was written a moment ago by somebody else, who writes it down here too; or the invoice changed meanwhile: this date stays
     if (said.changed || wroteJustNow(came)) return { result: 'skipped', invoice_id: inv.id };
     if (!emailed && (!came.state || whatCame(came) !== 'nobody')) return notOut(inv.id, came.state ? 'unsure' : 'email');   // nobody can tell whether it went, or it may go later
@@ -263,7 +264,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     await clearHeadsUp(ctx.clientId, s, true);
     if (next.status === 'finished') await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'finished', recurring_id: s.id, title: s.title } });
   }
-  return { result: emailFailed ? 'failed' : 'sent', invoice_id: inv.id, emailed };
+  return { result: emailFailed ? 'failed' : 'sent', invoice_id: inv.id, emailed, ...(waiting ? { waiting } : {}) };
 }
 
 // ═══ THE SWEEP (routes/system.ts, every tick) ═══

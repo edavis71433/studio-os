@@ -145,10 +145,24 @@ export async function handleRecordEmailInfo(req: Request, site: SiteRow, cors: R
     track_opens: true,             // sales item 203: this server honours "Tell me when it's opened" (off unless ticked)
     // what the send refuses (a bounce or a spam report); an unsubscribe still lets one written email through
     stopped: sup && sup.reason !== 'opt_out' ? String(sup.reason) : null,
+    ...(sup?.until ? { stopped_words: await restWords(site.id, to, sup.until) } : {}),   // builder item 1380: the box opens with this, and has no Send
     unsubscribed: !!(sup && sup.reason === 'opt_out'),
     as: brand.name, from: sendingFrom(),
     replies: replyTo.toLowerCase().startsWith(`${site.id}@`) ? 'inbox' : 'mailbox', reply_to: replyTo,
   } }, 200, cors);
+}
+
+/** Three emails in a row were refused, so the address rests till then. The button that ends it is on the record of the person
+ *  whose own address it is, and a customer's record shows the address of their account when that is another one. So the button
+ *  is only named to somebody who finds it there. */
+async function restWords(siteId: string, to: { email: string; contact_id: string | null; client_id: string | null }, until: string): Promise<string> {
+  const [{ dayWords }, { studioZone }, own] = await Promise.all([import('../lib/day_in.ts'), import('../lib/studio_clock.ts'),
+    to.contact_id ? svc(`presence_contacts?id=eq.${to.contact_id}&site_id=eq.${siteId}&select=email,client_id&limit=1`).catch(() => null) : null]);
+  const is = (e: unknown) => String(e || '').trim().toLowerCase() === to.email.toLowerCase(), c = own?.ok && Array.isArray(own.json) ? own.json[0] as any : null;
+  const customer = to.client_id || c?.client_id, k = is(c?.email) && customer ? await svc(`clients?id=eq.${customer}&select=email,contact_email&limit=1`).catch(() => null) : null;
+  const shown = k?.ok && Array.isArray(k.json) ? k.json[0] as any : null, at = shown?.contact_email || shown?.email;
+  const theirs = is(c?.email) && (!customer || (!!shown && (!at || is(at))));
+  return `Their mailbox refused the last three emails, so nothing goes to that address until ${dayWords(until, await studioZone(siteId).catch(() => ''))}.${theirs ? ' To write sooner, press Try this address again on their record.' : ''}`;
 }
 
 export async function handleRecordEmail(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -165,6 +179,7 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   // a bounced or spam-reported address is never mailed again (it would hurt every email you send)
   const { suppressionDetail } = await import('./email_infra.ts');
   const sup = await suppressionDetail(to.email, site.id).catch(() => null);
+  if (sup?.until) return json({ error: 'stopped', message: await restWords(site.id, to, sup.until) }, 409, cors);   // builder item 1380
   if (sup && sup.reason !== 'opt_out') return json({ error: 'stopped', message: sup.reason === 'complaint' ? 'They marked an earlier email as spam, so no more email goes to them from here.' : 'Email to that address bounced, so it can’t be sent there. Check the address on their details.' }, 409, cors);
   // a studio writes a handful a day; this only stops a runaway loop
   if (!(await rateAllow(`record-email:${site.id}`, 60, 3600))) return json({ error: 'rate_limited', message: 'That’s a lot of emails in an hour. Try again in a little while.' }, 429, cors);

@@ -25,6 +25,18 @@ r = await say();
 ok('someone with a sign-in and an email: an email went, and the answer says so', r.body.reached === 'email' && net.emails.map((e) => e.to).join() === 'ivy@harbor.example', r.text + JSON.stringify(net.emails));
 ok('…and their record says emails reach them', (await theirs()).gets_email === true);
 
+// builder item 1446: a longer message reached the client cut in the middle of a word, as one block, and said nothing of the rest
+{
+  const list = 'Three things to send me:\n- your logo\n- the opening hours\n- two photos of the shop <front & back>';
+  fresh(); invited(); await say(list);
+  const short = net.emails[0];
+  ok('a message’s lines stay lines in the email, and a short one is whole', short.html.includes('Three things to send me:<br>- your logo<br>- the opening hours<br>- two photos of the shop &lt;front &amp; back&gt;</blockquote>') && !/Read the rest/.test(short.html) && /send me:\n- your logo\n- the opening hours\n/.test(short.text), short.html + short.text);
+  const long = 'The pages are ready for you to look at, one after the other. '.repeat(8) + 'Please do NOT pay the second invoice yet, it has a mistake.';
+  fresh(); invited(); await say(long);
+  const html = net.emails[0].html, quoted = /<blockquote[^>]*>([\s\S]*?)<\/blockquote>/.exec(html)?.[1] || '', words = quoted.replace(/…$/, '');
+  ok('a long one stops at the end of a word with “…”, and says to read the rest in their portal', long.length > 500 && quoted.endsWith('…') && long.startsWith(words) && /^\s/.test(long.slice(words.length)) && words.length > 400 && html.includes('Read the rest in your client portal.') && /client\.html\?project=/.test(html), quoted);
+}
+
 fresh(); invited(); them().email = null;
 r = await say();
 ok('a sign-in and no email on file: it is in their portal', r.body.reached === 'portal' && net.emails.length === 0, r.text);

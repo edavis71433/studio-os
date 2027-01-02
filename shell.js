@@ -947,7 +947,7 @@
       if (!k) { host.innerHTML = '<p class="dm-say">Open their Customer details to email them.</p>'; return; }   // builder item 800: the page's name
       var c = INFO[k];
       if (c && c.r) { draw(c.r); return; }   // read before: drawn at once, so a redraw keeps what's typed
-      if (!c) c = INFO[k] = { p: Promise.resolve(req('/sales/email?' + k)).then(function (r) { if (r && r.ok && r.body && r.body.data) c.r = r; else delete INFO[k]; return r; }, function () { delete INFO[k]; return { ok: false, status: 0, body: {} }; }) };
+      if (!c) c = INFO[k] = { p: Promise.resolve(req('/sales/email?' + k)).then(function (r) { if (r && r.ok && r.body && r.body.data && !r.body.data.stopped) c.r = r; else delete INFO[k]; return r; }, function () { delete INFO[k]; return { ok: false, status: 0, body: {} }; }) };
       host.innerHTML = '<p class="dm-say" role="status">Getting the email ready…</p>';
       c.p.then(function (r) { if (live()) draw(r); });
       function draw(r) {
@@ -961,7 +961,7 @@
         }
         var to = d.to || {}, nm = to.name || to.email || 'them', fn = first(to.name) || nm;
         if (!to.email) { host.innerHTML = '<p class="dm-say">There’s no email address on file for ' + esc3(nm) + '. Add one on their details first.</p>'; return; }
-        if (d.stopped) { host.innerHTML = '<p class="dm-say">' + esc3(d.stopped === 'complaint' ? fn + ' marked an earlier email as spam, so no more email goes to them from here.' : 'Email to ' + to.email + ' bounced, so it can’t be sent there. Check the address on their details.') + '</p>'; return; }
+        if (d.stopped) { host.innerHTML = '<p class="dm-say">' + esc3(d.stopped_words || (d.stopped === 'complaint' ? fn + ' marked an earlier email as spam, so no more email goes to them from here.' : 'Email to ' + to.email + ' bounced, so it can’t be sent there. Check the address on their details.')) + '</p>'; return; }
         var idp = o.idp || ('dm' + mine), v = o.values || {};
         var back = d.replies === 'inbox' ? 'Replies come to your Inbox' : 'Replies go to ' + (d.reply_to || 'your email');
         host.innerHTML = '<form class="dm" novalidate>'

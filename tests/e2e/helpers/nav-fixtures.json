@@ -374,7 +374,7 @@
      "key": "sharing",
      "label": "Sharing & access",
      "href": "/sharing.html",
-     "desc": "Who can sign in — your team, what clients can see, reviewer links.",
+     "desc": "Your team and who else can sign in, and with which role. Reviewer links.",
      "hidden": true
     },
     {

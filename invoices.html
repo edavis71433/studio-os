@@ -319,6 +319,7 @@ function statusChip(i,today){
   if(i.not_sent===true||i.state==='draft')return'<span class="st">Not sent yet</span>';   // sales item 141: a draft is not owed and never overdue
   // sales item 172: the client says they paid another way; reminders pause until Confirm or Not received
   if(i.client_says_paid)return`<span class="st proc">They say they paid</span><br><span class="said">${esc(METHOD[i.client_says_paid.method]||'another way')}${i.client_says_paid.on?' · '+esc(niceDay(i.client_says_paid.on)):''}</span>`;
+  if(i.came_back)return'<span class="st over">Email came back</span>';   // sales item 598
   if(!i.due_date)return'<span class="st">Unpaid</span>';
   const d=dayDiff(i.due_date.slice(0,10),today);
   if(d<0)return`<span class="st over">Overdue ${-d} day${d===-1?'':'s'}</span>`;
@@ -613,7 +614,7 @@ async function sendInvoice(i,btn){
   const b=r.body||{};
   if(b.warning==='link_failed'){toast(b.message||'The payment link didn’t generate. Press Send again.',true);await load();return;}
   if(b.url&&!b.emailed&&navigator.clipboard)navigator.clipboard.writeText(b.url).catch(()=>{});
-  toast(b.double_tap?'Already sent a moment ago'+(b.url?', link copied':''):b.emailed?(b.resent?'Invoice re-sent, emailed to the client':'Invoice sent, emailed to the client'):(b.url?'Nothing was emailed (no email on the contact), so the pay link is copied for you to send':'Invoice sent'));
+  toast(b.double_tap?'Already sent a moment ago'+(b.url?', link copied':''):b.waiting?'The email is waiting to go. We’ll keep trying for a day.':b.emailed?(b.resent?'Invoice re-sent, emailed to the client':'Invoice sent, emailed to the client'):(b.url?'Nothing was emailed (no email on the contact), so the pay link is copied for you to send':'Invoice sent'));
   if(b.ask_reminders&&window.ddsAskReminders)window.ddsAskReminders(scope());   // sales item 166: asked once
   await load();
 }
@@ -650,7 +651,7 @@ async function waiveLateFee(i,btn){
   if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Nothing changed.',true);btn.focus();return;}
   const b=r.body||{};
   let m='The '+fee+' late fee is off '+no+'. It now comes to '+money(b.amount_cents||0)+'.';
-  if(b.resent)m+=' '+(i.first||'They')+' got it again with a fresh pay link.';
+  if(b.resent)m+=b.waiting?' The corrected copy is waiting to go. We’ll keep trying for a day.':' '+(i.first||'They')+' got it again with a fresh pay link.';
   if(b.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';
   if(b.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
   toast(m,b.fresh_link===false||b.link_deactivated===false);
@@ -672,7 +673,7 @@ async function undoPart(i,pid,btn){
   const r=await api('/sales/invoices/'+encodeURIComponent(pid)+'/payment/undo','POST',{});
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t undo it.',true);btn.focus();return;}
   const x=(r.body&&r.body.data)||{};
-  toast(x.invoice_void?'Part payment taken out. '+no.charAt(0).toUpperCase()+no.slice(1)+' stays void, so nothing is due.':'Part payment undone. Its amount is due again on '+no+'.'+(x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on it to make one.':''));
+  toast((x.invoice_void?'Part payment taken out. '+no.charAt(0).toUpperCase()+no.slice(1)+' stays void, so nothing is due.':x.never_off?'Part payment taken out.':'Part payment undone. Its amount is due again on '+no+'.'+(x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on it to make one.':''))+(x.note?' '+x.note:''),!!x.note);
   await load();
 }
 async function undoPayment(i,btn){
@@ -681,7 +682,7 @@ async function undoPayment(i,btn){
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/payment/undo','POST',{});
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t undo it.',true);btn.focus();return;}
   const x=(r.body&&r.body.data)||{};
-  toast('Payment undone: '+no+' is unpaid again.'+(x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on it to make one.':''));
+  toast('Payment undone: '+no+' is unpaid again.'+(x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on it to make one.':'')+(x.note?' '+x.note:''),!!x.note);
   await load();
 }
 // ── sales item 162: change an unpaid invoice (the number is kept) ──
@@ -756,7 +757,7 @@ $('editForm').addEventListener('submit',async(e)=>{
   const b=r.body||{};
   if(!b.changed){toast('Nothing changed.');return;}
   let m='Changed '+(i.number_label||'the invoice')+': '+(b.words||[]).join('; ')+'.';
-  if(b.resent)m+=' Sent again to '+(i.first||'them')+' as corrected.';else if(b.sent_before&&body.resend)m+=' The corrected copy didn’t email; press Resend to send it.';
+  if(b.resent)m+=b.waiting?' The corrected copy is waiting to go. We’ll keep trying for a day.':' Sent again to '+(i.first||'them')+' as corrected.';else if(b.sent_before&&body.resend)m+=' The corrected copy didn’t email; press Resend to send it.';
   if(b.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';
   if(b.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
   toast(m,b.fresh_link===false||b.link_deactivated===false);
@@ -789,7 +790,7 @@ $('backForm').addEventListener('submit',async(e)=>{
   await load();
 });
 function openPay(i,back){
-  PAYING={i,back};
+  PAYING={i,back,press:crypto.randomUUID()};   // sales item 580: this box's own number, so a second press of it never records twice
   $('payWhat').textContent=[i.number_label,i.business||i.person,i.title,money(i.amount_cents)+' due'].filter(Boolean).join(' · ');
   cleanForm($('payForm'));$('payAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);$('payOn').value=ymd();$('payOn').max=ymd();$('payErr').hidden=true;
   // sales item 148: the same box the deal page and the record have; none when there is nobody to email
@@ -806,7 +807,7 @@ $('payForm').addEventListener('submit',async(e)=>{
   const go=$('payGo');go.disabled=true;
   const i=PAYING.i;
   const wantReceipt=!!(i.has_email&&$('payRcpt').checked);
-  const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/payment?today='+ymd(),'POST',{amount_cents:cents,paid_on:$('payOn').value||ymd(),method:$('payHow').value,note:$('payNote').value.trim(),private_note:$('payPrivate').value.trim(),email_receipt:wantReceipt});
+  const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/payment?today='+ymd(),'POST',{press:PAYING.press,due_cents:Math.round(Number(i.amount_cents)||0),amount_cents:cents,paid_on:$('payOn').value||ymd(),method:$('payHow').value,note:$('payNote').value.trim(),private_note:$('payPrivate').value.trim(),email_receipt:wantReceipt});
   go.disabled=false;
   if(!r.ok)return err((r.body&&r.body.message)||'That payment didn’t save. Nothing changed. Try again.');
   $('payDlg').close();

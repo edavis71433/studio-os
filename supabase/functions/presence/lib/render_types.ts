@@ -176,6 +176,9 @@ export interface SnapshotContent {
   // voice is present in the snapshot but marked private — the renderer MUST NOT read it.
 }
 
+/** Builder item 1405: how wide and tall a photo is. The server fills it in for a photo stored without it, so it is nobody's change. */
+export const isPhotoSize = (o: Record<string, unknown>, k: string): boolean => (k === 'width' || k === 'height') && !!o.variants;
+
 /** Upgrade any pre-M7 snapshot content in place: `location` scalar → `locations` list.
  *  Deterministic and idempotent; lets retained staging-era snapshots stay viewable.
  *  Also guarantees every section exists (degenerate pre-contract snapshots are

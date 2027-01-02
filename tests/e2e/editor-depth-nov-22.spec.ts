@@ -430,7 +430,7 @@ test.describe('317: photos by the batch', () => {
       const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'));
       const f = new File([blob], 'big.png', { type: 'image/png' });
       const w = window as unknown as Win;
-      const r = (await w.dcShrinkPhoto(f)) as { width: number; height: number; mime: string; shrunk: boolean };
+      const r = (await (await w.dcPhotoStep()).shrink(f)) as { width: number; height: number; mime: string; shrunk: boolean };
       return { width: r.width, height: r.height, mime: r.mime, shrunk: r.shrunk, words: [w.photoWords('fresh-pasta_basil.jpg'), w.photoWords('IMG_1234.HEIC'), w.photoWords('Screenshot 2026-11-22.png')] };
     });
     expect(out).toEqual({ width: 2400, height: 1200, mime: 'image/png', shrunk: true, words: ['Fresh pasta basil', 'Photo', 'Photo'] });

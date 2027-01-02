@@ -1564,7 +1564,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const nextP = own ? readNextJobs(own.id, today || now.slice(0, 10), now) : Promise.resolve(null);
     const shortP = own ? import('./plans_short.ts').then((m) => m.readPlansShort(own.id)).catch(() => null) : Promise.resolve(null);   // sales item 374
     const draftsP = own ? import('../routes/drafts.ts').then((m) => m.draftsForHome(own, member.agency_id)).catch(() => null) : Promise.resolve(null);   // sales item 210
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, spamRows, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1583,6 +1583,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       ids.length ? svc(`presence_scheduled_publishes?${IN}&status=eq.pending&kind=eq.publish&fired_at=is.null&select=site_id,scheduled_for,created_at&order=scheduled_for.asc&limit=500`).catch(swallow) : none,
       ids.length ? svc(`presence_locations?${IN}&select=site_id,timezone&limit=1000`).catch(swallow) : none,
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
+      homeReach(member.role) === 'full' ? import('../lib/spam_week.ts').then((m) => m.spamThisWeek([...ids, ...(own ? [String(own.id)] : [])])).catch(() => []) : [],   // builder item 1442
       readNotify(own?.id),
     ]);
     const rowsOf = <T,>(q: { ok: boolean; json: unknown }): T[] => (q.ok && Array.isArray(q.json) ? (q.json as T[]) : []);
@@ -1696,7 +1697,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; body?: string; created_at: string }>(remQ).map((r) => ({ period: r.period, body: r.body, at: r.created_at })),
       drafts: drafts?.row,
       // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
-      enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
+      enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], spam: spamRows, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: dealWho(d.contact_id, d.converted_client_id) })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
       scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588

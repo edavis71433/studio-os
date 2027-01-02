@@ -77,7 +77,7 @@ export function namePlaces(text: string, name: string): Array<{ at: number; to: 
   return out;
 }
 
-export interface Named { name: string; near: string; by?: 'email' | 'phone number' | 'address' }
+export interface Named { name: string; near: string; by?: 'email' | 'phone number' | 'address' | 'web address' }
 /** Which of `others` a text surely names, each with the words around the first place. Its own client's names and the studio's are never another's, and the longest name is
  *  read first: "Harbor Bakery Downtown" isn't "Harbor Bakery", and the other way round. Pure. */
 export function clientsNamed(text: string, others: string[], own: string[]): Named[] {
@@ -96,15 +96,22 @@ export function clientsNamed(text: string, others: string[], own: string[]): Nam
   return found;
 }
 
-export interface Reach { name: string; emails: string[]; phones: string[]; street: string }
-/** Which other clients a text gives away without their name: by their email, their phone number or their street. Pure. */
+export interface Reach { name: string; emails: string[]; phones: string[]; street: string; webs?: string[] }
+// a mailbox at one of these says nothing about whose it is
+const EVERYBODYS = new Set('gmail.com googlemail.com yahoo.com ymail.com outlook.com hotmail.com live.com msn.com icloud.com me.com mac.com aol.com proton.me protonmail.com comcast.net att.net sbcglobal.net verizon.net cox.net'.split(' '));
+/** The web address in what somebody typed: a website, or an email at a domain of their own. Pure. */
+export function webOf(v: unknown): string {
+  const s = String(v ?? '').trim().toLowerCase(), d = s.replace(/^https?:\/\//, '').replace(/^.*@/, '').replace(/^www\./, '').split(/[/?#:]/)[0];
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) && !EVERYBODYS.has(d) ? d : '';
+}
+/** Which other clients a text gives away without their name: by their email, their phone number, their street or their web address. Pure. */
 export function clientsReached(text: string, others: Reach[]): Named[] {
   const all = String(text || ''), low = all.toLowerCase(), found: Named[] = [], calls = new Map<string, [number, number]>();
   for (const m of all.matchAll(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g)) calls.set(m[0].replace(/\D/g, '').slice(-10), [m.index!, m.index! + m[0].length]);
   const at = (what: string): [number, number] | null => { const w = flat(what).toLowerCase(); if (!w || !low.includes(w)) return null; const m = whole(esc(w)).exec(all); return m ? [m.index, m.index + m[0].length] : null; };
   for (const o of others) {
-    const e = o.emails.map(at).find(Boolean), p = o.phones.map((x) => calls.get(String(x || '').replace(/\D/g, '').slice(-10).padStart(10, '-'))).find(Boolean), s = /\d/.test(o.street) && flat(o.street).length > 7 ? at(o.street) : null;
-    const hit = e || p || s; if (hit) found.push({ name: o.name, near: around(all, hit[0], hit[1]), by: e ? 'email' : p ? 'phone number' : 'address' });
+    const e = o.emails.map(at).find(Boolean), p = o.phones.map((x) => calls.get(String(x || '').replace(/\D/g, '').slice(-10).padStart(10, '-'))).find(Boolean), s = /\d/.test(o.street) && flat(o.street).length > 7 ? at(o.street) : null, w = (o.webs || []).map(at).find(Boolean);   // sales item 611: and their website
+    const hit = e || p || s || w; if (hit) found.push({ name: o.name, near: around(all, hit[0], hit[1]), by: e ? 'email' : p ? 'phone number' : s ? 'address' : 'web address' });
   }
   return found;
 }

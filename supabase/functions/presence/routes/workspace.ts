@@ -33,7 +33,7 @@ import { replySide } from '../lib/message_side.ts';
 import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
 import { clearNotice, heldUpdateOf } from '../lib/notice.ts';
 import { settledUpdates } from '../lib/update_held.ts';
-import { dealOfPeriod, withDeals } from '../lib/notice_deal.ts';   // sales item 482
+import { backOf, dealOfPeriod, withDeals } from '../lib/notice_deal.ts';   // sales item 482
 import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the drawing code, for the editor's count alone
 const { unfinishedSectionsOf } = lazyRoutes(() => import('../lib/unfinished.ts'));
 import { healSupportOwners } from '../lib/service_bridge.ts';
@@ -527,6 +527,9 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null; deal_id
   // sales item 482: any other line that would open the whole Pipeline opens the deal it is about, at its Billing (its
   // plan, invoices, proposals and estimates are there); a no to a proposal, and an email that couldn't go, open the deal
   if (n.kind === 'invoice_void_paid' && String(n.period || '').startsWith('trashbill:')) return '/sites.html';   // sales item 482: a site in the Trash
+  // sales item 598: an email that came back opens that person's record
+  const came = n.kind === 'email_not_sent' ? backOf(n.period) : null;
+  if (came) return came.deal ? `/crm.html?deal=${came.deal}${came.invoice ? '&tab=billing' : ''}` : came.contact ? `/crm.html?contact=${came.contact}` : '/customers.html';
   const about = base === '/pipeline.html' ? n.deal_id || dealOfPeriod(n.period) : '';
   if (about) return `${base}?deal=${about}${/^(?:deal|declined|remindfail):/i.test(String(n.period || '')) ? '' : '&dtab=billing'}`;
   return base;
@@ -576,6 +579,7 @@ export const STUDIO_WEBSITE_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'search_setup', 'domain_expiry', 'publish_failed', 'connection_expired', 'site_down', 'email_auth', 'apex_drift', 'new_review', 'missing_required', 'client_feedback',
   'site_published', 'traffic_spike',   // item 47: the studio's OWN site's news stays on its Website page; client sites' news reaches the bell through /agency/needs-you
   'auto_reply_ceiling',   // item 391: the same for its automatic replies paused for the day
+  'spam_week',   // builder item 1442: Home has a row of its own for what went to Spam, a website each
   'no_alert_email',   // item 515: no email anywhere for the site's enquiries and bookings (its Website page and the publish check say so)
 ]);
 /** Pure: the feed as the studio sees it at studio level. */
@@ -617,6 +621,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // rebuilt and compared with the live one on every open.
   const unfinishedP: Promise<number | null> = seesFull ? unfinishedSectionsOf(site).catch(() => null) : Promise.resolve(null);
   // builder item 515: who hears about this site's enquiries and bookings, read beside the rest (owner surfaces)
+  const spamP = seesFull ? import('../lib/spam_week.ts').then((m) => m.spamNotice(site.id)).catch(() => null) : null;   // builder item 1442: what went to Spam this week
   const alertP: Promise<string> = seesFull ? import('../lib/service_bridge.ts').then(async (m) => m.siteAlertWarning((await m.siteAlertRecipient(site.id)).via)).catch(() => '') : Promise.resolve('');
   // ONE initial wave: shares + the feed's own queries + every independent
   // owner-only read the sections below consume (bridge links, support requests,
@@ -899,6 +904,8 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     // record), say so: nobody hears about an enquiry or a booking, or only the studio does.
     // Counted live, never stored, gone the moment an email is set.
     const noEmail = await alertP;
+    const spam = await spamP;
+    if (spam) notices.push(spam);
     if (noEmail) notices.push({
       id: 'no-alert-email', kind: 'no_alert_email', period: null, dismissible: false, tier: 'needs_you', priority: true,
       headline: noEmail.split(':')[0],

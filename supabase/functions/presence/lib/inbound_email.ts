@@ -25,7 +25,7 @@ import { UUID_RE } from './uuid.ts';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Control-char strip (keeps \t and \n) + length cap — the platform clean() idiom. */
-const clean = (s: unknown, max = 500): string =>
+export const clean = (s: unknown, max = 500): string =>
   String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
 
 /** The domain part of an email address (lowercased). '' when there is no @. */
@@ -401,8 +401,8 @@ function collectAddresses(v: unknown): Array<{ email: string; name: string }> {
  *  null if it isn't a usable message. from = string | {email}; to/cc = string |
  *  string[] | object[]; html-only bodies are stripped to text; subject capped at
  *  200, body cleaned + capped at 5000. Rejects a message with no sender, or with
- *  neither a subject nor a body. Pure. */
-export function parseInbound(payload: unknown): Inbound | null {
+ *  neither a subject, a body nor one of `files` (builder item 1377, lib/email_files.ts). Pure. */
+export function parseInbound(payload: unknown, files: string[] = []): Inbound | null {
   const p = (payload && typeof payload === 'object') ? payload as any : null;
   if (!p) return null;
   const data = (p.data && typeof p.data === 'object') ? p.data : p;   // {data:{…}} or a bare data object
@@ -420,7 +420,7 @@ export function parseInbound(payload: unknown): Inbound | null {
   else if (typeof data.body === 'string' && data.body.trim()) text = data.body;
   text = clean(text, 5000);
   const message_id = clean(data.message_id ?? data.messageId ?? data['message-id'] ?? headerValue(data.headers, 'message-id'), 300);
-  if (!subject && !text) return null;   // an empty message lands nothing
+  if (!subject && !text && !files.length) return null;   // an empty message lands nothing
   return { message_id, from_email, from_name, to_email, to_emails, subject, text };
 }
 
@@ -462,6 +462,7 @@ export function mergeReceived(envelope: unknown, full: unknown): Record<string, 
   for (const k of ['from', 'to', 'cc', 'subject', 'text', 'html', 'headers', 'message_id', 'authentication']) {
     if (f[k] != null && f[k] !== '') out[k] = f[k];
   }
+  if (Array.isArray(f.attachments) && f.attachments.length) out.attachments = f.attachments;   // builder item 1377
   if (f.authentication && typeof f.authentication === 'object') { delete out.dmarc; delete out.spf; delete out.dkim; }
   return out;
 }

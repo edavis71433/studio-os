@@ -210,7 +210,7 @@ export async function autoRemindOk(kind: DocKind, doc: { id: string; site_id: st
 export async function handleDocumentsList(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
   const read = (k: DocKind) => svc(`${TABLE[k]}?site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[k]}&order=created_at.desc&limit=${DOCS_MAX}`);
-  const [p, e, c, tz] = await Promise.all([read('proposal'), read('estimate'), read('contract'), studioZone(site.id).catch(() => '')]);   // tz: the day an agreement was signed is the studio's
+  const [p, e, c, tz, back] = await Promise.all([read('proposal'), read('estimate'), read('contract'), studioZone(site.id).catch(() => ''), import('../lib/came_back_marks.ts').then((m) => m.cameBackMarks(site.id)).catch(() => null)]);   // tz: the day an agreement was signed is the studio's
   if (!p.ok || !c.ok) return json({ error: 'read_failed', message: 'Your documents couldn’t load just now.' }, 502, cors);
   // sales item 329: a page proposal's lines with the plan its starting package is paid by (a page saved before the fix kept none)
   const props = rows(p).map((x: any) => ({ ...x, line_items: linesWithPlan(x) })), ests = e.ok ? rows(e) : [], cons = rows(c);   // estimates: [] if that read fails, as the deal page does
@@ -250,6 +250,7 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
       amount_cents: price ? price.cents : proposalTotals(x.line_items).total_cents,
       plan: v ? v.plan : price ? price.plan : null, value_cents: v ? v.value_cents : price ? price.value_cents : null,
       state, replaced_by: state === 'replaced' ? (replaced || 'version') : null,
+      ...(state === 'out' && back?.has(`${String(x.deal_id || '').toLowerCase()}:${kind}`) ? { came_back: true } : {}),   // sales item 598: its email came back
       sent_at: x.sent_at || null, opened_at: x.first_viewed_at || null, expires_at: x.expires_at || null,
       decided_at: x.decided_at || x.signed_at || null, ...(x.signed_at ? { signed_on: signedOn(x.signed_at, tz) } : {}), created_at: x.created_at,
       reminded_at: x.reminded_at || null, remind_count: remindCount(x), next_remind_at: (state === 'out' || state === 'opened') ? nextRemindAt(x) : null,

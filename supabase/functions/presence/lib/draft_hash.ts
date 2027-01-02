@@ -18,6 +18,7 @@
 // every save path. If M9's If-Match ever needs to avoid recompute-on-save, a
 // cached column can be added then.)
 import { getTemplate } from './render.ts';
+import { isPhotoSize } from './render_types.ts';
 import { svc } from './db.ts';
 import { readDraftRows, buildSnapshot, DRAFT_TABLES } from './serializer.ts';
 import type { DraftRows, MediaManifestEntry } from './serializer.ts';
@@ -48,16 +49,27 @@ async function sha256Hex(s: string): Promise<string> {
 /** The material that defines a draft's identity: everything a render consumes,
  *  minus the capture timestamp, and minus the map drawn of the address (builder item
  *  749): the server puts that in behind a page that has just been opened, so with it
- *  here the first save after opening was refused as somebody else's change. Pure. */
+ *  here the first save after opening was refused as somebody else's change. And minus how wide
+ *  and tall a photo is (builder item 1405): the scheduled check fills that in, also while
+ *  somebody edits. Pure. */
 export function draftHashMaterial(snapshot: Snapshot): unknown {
   const content = snapshot.content, map = content?.settings?.place_map;
-  return canonicalize({
+  return canonicalize(withoutSizes({
     content: map ? { ...content, settings: { ...content.settings, place_map: undefined } } : content,
     dev_customization: snapshot.dev_customization ?? null,
     template_slug: snapshot.template_slug,
     template_version: snapshot.template_version,
     content_contract_version: snapshot.content_contract_version,
-  });
+  }, []));
+}
+
+/** The same with each photo's width and height left out, and put on `found` in its place. Pure. */
+function withoutSizes(v: unknown, found: unknown[]): unknown {
+  if (Array.isArray(v)) return v.map((x) => withoutSizes(x, found));
+  if (!v || typeof v !== 'object') return v;
+  const o = v as Record<string, unknown>;
+  if (o.variants && (o.width || o.height)) found.push([o.variants, o.width, o.height]);
+  return Object.fromEntries(Object.keys(o).filter((k) => !isPhotoSize(o, k)).map((k) => [k, withoutSizes(o[k], found)]));
 }
 
 /** Deterministic SHA-256 of a snapshot's content (timestamp excluded). Pure over
@@ -66,11 +78,12 @@ export async function computeDraftHash(snapshot: Snapshot): Promise<string> {
   return await sha256Hex(JSON.stringify(draftHashMaterial(snapshot)));
 }
 
-/** The same with that map in it, for a kept copy of the drawn page (lib/preview_cache.ts): a map that has just
- *  been drawn shows at the next preview. The draft's own version when there is no map. */
+/** The same with that map and those sizes in it, for a kept copy of the drawn page (lib/preview_cache.ts): a map that
+ *  has just been drawn, or a size just filled in, shows at the next preview. The draft's own version when there is neither. */
 export async function computeDrawnHash(snapshot: Snapshot): Promise<string> {
-  const map = snapshot.content?.settings?.place_map, hash = await computeDraftHash(snapshot);
-  return map ? await sha256Hex(hash + JSON.stringify(canonicalize(map))) : hash;
+  const map = snapshot.content?.settings?.place_map, hash = await computeDraftHash(snapshot), sizes: unknown[] = [];
+  withoutSizes(canonicalize(snapshot.content), sizes);
+  return map || sizes.length ? await sha256Hex(hash + JSON.stringify(canonicalize([map ?? null, sizes]))) : hash;
 }
 
 /** Builder item 588: the version a draft read had before the posts `ids` were published: the

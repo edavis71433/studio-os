@@ -42,6 +42,10 @@ test.describe('Recently deleted: enquiries come back (builder item 546)', () => 
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/deleted': DELETED } as never });
     await page.goto('/recently-deleted.html');
     await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a project, and a deal with an invoice or a signed agreement, which are kept for the records.');
+    // builder item 1395: a customer's own record stays too, and where somebody who asked to be forgotten is erased
+    await expect(page.locator('.note')).toContainText('A customer’s own record is kept too, with their name, business and email, if they have an email address, a website, a portal or an invoice. If someone asked to be forgotten, erase them in Settings, under Someone asks about their data.');
+    await expect(page.locator('.note').getByRole('link', { name: 'Someone asks about their data' })).toHaveAttribute('href', '/settings.html#personData');
+    await page.screenshot({ path: test.info().outputPath('deleted.png'), fullPage: true });
   });
 });
 

@@ -120,6 +120,7 @@ async function openForm(page: Page, label: string) {
   await openMenu(page);
   await dlg(page).locator('.cr-item', { hasText: label }).click();
   await expect(dlg(page).locator('#dds-cr-title')).toHaveText(label);
+  await expect(dlg(page).locator('input:focus')).toHaveCount(1);   // the form puts the cursor in its first box a moment later: words typed before that land in the wrong one
 }
 const option = (page: Page, text: string) => dlg(page).locator('#cr-who-list [role=option]', { hasText: text });
 

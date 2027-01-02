@@ -981,7 +981,7 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       if (em) {
         const { suppressionDetail } = await import('./email_infra.ts');
         const sup = await suppressionDetail(em, AS || undefined).catch(() => null);
-        if (sup) header = { ...header, email_status: { reason: sup.reason, since: sup.since } };
+        if (sup) header = { ...header, email_status: { reason: sup.reason, since: sup.since, ...(sup.until ? { until: sup.until } : {}), ...(sup.reason === 'bounce' && contactId && normEmail(ct?.email) === normEmail(em) ? { again: contactId } : {}) } };   // item 1380: "Try this address again"
       }
       return header;
     })();

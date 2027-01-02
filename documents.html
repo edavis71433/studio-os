@@ -138,7 +138,8 @@ let SHOW_OLD=false;
 function stateOf(d){
   const est=d.kind==='estimate';
   switch(d.state){
-    case 'out':return ['Out','wait',d.sent_at?'Sent '+niceDay(d.sent_at):''];
+    case 'out':if(d.came_back)return ['Came back','bad','The email didn’t reach them'];   // sales item 598; why is on Home: it isn’t always their address
+      return ['Out','wait',d.sent_at?'Sent '+niceDay(d.sent_at):''];
     case 'opened':return ['Opened','wait',d.opened_at?'Opened '+niceDay(d.opened_at):''];
     case 'accepted':return [est?'Approved':'Accepted','good',d.decided_at?niceDay(d.decided_at):''];
     case 'signed':return ['Signed','good',d.signed_on?ddsDate.short(d.signed_on):d.decided_at?niceDay(d.decided_at):''];

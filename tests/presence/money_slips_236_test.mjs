@@ -189,7 +189,8 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   // back on the invoice, and that write is refused when the fee moved the amount: the fee must not write lines without it
   const paidPart = (o) => invoice({ id: INV2, number: null, title: 'Part payment — Balance at launch', amount_cents: 10000, status: 'paid', paid_at: '2026-11-05T12:00:00Z', paid_method: 'check', payment_for: INV, created_at: '2026-11-05T12:00:00Z', ...o });
   const within = async (lines, when = 'the payment has gone') => {
-    seed({ settings, invoices: [sent({ amount_cents: 90000, due_date: '2026-11-01', lines }), paidPart()] });
+    // (the part came off it, so it was changed then, as the app writes it: an invoice last changed before its part never lost it, sales item 580)
+    seed({ settings, invoices: [sent({ amount_cents: 90000, due_date: '2026-11-01', lines, updated_at: '2026-11-05T12:00:01Z' }), paidPart()] });
     const real = globalThis.fetch; let done = false;
     globalThis.fetch = async (input, init = {}) => {
       const u = String(typeof input === 'string' ? input : input.url), goes = !done && init.method === 'PATCH' && u.includes(`id=eq.${INV2}`);

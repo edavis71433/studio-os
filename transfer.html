@@ -43,8 +43,8 @@
   .err{background:var(--warn-soft);color:var(--warn);border-radius:12px;padding:12px 14px;font-size:13.5px;font-weight:500}
   .ok{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--good-soft);color:var(--good);font-weight:700;font-size:18px}
   label{font-weight:600;font-size:13px}
-  input[type=email]{width:100%;font:inherit;font-size:15px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
-  input[type=email]:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
+  input[type=email],input#cd{width:100%;font:inherit;font-size:15px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+  input[type=email]:focus,input#cd:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
   .also{border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--soft)}.also a{color:var(--p);font-weight:600}
   .spin{width:26px;height:26px;border:3px solid var(--line);border-top-color:var(--p);border-radius:50%;animation:sp .8s linear infinite;margin:24px auto}
   @keyframes sp{to{transform:rotate(360deg)}}
@@ -61,7 +61,7 @@
 // ── Transfer ownership: the page the emails open (builder list item 53, Nov 2026) ─
 // A transfer waits on one person at a time: the owner agrees to a request their
 // studio started, then the new owner accepts. The email's link signs that person in
-// here (the client door's session, 'dds-client-auth', so "Open it" afterwards needs no
+// here, or the code this page emails once the link is used up (the client door's session, 'dds-client-auth', so "Open it" afterwards needs no
 // second sign-in for a studio's client), and GET /transfers says what is waiting on
 // them. Nothing changes until the new owner presses Accept; the server checks every
 // rule again then (routes/site_transfer.ts).
@@ -86,16 +86,34 @@ const hand=(t,toWho)=>`<div class="hand" aria-label="From ${esc(t.owner_name)} t
 
 function signInPanel(note){
   paint(`<h1>Sign in to answer</h1><p>${esc(note||'This page answers a request to hand a website to a new owner. Sign in with the email it was sent to.')}</p>
-    <form id="f" class="row" style="flex-direction:column;gap:8px"><label for="em">Your email</label><input type="email" id="em" autocomplete="email" required><button type="submit" class="pri" id="go">Email me a sign-in link</button></form><p class="foot" id="sent" role="status"></p>`);
+    <form id="f" class="row" style="flex-direction:column;gap:8px"><label for="em">Your email</label><input type="email" id="em" autocomplete="email" required><button type="submit" class="pri" id="go">Email me a code</button></form><p class="foot" id="sent" role="status"></p>`);
   $('f').addEventListener('submit',async(e)=>{e.preventDefault();const em=$('em').value.trim();if(!em)return;$('go').disabled=true;$('sent').textContent='';
     const send=()=>sb.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/transfer.html'+(WANT?'?id='+WANT:'')}});
     // builder item 677 (F252): on its way only when the service took the request, and never whether the address has an account (sign-in-said.js reads its answer)
     const read=(x)=>x&&!(x.status>=400&&x.status<500)?{went:false,message:'That didn’t go through. Check your connection and try again.'}:{went:true};
     const asked=window.ddsSaid?await window.ddsSaid.codeAsked(send):await send().then(r=>read(r&&r.error),read);
-    $('sent').textContent=asked.went?'If '+em+' has an account, a sign-in link is on its way. Open it on this device.':asked.message;$('go').disabled=false;});
+    if(asked.went){codePanel(em,send,asked.wait);return;}
+    $('sent').textContent=asked.message;$('go').disabled=false;});
+}
+// builder item 1363: the emailed code, typed here as on the other sign-in pages. This page took the email's link alone, and a
+// company's mail filter opens that first, which uses it up
+function codePanel(em,ask,wait){
+  paint(`<h1>Check your email</h1><p>If <strong>${esc(em)}</strong> has an account, a code is on its way. Type it below. It works for a short while.</p>
+    <form id="f" class="row" style="flex-direction:column;gap:8px" novalidate><label for="cd">Code from your email</label><input type="text" id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="10" aria-describedby="sent"><button type="submit" class="pri" id="go">Sign in</button></form><p class="foot" id="sent" role="status"></p><div class="row"><button type="button" id="anew">Send a new code</button><button type="button" id="other">Use a different email</button></div>`);
+  const say=(m)=>{$('sent').textContent=m;},rest=(s)=>{const b=$('anew');b.disabled=true;setTimeout(()=>{b.disabled=false;},(s||60)*1000);};
+  rest(wait);$('cd').focus();
+  $('other').addEventListener('click',()=>{signInPanel();$('em').focus();});
+  $('anew').addEventListener('click',async()=>{$('anew').disabled=true;const r=window.ddsSaid?await window.ddsSaid.codeAsked(ask):await ask().then(x=>({went:!(x&&x.error)}),()=>({went:false}));if(!$('cd'))return;
+    say(r.went?'Look for the latest email and type its code.':r.message||'That didn’t go through. Check your connection and try again.');if(r.went)rest(r.wait);else $('anew').disabled=false;$('cd').focus();});
+  $('f').addEventListener('submit',async(e)=>{e.preventDefault();const code=$('cd').value.replace(/\D/g,'');if(code.length<6){say('Type all the digits from your email.');$('cd').focus();return;}
+    $('go').disabled=true;say('');
+    const r=await sb.auth.verifyOtp({email:em,token:code,type:'email'}).catch(x=>({error:x}));
+    const s=r&&!r.error&&r.data&&r.data.session;if(s){enter(s);return;}
+    const unheard=window.ddsSaid?window.ddsSaid.unjudged(r.error):'';   // nobody checked it, so it isn't called wrong
+    say(unheard||'That code didn’t work. It may have expired: check the latest email, or send a new code.');$('go').disabled=false;if(!unheard)$('cd').value='';$('cd').focus();});
 }
 // builder item 191: an account with two-step sign-in on types the code from its app here,
-// after the emailed link; until then the server treats the link's sign-in as signed out
+// after the emailed code; until then the server treats that sign-in as signed out
 function stepPanel(factor){
   paint(`<h1>One more step.</h1><p id="tstHow">This account has two-step sign-in on. Type the 6-digit code from your authenticator app.</p><div id="tstBox"></div><div class="row"><button type="button" class="pri" id="tstGo">Confirm</button></div><p class="foot">Signed in as ${esc(EMAIL)}. Lost or changed your phone? Ask your studio, or whoever sent you this. They check it’s you, then have two-step sign-in turned off.</p>`);
   let busy=false;
@@ -145,6 +163,13 @@ async function answer(t,verb){
   if(verb==='agree'){paint(`<span class="ok" aria-hidden="true">✓</span><h1>Thanks, that’s agreed</h1><p>${esc(d.message||('We’ve emailed '+t.to_email+' to accept. Nothing changes until they do.'))}</p><div class="row"><a class="btn" href="/portal.html">Go to your account</a></div>`);return;}
   paint(`<h1>Done. Nothing changes.</h1><p>${esc(t.business)} stays with its owner.${t.step==='agree'?' Your studio has been told.':''}</p><div class="row"><a class="btn" href="/portal.html">Go to your account</a></div>`);
 }
+/** Signed in, by a code or by a link: what is waiting on them, after the second step where that is on. */
+async function enter(s){
+  TOKEN=s.access_token||'';EMAIL=(s.user&&s.user.email)||'';
+  const due=window.ddsFresh?await window.ddsFresh.stepDue(sb):{};   // item 191
+  if(due.due){stepPanel(due.factor);return;}
+  load();
+}
 async function load(){
   box().innerHTML='<div class="spin" role="status" aria-label="Loading"></div>';
   const r=await api('/transfers');
@@ -161,11 +186,8 @@ async function load(){
 }
 (async function(){
   if(!sb){trouble('Connection problem. Check your internet and refresh this page.');return;}
-  try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||'';EMAIL=(data&&data.session&&data.session.user&&data.session.user.email)||'';}catch(_){TOKEN='';}
-  if(!TOKEN){signInPanel();return;}
-  const due=window.ddsFresh?await window.ddsFresh.stepDue(sb):{};   // item 191
-  if(due.due){stepPanel(due.factor);return;}
-  load();
+  let s=null;try{const{data}=await sb.auth.getSession();s=data&&data.session;}catch(_){}
+  if(s&&s.access_token)enter(s);else signInPanel();
 })();
 </script>
 </body>

@@ -519,12 +519,12 @@ let CUT={queue:0,enq:0,convs:0};   // C15: lists the server cut at its limit —
 // lead_followup notice's href (Oct 2026 audit, gap 2): the reply is one click
 // from the nudge, not two. Read once at boot; openLinkedRow() acts on it. The email about a message
 // on a client's website names that website too (&site=, sales item 444).
-const HASH_LINK=(()=>{const raw=String(location.hash||'').slice(1);const i=raw.indexOf('?'),p=new URLSearchParams(i<0?'':raw.slice(i+1));return {view:i<0?raw:raw.slice(0,i),sel:p.get('sel')||'',site:p.get('site')||''};})();
+const HASH_LINK=(()=>{const raw=String(location.hash||'').slice(1);const i=raw.indexOf('?'),p=new URLSearchParams(i<0?'':raw.slice(i+1));return {view:i<0?raw:raw.slice(0,i),sel:p.get('sel')||'',site:p.get('site')||'',show:p.get('show')||''};})();
 let VIEW=['needs','messages','ok','enquiries','website','support'].indexOf(HASH_LINK.view)>=0?HASH_LINK.view:'everything',SEL='',ACTIVE=-1,COLLAPSED=false,Q='';
 // the Enquiries view's own narrowing (the old Enquiries page's controls):
 // status chip · kind · order. Open = still in play (new, read, replied,
 // converted); Not a fit / archived only under All.
-let EFILTER='open',KIND_F='all',SORT='newest';
+let EFILTER=VIEW==='enquiries'&&HASH_LINK.show==='spam'?'spam':'open',KIND_F='all',SORT='newest';
 // item 140: the Spam chip's rows (what the spam checks held back in the last 30 days), read
 // on first use; null until then. They join ITEMS as queue rows marked spam, which only the
 // Spam chip shows.
@@ -745,7 +745,7 @@ function buildSystem(feed){
   // "A task moved" / "Project started" (the studio's own worklog) stays on the
   // project; a reminder ABOUT a conversation already listed here (support_aging,
   // lead_followup) is not a second row.
-  const DUP_NUDGES=new Set(['website_enquiry','support_aging','lead_followup']);
+  const DUP_NUDGES=new Set(['website_enquiry','support_aging','lead_followup','spam_week']);
   // Sales item 243 (Dec 7): payment news is one row, "Money in this week", in one money format. It was most of
   // the list, a row a payment, in odd words with the amount written two ways. A paid invoice's notice is
   // invoice_paid with a paid:<invoice> period (refunds and won disputes reuse the kind with periods of their
@@ -885,9 +885,9 @@ function wireEnqToolbar(){
   ef.querySelectorAll('[data-ef]').forEach(b=>b.addEventListener('click',()=>{
     EFILTER=b.getAttribute('data-ef');
     ef.querySelectorAll('[data-ef]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});
-    narrowed();
-    if(EFILTER==='spam'&&SPAM===null)loadSpam().then(narrowed);
+    narrowed();wantSpam();
   }));
+  wantSpam();   // builder item 1442: Home's line about Spam opens this view on it (#enquiries?show=spam)
   const kf=$('kindf');kf.addEventListener('change',()=>{KIND_F=kf.value;kf.setAttribute('data-on',KIND_F==='all'?'0':'1');narrowed();});
   const sf=$('sortf');sf.addEventListener('change',()=>{SORT=sf.value;narrowed();});
   $('newEnq').addEventListener('click',openNew);
@@ -1334,12 +1334,17 @@ function siteEnquiryMarked(it,status){
 }
 // item 140: a message the spam checks held back: what it said, why it's in Spam, and
 // Not spam, which brings it back as a new enquiry and stops marking that address.
+let SPAM_GOING=false;
+function wantSpam(){if(EFILTER!=='spam'||SPAM!==null||SPAM_GOING)return;SPAM_GOING=true;loadSpam().then(()=>{SPAM_GOING=false;narrowed();},()=>{SPAM_GOING=false;});}
 async function loadSpam(){
   const r=await api('/forms/inbox?spam=1');
   const list=(r.ok&&r.body.data&&Array.isArray(r.body.data.spam))?r.body.data.spam:null;
   SPAM_FAILED=!list;
   SPAM=(list||[]).map(l=>({kind:'lead',queue:true,spam:true,id:'spam:'+l.id,lead_id:String(l.id||''),name:l.name||l.email||l.phone||'Someone',who:l.name||l.email||'Someone',when:String(l.created_at||''),preview:l.message||'',chip:KIND[l.form_kind]||'Message',chipCls:'lead',unread:false,needs:false,lead:l}));
   ITEMS=ITEMS.filter(x=>!x.spam).concat(SPAM);
+  // builder item 1442: somebody has looked, so Home's line about these goes (one that lands later brings it back)
+  const fresh=(list||[]).find(l=>String(l.status||'new')==='new');
+  if(fresh)api('/forms/inbox/'+encodeURIComponent(fresh.id),'POST',{spam_seen:true}).catch(()=>{});
 }
 // item 147: the photos and PDFs sent with an enquiry. Each opens through a link that lasts
 // ten minutes, asked for when it's tapped (the window opens first, so no blocker stops it).

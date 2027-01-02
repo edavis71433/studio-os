@@ -10,6 +10,7 @@ import { signDownload, createUpload, STUDIO_DOOR } from '../lib/media.ts';
 import { verifyStoredUpload } from '../lib/upload_check.ts';
 import { downloadName } from '../lib/client_files.ts';
 import { isStudioSide, studioDenied, loadProject, projectEvent, clearApprovalOverdue } from './projects.ts';
+import { CHANGES_MAX } from '../lib/intake.ts';   // builder item 1323
 import { isDecision, isSubjectType, canDecideApproval, approvalHash, cleanDueDate, dueDateText } from '../lib/approvals.ts';
 import { emailBridgedCustomer } from '../lib/service_bridge.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -58,6 +59,7 @@ export async function handleDeliverablesCreate(req: Request, jwt: string, site: 
   if (!shared) {
     const verdict = await verifyStoredUpload(String(media.storage_path || ''), String(media.mime || ''));
     if (!verdict.ok) return json({ error: 'upload_mismatch', message: verdict.message }, 422, cors);
+    if (verdict.size) await import('../lib/picture_size.ts').then((m) => m.keepSize(site.id, mediaId, verdict.size)).catch(() => {});   // builder item 1405
   }
   const status = b.status === 'draft' ? 'draft' : 'shared';
   const clientVisible = b.client_visible === false ? false : true;
@@ -217,9 +219,10 @@ export async function handleApprovalDecide(req: Request, jwt: string, site: Site
   if (!canDecideApproval(a.status)) return json({ error: 'already_decided', message: 'This request has already been decided or replaced.' }, 409, cors);
   const presented = clean(b.presented_hash, 64);
   if (presented && presented !== a.content_hash) return json({ error: 'version_mismatch', message: 'This item was updated — please reload the latest version before deciding.' }, 409, cors);
+  const long = b.note ? (await import('../lib/whole_words.ts')).refuseLongChanges(b.note, cors) : null; if (long) return long;   // builder item 1323
   const { by, kind } = actor(principal);
   const up = await svc(`presence_approvals?id=eq.${id}&site_id=eq.${site.id}&status=eq.pending&content_hash=eq.${a.content_hash}&select=project_id,status`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: b.decision, decided_by: by, decided_by_kind: kind, decided_at: nowIso(), decision_note: clean(b.note, 1000) }) });
+    body: JSON.stringify({ status: b.decision, decided_by: by, decided_by_kind: kind, decided_at: nowIso(), decision_note: clean(b.note, CHANGES_MAX) }) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'This request just changed — reload and try again.' }, 409, cors); // hash+status guard in WHERE
   await projectEvent(site.id, a.project_id, 'approval_decided', principal, a.client_visible === true, { approval_id: id, decision: b.decision });   // one kept internal is no news to the client
   await clearApprovalOverdue(site.id, a.project_id, id);   // audit change 8: the studio's overdue row ends with the decision

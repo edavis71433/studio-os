@@ -44,6 +44,7 @@ export const CHORE_CADENCE: Readonly<Record<string, Cadence>> = {
   // once a day
   traffic_week: 'day', site_trash: 'day', client_leaving: 'day', file_trash: 'day', customer_trash: 'day',
   email_auth: 'day', support_aging: 'day', renewals: 'day', agreement_renewals: 'day', retainer_notes: 'day',
+  deals_behind: 'day',   // sales item 582
   care_nudge: 'day', doc_reminders: 'day', client_reminders: 'day', snapshot_gc: 'day',
 };
 

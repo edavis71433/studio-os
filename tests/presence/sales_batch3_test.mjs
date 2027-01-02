@@ -31,7 +31,7 @@ ok('Analytics counts live, hosted elsewhere and drafts apart', /stOf\(w\)==='els
 // ── 18 ──
 const inbox = read('inbox.html');
 ok('the Inbox draws no worklog rows', !/tag:'Project activity'/.test(inbox) && !/function notifLink/.test(inbox));
-ok('reminders about a listed conversation are not rows', /const DUP_NUDGES=new Set\(\['website_enquiry','support_aging','lead_followup'\]\)/.test(inbox));
+ok('reminders about a listed conversation are not rows', /const DUP_NUDGES=new Set\(\['website_enquiry','support_aging','lead_followup','spam_week'\]\)/.test(inbox));
 
 // ── 22 ──
 const SIGNED = 'abcdef01-2345-4678-9abc-def012345678';

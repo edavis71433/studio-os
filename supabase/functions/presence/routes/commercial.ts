@@ -232,7 +232,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
       return json({ error: fv.error, field: fv.field, message: fv.error === 'need_contact' ? NEED_CONTACT : (fv.error === 'empty' ? 'Please fill in the form.' : fv.error) }, 400, cors);
     }
     // item 140: the time ticket, the words and the owner's marks (lib/form_check.ts)
-    const why2 = await judgeSend(siteId, { trap, ticket: (rawMap as any)?._tk, email: fv.sub.email, name: fv.sub.name, message: fv.sub.words });
+    const why2 = await judgeSend(siteId, { trap, ticket: (rawMap as any)?._tk, email: fv.sub.email, name: fv.sub.judge.name, message: fv.sub.judge.said });
     const spam = !!why2;
     const ipHash2 = await hashIp(req);
     const src = String((rawMap as any)?.source_page ?? '').slice(0, 300);
@@ -521,7 +521,7 @@ async function spamLinkTarget(req: Request, token: unknown, cors: Record<string,
   const t = await readSpamLinkToken(token);
   if (t === 'expired') return json({ error: 'expired', message: 'This link has expired. Open your Inbox to mark the message as spam there.' }, 410, cors);
   if (!t) return json({ error: 'bad_link', message: 'This link isn’t complete. Open your Inbox to mark the message as spam there.' }, 400, cors);
-  const row = (await svc(`presence_form_submissions?id=eq.${t.submissionId}&site_id=eq.${t.siteId}&select=id,name,email,phone,message,spam,fields,created_at&limit=1`)).json?.[0];
+  const row = (await svc(`presence_form_submissions?id=eq.${t.submissionId}&site_id=eq.${t.siteId}&select=id,name,email,phone,message,spam,status,fields,created_at&limit=1`)).json?.[0];
   if (!row) return json({ error: 'not_found', message: 'That message isn’t there any more.' }, 404, cors);
   return { siteId: t.siteId, row };
 }
@@ -541,10 +541,10 @@ export async function handleSpamLinkPost(req: Request, cors: Record<string, stri
   return json({ data: { ok: true, spam: on } }, 200, cors);
 }
 /** Mark one message spam (the owner's own call) or not, and teach the site's memory. */
-async function setSpam(siteId: string, row: { id: string; email?: string; fields?: unknown }, on: boolean): Promise<boolean> {
+async function setSpam(siteId: string, row: { id: string; email?: string; fields?: unknown; status?: unknown }, on: boolean): Promise<boolean> {
   const fields = { ...((row.fields && typeof row.fields === 'object') ? row.fields as Record<string, unknown> : {}) };
   if (on) fields.__spam = { reason: 'owner' }; else delete fields.__spam;
-  const w = await svc(`presence_form_submissions?id=eq.${row.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ spam: on, fields }) });
+  const w = await svc(`presence_form_submissions?id=eq.${row.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ spam: on, fields, ...(!on && row.status === 'read' ? { status: 'new' } : {}) }) });
   if (!(w.ok && w.json?.[0])) return false;
   if (row.email) await markSender(siteId, row.email, on).catch(() => {});
   if (on) await clearLeadFollowup(siteId, String(row.id));   // every week's nudge, and the once-only one
@@ -643,6 +643,8 @@ export async function handleFormStatus(req: Request, site: SiteRow, id: string, 
   // for the same shelf) · Spam (the boolean). Only `new` counts as needs-you, so
   // every other mark takes the enquiry off Today, the bell and the Inbox at once.
   const spamFlag = typeof b?.spam === 'boolean' ? b.spam : null;
+  // builder item 1442: { spam_seen: true } on the newest of them: somebody has looked at what the checks held back, so Home's line goes
+  if (b?.spam_seen === true) return (await import('../lib/spam_week.ts')).handleSpamSeen(site.id, id, cors);
   // item 28: { note } alone saves the studio's note and leaves the status as it is
   // (a note on a Replied enquiry must not knock it back to Read)
   const noteOnly = typeof b?.note === 'string' && b?.status === undefined && spamFlag === null;
@@ -655,7 +657,7 @@ export async function handleFormStatus(req: Request, site: SiteRow, id: string, 
   if (spamFlag !== null) patch.spam = spamFlag;
   let email = '';
   if (typeof b?.note === 'string' || spamFlag !== null || followupsFlag !== null) {
-    const cur = await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}&select=fields,email&limit=1`);
+    const cur = await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}&select=fields,email,status&limit=1`);
     const row = Array.isArray(cur.json) ? cur.json[0] : null;
     if (!row) return json({ error: 'not_found' }, 404, cors);
     email = String(row.email || '');
@@ -665,7 +667,7 @@ export async function handleFormStatus(req: Request, site: SiteRow, id: string, 
       if (body) fields.__studio_note = { body, at: new Date().toISOString() }; else delete fields.__studio_note;
     }
     // item 140: the owner's own call says why it's in Spam, and Not spam clears the reason
-    if (spamFlag === true) fields.__spam = { reason: 'owner' }; else if (spamFlag === false) delete fields.__spam;
+    if (spamFlag === true) fields.__spam = { reason: 'owner' }; else if (spamFlag === false) { delete fields.__spam; if (!status && row.status === 'read') patch.status = 'new'; }   // builder item 1442: seen in Spam isn't read: it comes back as new
     if (followupsFlag === true) fields.__followups_off = true; else if (followupsFlag === false) delete fields.__followups_off;
     patch.fields = fields;
   }

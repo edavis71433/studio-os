@@ -31,6 +31,7 @@ import { OPEN_DEAL_STAGES, DEPOSIT_HELD } from '../lib/deal_stages.ts';   // sal
 import { publishedOnce } from '../lib/site_live.ts';   // builder item 914
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
+import { spamWeekWords, spamWeekHref, type SpamWeek } from '../lib/spam_week.ts';
 import { agreementWithThem } from '../lib/inbox_feed.ts';   // sales item 399
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { whereToGo } from '../lib/rdap.ts';   // builder item 944: who a domain is with, and its sign-in page
@@ -55,7 +56,7 @@ export function publishFailWords(error: string | null | undefined): string {
   return hit ? hit[1] : '';
 }
 
-export type NeedsKind = 'drafts' | 'money' | 'unsent' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
+export type NeedsKind = 'drafts' | 'money' | 'unsent' | 'enquiry' | 'spam' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
 
 export interface NeedsRow {
   key: string;                 // stable: '<kind>:<row id>'
@@ -75,7 +76,7 @@ export interface NeedsRow {
    *  key names the conversation, site or deal, so news under the same key wakes it. */
   since?: string | null;
   /** item 96: how "Clear" puts it away: an enquiry is marked read, a support request closed */
-  clear?: { kind: 'enquiry' | 'support'; site_id: string | null; ids: string[] };
+  clear?: { kind: 'enquiry' | 'support' | 'spam'; site_id: string | null; ids: string[] };
   /** builder 805: how many things the client sent since the studio last wrote (the Inbox's number) */
   waiting?: number;
   /** builder 806: a to-do's own Done (the route that owns it), for Home's button */
@@ -134,6 +135,8 @@ export interface NeedsInput {
   reminders?: Array<{ period: string; at: string; body?: string | null }>;
   /** presence_form_submissions status=new spam=false, on the clients' sites */
   enquiries?: Array<{ id: string; site_id: string; name?: string | null; email?: string | null; form_kind?: string | null; created_at?: string | null }>;
+  /** builder item 1442: what the spam checks held back this week and nobody has looked at, a site each (lib/spam_week.ts) */
+  spam?: SpamWeek[];
   /** builder item 516: bookings waiting for a yes on the clients' sites (presence_appointments
    *  status=pending, still to come) */
   bookings?: WaitingBooking[];
@@ -705,6 +708,16 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       what: `approved “${p.title}”: mark it done once the work is finished`, when: 'Approved plan', verb: 'Finish', href: `/presence.html${sc(p.site_id)}#foundations` });
   }
 
+  // ── f2. what the spam checks held back this week (builder item 1442): a check can guess wrong and nobody was emailed,
+  //    so each site with something new in Spam is one line, until somebody has looked. None from a site the studio turned off ──
+  for (const s of (i.spam || [])) {
+    const own = !!i.own?.site_id && s.site_id === i.own.site_id;
+    if (!own && (!active.has(s.site_id) || quiet.has(String(s.site_id).toLowerCase()))) continue;
+    push({ key: `spam:${s.site_id}`, kind: 'spam', site_id: own ? null : s.site_id, client_id: own ? null : clientOfSite.get(String(s.site_id)) || null, name: own ? 'Your website' : nameOf(s.site_id, null),
+      what: spamWeekWords(s.count), when: s.count === 1 ? 'Nobody was emailed about it' : 'Nobody was emailed about them', verb: 'Have a look', href: spamWeekHref(own ? null : s.site_id),
+      at: s.at || null, since: s.at || null, clear: { kind: 'spam', site_id: own ? null : s.site_id, ids: [s.newest] } });
+  }
+
   // ── g. changes sitting unpublished (never a monitor site) ──
   // Builder item 588: a publish set for 11:10 PM was never mentioned; the row said the changes were
   // sitting unpublished. A publish set for later that holds every change says when it goes, with
@@ -769,6 +782,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 export const NEEDS_WEBSITE_KINDS: ReadonlySet<string> = new Set([
   'site_published', 'traffic_spike',   // builder list item 47: a site's own news stays on its Website page at studio level
   'auto_reply_ceiling',   // builder list item 391: the site's automatic replies paused for the day
+  'spam_week',   // builder item 1442: what went to Spam is a row of its own (f2), a website each
   'no_alert_email',   // builder item 515: the site has no email of its own for its enquiries and bookings
   'search_setup', 'domain_expiry', 'publish_failed', 'connection_expired', 'site_down', 'email_auth', 'apex_drift', 'new_review', 'missing_required', 'client_feedback',
 ]);

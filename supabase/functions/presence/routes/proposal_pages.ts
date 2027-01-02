@@ -17,7 +17,7 @@ import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, packLineItems, subtotalOf, normalizeProposalMeta, type ProposalMeta } from '../lib/sales_lifecycle.ts';
 import { pricingSays } from '../lib/amount.ts';
-import { normalizeSchedule } from '../lib/proposal_schedule.ts';
+import { offeredSchedule, payAll } from '../lib/proposal_schedule.ts';
 import { normalizePage, readPage, seedPage, pickServices, pageFromLines, defaultChoice, lineItemsFor, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
 import { signThumb, signOriginal, STILL_OPENS } from '../lib/media.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
@@ -92,7 +92,7 @@ export async function handleProposalPageGet(site: SiteRow, id: string, cors: Rec
   return json({ data: {
     proposal: { id: p.id, deal_id: p.deal_id, title: p.title, status: p.status, version: p.version, sent_at: p.sent_at, first_viewed_at: p.first_viewed_at || null, expires_at: p.expires_at || null, terms: p.terms || '', line_items: p.line_items },
     page, from_lines: !stored, photo_url, ready,
-    pricing: { discount: meta.discount ?? null, tax_pct: meta.tax_pct ?? null, schedule: meta.schedule ?? null },
+    pricing: { discount: meta.discount ?? null, tax_pct: meta.tax_pct ?? null, schedule: meta.schedule ?? null }, pay_all: payAll.on,
     deal: deal ? { id: deal.id, title: deal.title, stage: deal.stage, converted_client_id: deal.converted_client_id || null } : null,   // sales item 295: whose photos the cover may use
     deal_gone: !deal && (await (await import('./sales.ts')).dealGoneState(site.id, p.deal_id)) === 'gone',   // sales item 540: only when it is known
     contact: facts.contact, studio: { name: facts.studio?.name || brand?.name || '' }, brand,
@@ -113,7 +113,7 @@ export async function handleProposalPagePut(req: Request, site: SiteRow, id: str
   const prior = splitLineItems(cur.line_items).meta;
   const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const bodyMeta = normalizeProposalMeta(b);
-  const sch = normalizeSchedule(b?.schedule !== undefined ? b.schedule : (prior.schedule ?? null));
+  const sch = offeredSchedule(b?.schedule !== undefined ? b.schedule : (prior.schedule ?? null));
   if (!sch.ok) return json({ error: 'validation', message: sch.error }, 422, cors);
   const meta: ProposalMeta = {
     discount: b?.discount !== undefined ? (bodyMeta.discount ?? null) : (prior.discount ?? null),

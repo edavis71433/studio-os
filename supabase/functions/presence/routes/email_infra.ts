@@ -74,7 +74,7 @@ export async function handleUnsubscribe(req: Request, method: string): Promise<R
     if (!valid || scope === null) return reply({ error: 'bad_link', message: 'This unsubscribe link looks incomplete or expired. Email support@davisdigitalstudio.com and we’ll take care of it.' }, 400);
     if (method === 'POST' && u.searchParams.get('resume') === '1') {
       const now = await suppressionDetail(email, scope);
-      if (now && now.reason !== 'opt_out') return reply({ error: 'stopped', message: stoppedWords(now.reason) }, 409);
+      if (now && now.reason !== 'opt_out') return reply({ error: 'stopped', message: stoppedWords(now.reason, now.until) }, 409);
       if (!(await resubscribe(email, scope))) return reply({ error: 'not_saved', message: 'That didn’t go through. Try again in a moment.' }, 502);
       return reply({ data: { unsubscribed: false } });
     }
@@ -85,7 +85,7 @@ export async function handleUnsubscribe(req: Request, method: string): Promise<R
     // where things stand, so the page can offer "Start emails again" to someone already unsubscribed,
     // and (item 532) whose mail this is, so the page can say so
     const [now, business, studio] = await Promise.all([suppressionDetail(email, scope), scopeName(scope), scopeStudio(scope)]);
-    return reply({ data: { valid: true, unsubscribed: now?.reason === 'opt_out', since: now?.since || null, stopped: now && now.reason !== 'opt_out' ? now.reason : null, still: STILL_ARRIVES, business: business || null, studio, everyone: scope === SCOPE_ALL } });
+    return reply({ data: { valid: true, unsubscribed: now?.reason === 'opt_out', since: now?.since || null, stopped: now && now.reason !== 'opt_out' ? now.reason : null, ...(now?.until ? { until: now.until } : {}), still: STILL_ARRIVES, business: business || null, studio, everyone: scope === SCOPE_ALL } });
   }
   if (!valid || scope === null) return page('That link didn’t work', `<p>The unsubscribe link looks incomplete or expired. You can always email <a href="mailto:support@davisdigitalstudio.com">support@davisdigitalstudio.com</a> and we’ll take care of it.</p>`);
   // a mail app's one click: when the store can't take it, say so (the app may try again)
@@ -96,17 +96,20 @@ export async function handleUnsubscribe(req: Request, method: string): Promise<R
 }
 
 /** Why an address can't simply start again: it bounced, or someone marked an email as spam. */
-export function stoppedWords(reason: string): string {
+export function stoppedWords(reason: string, until?: string): string {
   return reason === 'complaint'
     ? 'Emails to this address stopped because one was marked as spam. Email support@davisdigitalstudio.com to turn them back on.'
+    : until ? 'The last three emails to this address couldn’t be delivered, so it gets none for a few days. After that they start again by themselves.'
     : 'Emails to this address stopped because they couldn’t be delivered. Email support@davisdigitalstudio.com to turn them back on.';
 }
 
 // ── Resend event webhook ──────────────────────────────────────────────────────
-// Bounces and complaints auto-suppress the recipient for every business (item 532:
+// A bounce for good and a complaint auto-suppress the recipient for every business (item 532:
 // they protect the one sending address everyone shares) — continuing to mail them
-// is the fastest way to lose the domain's reputation. Gated on the secret:
-// unset = 404 (surface doesn't exist).
+// is the fastest way to lose the domain's reputation. Builder item 1380: a bounce that passes
+// (a full mailbox) is counted instead, and sales item 598: the studio whose email came back, or
+// never left, is told (lib/came_back.ts). Gated on the secret: unset = 404 (surface doesn't exist).
+const ABOUT_ONE_EMAIL = new Set(['email.bounced', 'email.complained', 'email.suppressed', 'email.failed', 'email.delivered']);
 export async function handleResendEvents(req: Request): Promise<Response> {
   const secret = Deno.env.get('RESEND_WEBHOOK_SECRET') || '';
   if (!secret) return new Response('not found', { status: 404 });
@@ -121,13 +124,14 @@ export async function handleResendEvents(req: Request): Promise<Response> {
   try { evt = JSON.parse(payload); } catch { /* malformed body: acknowledged below, nothing to do */ }
   const type = String(evt?.type || '');
   const to: string[] = Array.isArray(evt?.data?.to) ? evt.data.to : [evt?.data?.to].filter(Boolean);
-  if (type === 'email.bounced' || type === 'email.complained') {
+  if (ABOUT_ONE_EMAIL.has(type)) {
     // Round eight, review L13 #6: an address the store couldn't take is answered 503, so the mail
     // provider sends the event again. A 200 told it "received" and it never sent it again, so a
     // bounced address kept getting email. Each one is tried; saving one twice is harmless.
     let saved = 0;
-    for (const addr of to) if (await suppress(String(addr), type === 'email.bounced' ? 'bounce' : 'complaint', 'resend_webhook').catch(() => false)) saved++;
-    console.log(`[email] suppressed ${saved} of ${to.length} address(es) on ${type}`);
+    const { takeBack } = await import('../lib/came_back.ts');
+    for (const addr of to) if (type === 'email.complained' ? await suppress(String(addr), 'complaint', 'resend_webhook').catch(() => false) : await takeBack(evt, String(addr)).catch(() => false)) saved++;
+    if (type !== 'email.delivered') console.log(`[email] ${type}: kept for ${saved} of ${to.length} address(es)`);
     if (saved < to.length) return new Response(JSON.stringify({ received: false, saved, of: to.length }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
   }
   return new Response(JSON.stringify({ received: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });

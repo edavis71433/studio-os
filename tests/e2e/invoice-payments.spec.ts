@@ -70,7 +70,7 @@ test.describe('item 77 — record a payment on the record', () => {
     await page.locator('#pf-go').click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].url).toContain('/payment?today=' + TODAY);
-    expect(sent[0].body).toEqual({ amount_cents: 200000, paid_on: TODAY, method: 'check', note: 'Check #2207', private_note: 'Paid late, fee waived', email_receipt: true });
+    expect(sent[0].body).toEqual({ press: expect.any(String), due_cents: 200000, amount_cents: 200000, paid_on: TODAY, method: 'check', note: 'Check #2207', private_note: 'Paid late, fee waived', email_receipt: true });
     await expect(toastWith(page, 'Marked #0013 paid, by check. Receipt emailed to Ivy.')).toBeVisible();
   });
 

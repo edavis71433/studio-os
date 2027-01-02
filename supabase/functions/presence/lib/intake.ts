@@ -3,6 +3,22 @@
 // no network) so the intake rules are deterministic + unit-testable. This is a
 // SMALL, fixed survey (stable questions + one submission) — not a form builder.
 
+// ── how long an answer may be (builder item 1323): kept whole, or refused in a sentence. Here, since this file imports nothing ──
+/** As long as the notes of an estimate can be: past the last round, the list becomes the Extra work estimate's (routes/estimates.ts). */
+export const CHANGES_MAX = 5_000;
+/** And one answer to a questionnaire: a whole page of a website can be in it. */
+export const ANSWER_MAX = 10_000;
+export const count = (x: number): string => x.toLocaleString('en-US');
+export const over = (x: number): string => `${count(x)} ${x === 1 ? 'character' : 'characters'} too long`;
+/** The words as they are saved: without the ends' white space and the characters no page shows. */
+const tidy = (v: unknown): string => String(v ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim();
+export const lengthOf = (v: unknown): number => tidy(v).length;
+/** What to say about an answer that is too long, naming its question, or '' when it fits. Pure. */
+export function answerTooLong(answer: unknown, question: unknown): string {
+  const long = lengthOf(answer) - ANSWER_MAX, q = String(question ?? '').replace(/\s+/g, ' ').trim();
+  return long > 0 ? `Your answer${q ? ` to “${q.length > 50 ? `${q.slice(0, 50).replace(/\s+\S*$/, '')}…` : q}”` : ''} is ${over(long)}. One can hold ${count(ANSWER_MAX)}. It’s still here.` : '';
+}
+
 // ── surveys ──
 export type SurveyStatus = 'draft' | 'active' | 'closed';
 export const SURVEY_STATUSES: SurveyStatus[] = ['draft', 'active', 'closed'];
@@ -30,13 +46,16 @@ export function normalizeQuestions(raw: unknown): { ok: true; questions: Questio
   return { ok: true, questions: out };
 }
 /** Answers are a { key: value } map restricted to the survey's question keys. Pure. */
-export function normalizeAnswers(raw: unknown, questions: Question[]): { ok: true; answers: Record<string, string> } | { ok: false; error: string } {
+export function normalizeAnswers(raw: unknown, questions: Question[]): { ok: true; answers: Record<string, string> } | { ok: false; error: string; field?: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'Answers must be provided.' };
   const keys = new Set(questions.map((q) => q.key));
   const answers: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!keys.has(k)) continue;                                     // ignore stray keys (stable schema)
-    answers[k] = String(v ?? '').slice(0, 2000);
+    // builder item 1323: a long one lost its end without a word; whole now, or refused with its question's name
+    const long = answerTooLong(v, questions.find((q) => q.key === k)?.label);
+    if (long) return { ok: false, error: long, field: k };
+    answers[k] = tidy(v);   // what was measured is what is kept: nothing else has a limit
   }
   if (!Object.keys(answers).length) return { ok: false, error: 'Please answer at least one question.' };
   return { ok: true, answers };

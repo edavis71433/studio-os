@@ -555,19 +555,8 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
   // matches only a still-open stage) and independent of `fresh`, like the tick.
   let moved = false;
   if (isDeposit && inv.deal_id) {
-    try {
-      const { stageAfterDepositPaid } = await import('../lib/sales_lifecycle.ts');
-      const deal = (await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&select=stage&limit=1`)).json?.[0];
-      const signed = ((await svc(`presence_contracts?deal_id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&status=eq.signed&deleted_at=is.null&select=id&limit=1`)).json || []).length > 0;
-      const to = deal ? stageAfterDepositPaid({ currentStage: String(deal.stage || ''), signed, purpose: inv.purpose }) : null;
-      if (to) {
-        const up = await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&stage=in.(lead,qualified,proposal,contract)&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stage: to }) });
-        moved = up.ok && Array.isArray(up.json) && up.json.length > 0;
-        // a deposit that wins the deal also retires "Request the deposit" / "Sign contract" (sales review B4)
-        if (moved && to === 'won') { try { const { clearStaleNextStep } = await import('./sales.ts'); await clearStaleNextStep(inv.site_id, inv.deal_id, 'won'); } catch { /* best-effort */ } }
-        if (moved) await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ deal_id: inv.deal_id, site_id: inv.site_id, kind: 'stage_change', actor: 'stripe', actor_kind: 'system', to_stage: to, detail: { because: 'deposit_paid' } }) }).catch(() => {});   // to_stage is a COLUMN (pipeline.html / deal_activity.ts read it) — never only inside detail
-      }
-    } catch { /* the payment stands; the stage move is best-effort */ }
+    // sales item 582: each question is asked twice, and the daily look moves a deal that none of it reached
+    try { moved = await (await import('../lib/deal_move.ts')).depositWins(String(inv.site_id), String(inv.deal_id), String(inv.id), { actor: 'stripe', actor_kind: 'system' }) === true; } catch { /* the payment stands; lib/deals_behind.ts moves it */ }
   }
   // `notice` = told just now; `already` = a retry, the operator was told before.
   // notice:false + already:false means the operator has NOT been told — the

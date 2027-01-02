@@ -15,7 +15,7 @@ import {
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
 import { typedNote } from './invoice_note.ts';   // sales item 438
 import { agreementBlocks } from './agreement_layout.ts';   // sales item 88: the agreement as a document
-import { scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
+import { partName, scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
 import { plainLetters } from '../../_shared/letters.ts';
 import { LEFT_OUT, canPrint, leftOutNote, losesAccent, markLetter } from '../../_shared/pdf_letters.ts';   // sales item 412
 
@@ -52,10 +52,23 @@ const WHITE: Rgb = [1, 1, 1];
 function tones(brand: DocBrand): { band: Rgb; onBand: Rgb; mark: Rgb; tint: Rgb; deep: Rgb } {
   return { band: rgb(brand.accent), onBand: rgb(mixHex(brand.accent, '#ffffff', 0.8)), mark: rgb(mixHex(brand.accent, '#ffffff', 0.22)), tint: rgb(mixHex(brand.accent, '#ffffff', 0.9)), deep: rgb(brand.accentDark, rgb(brand.accent)) };
 }
+/** The letters' size that keeps a text inside `max`: `size` when it fits, smaller down to `min` when it doesn't. */
+const sizeFor = (s: string, font: PdfFont, size: number, min: number, max: number): number => { while (size > min && textWidth(s, font, size) > max) size -= 0.5; return size; };
+/** A text on one line of `max`, its end left off when even that is too long: for a place where the whole of it stands elsewhere. */
+const cutTo = (s: string, font: PdfFont, size: number, max: number): string => { if (textWidth(s, font, size) <= max) return s; while (s && textWidth(s + '…', font, size) > max) s = s.slice(0, -1); return s.trimEnd() + '…'; };
+/** A name as it was signed, whole (sales item 574): on one line, smaller when it has to be, else on two. */
+function signedName(name: string, max: number): { lines: string[]; size: number } {
+  const size = sizeFor(name, 'B', 15, 10, max);
+  if (textWidth(name, 'B', size) <= max) return { lines: [name], size };
+  let small = 10, lines = wrapText(name, 'B', small, max);
+  while (lines.length > 2 && small > 5) { small -= 0.5; lines = wrapText(name, 'B', small, max); }
+  return { lines, size: small };
+}
+
 /** The first page's top: a band in the studio's colour with its mark and name, what
  *  the document is, its title and a line under it, and on the right the number that
  *  matters with its state. Returns the flow below it. */
-function head(pdf: PdfDoc, brand: DocBrand, o: { label: string; no?: string; title: string; sub?: string; figureLabel?: string; figure?: string; state?: string }): Flow {
+function head(pdf: PdfDoc, brand: DocBrand, o: { label: string; who?: string; no?: string; title: string; sub?: string; figureLabel?: string; figure?: string; state?: string }): Flow {
   const t = tones(brand);
   const rightW = o.figure ? Math.max(textWidth(o.figure, 'B', 26), 90) + 8 : o.state ? textWidth(o.state, 'B', 9) + 8 : 0;
   const titleLines = wrapText(o.title, 'B', 20, W - rightW - 16).slice(0, 3);
@@ -64,8 +77,14 @@ function head(pdf: PdfDoc, brand: DocBrand, o: { label: string; no?: string; tit
   // the mark and the name
   const letter = markLetter(brand.name);
   if (letter) { pdf.rect(L, 742, 20, 20, t.mark); pdf.text(L + 10 - textWidth(letter, 'B', 11) / 2, 748, letter, { font: 'B', size: 11, color: WHITE }); }
-  pdf.text(L + (letter ? 28 : 0), 747.5, brand.name, { font: 'B', size: 12.5, color: WHITE });
-  pdf.textRight(R, 748, `${o.label}${o.no ? '  ' + o.no : ''}`.toUpperCase(), { font: 'B', size: 9, color: WHITE });
+  // sales item 575: the two share one line. When the client's name doesn't fit beside the studio's, the kind and the number
+  // stand alone: the name is under Billed to, right below
+  const nameX = L + (letter ? 28 : 0), kind = (who: string) => `${o.label}${who ? ` for ${who}` : ''}${o.no ? '  ' + o.no : ''}`.toUpperCase();
+  const beside = (s: string) => R - textWidth(s, 'B', 9) - 18 - nameX;
+  const right = o.who && textWidth(brand.name, 'B', 12.5) <= beside(kind(o.who)) ? kind(o.who) : kind('');
+  const nameSize = sizeFor(brand.name, 'B', 12.5, 8, beside(right));
+  pdf.text(nameX, 747.5, cutTo(brand.name, 'B', nameSize, beside(right)), { font: 'B', size: nameSize, color: WHITE });
+  pdf.textRight(R, 748, right, { font: 'B', size: 9, color: WHITE });
   // the title, and the line under it
   let y = 742 - 34;
   for (const line of titleLines) { pdf.text(L, y, line, { font: 'B', size: 20, color: WHITE }); y -= 24; }
@@ -151,10 +170,11 @@ function feet(pdf: PdfDoc, left: string, run?: { name: string; what: string; col
   for (let i = 0; i < n; i++) {
     pdf.onPage(i, () => {
       pdf.line(L, 50, R, 50, LINE, 0.5);
-      pdf.text(L, 36, left, { size: 8, color: SOFT });
+      pdf.text(L, 36, cutTo(left, 'R', 8, W - (n > 1 ? 70 : 0)), { size: 8, color: SOFT });
       if (i > 0 && run) {   // a small running head: the studio, what this is, and a rule in its colour
-        pdf.text(L, 764, run.name, { font: 'B', size: 9, color: INK });
-        pdf.textRight(R, 764, run.what.toUpperCase(), { font: 'B', size: 7.5, color: SOFT });
+        const name = cutTo(run.name, 'B', 9, W / 2);
+        pdf.text(L, 764, name, { font: 'B', size: 9, color: INK });
+        pdf.textRight(R, 764, cutTo(run.what.toUpperCase(), 'B', 7.5, W - textWidth(name, 'B', 9) - 18), { font: 'B', size: 7.5, color: SOFT });
         pdf.line(L, 756, R, 756, run.color, 1.5);
       }
       if (n > 1) pdf.textRight(R, 36, `Page ${i + 1} of ${n}`, { size: 8, color: SOFT });
@@ -199,7 +219,7 @@ export function invoicePdf(v: any, brandIn?: Partial<DocBrand> | null, ctx?: Doc
   const amount = Math.round(Number(v?.amount_cents) || 0);
   const billed = amount + payments.reduce((n, p) => n + Math.round(Number(p.amount_cents) || 0), 0);
   const sub = [v?.created_at ? 'Issued ' + dayLabel(v.created_at, tz) : '', paid ? (dayLabel(v?.paid_at, tz) ? 'Paid ' + dayLabel(v.paid_at, tz) : '') : voided ? 'Voided' : settling ? 'Payment on its way' : (v?.due_date ? 'Due ' + dayLabel(v.due_date, tz) : 'Due on receipt')].filter(Boolean).join('  ·  ');
-  const f = head(pdf, brand, { label: forWhom(ctx) ? `${label} for ${forWhom(ctx)}` : label, no, title, sub, figureLabel: paid ? 'Total paid' : voided ? 'Total (voided)' : settling ? 'Payment on its way' : 'Amount due', figure: money(paid ? billed : amount, currency), state: paid ? 'PAID IN FULL' : voided ? 'VOIDED' : settling ? 'PAYMENT ON ITS WAY' : '' });
+  const f = head(pdf, brand, { label, who: forWhom(ctx), no, title, sub, figureLabel: paid ? 'Total paid' : voided ? 'Total (voided)' : settling ? 'Payment on its way' : 'Amount due', figure: money(paid ? billed : amount, currency), state: paid ? 'PAID IN FULL' : voided ? 'VOIDED' : settling ? 'PAYMENT ON ITS WAY' : '' });
   boxes(f, [{ title: 'From', lines: fromLines(ctx, brand) }, { title: paid ? 'Paid by' : 'Billed to', lines: partyLines(ctx?.billTo) }, { title: 'Details', lines: details }]);
   const lines = invoiceLines(v, billed);
   const fmt = (c: number) => (c < 0 ? '-' + money(-c, currency) : money(c, currency));
@@ -241,7 +261,7 @@ export function statementPdf(s: StatementIn, brandIn?: Partial<DocBrand> | null)
   const brand = brandOf(brandIn);
   const pdf = newPdf(`Statement — ${s.who}`);
   const t = tones(brand);
-  const f = head(pdf, brand, { label: canPrint(s.who) ? `Statement for ${s.who}` : 'Statement', title: `${s.from.slice(5, 7)}/${s.from.slice(8, 10)}/${s.from.slice(0, 4)} to ${s.to.slice(5, 7)}/${s.to.slice(8, 10)}/${s.to.slice(0, 4)}`, sub: `Issued ${s.issued}`, figureLabel: 'Balance', figure: s.closing });
+  const f = head(pdf, brand, { label: 'Statement', who: canPrint(s.who) ? s.who : '', title: `${s.from.slice(5, 7)}/${s.from.slice(8, 10)}/${s.from.slice(0, 4)} to ${s.to.slice(5, 7)}/${s.to.slice(8, 10)}/${s.to.slice(0, 4)}`, sub: `Issued ${s.issued}`, figureLabel: 'Balance', figure: s.closing });
   boxes(f, [{ title: 'From', lines: partyLines({ ...s.studio, name: brand.name }) }, { title: 'For', lines: partyLines(s.billTo) }, { title: 'Days', lines: [`Opening balance ${s.opening}`, `Closing balance ${s.closing}`, `${s.lines.length} line${s.lines.length === 1 ? '' : 's'}`] }]);
   // the table: Day · What · No. · Owed · Paid · Balance. Sales item 418: each column of numbers is as wide as its
   // widest one, so the invoice's number is never printed on the amount owed
@@ -288,7 +308,7 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   const { items, meta } = splitLineItems(p?.line_items);
   const t = computeProposalTotals(items, meta);
   const only = planOnlyOf(meta, t.total_cents);   // sales item 329: a plan with nothing to pay once leads with the plan, never $0.00
-  const f = head(pdf, brand, { label: forWhom(ctx) ? `${o.label} for ${forWhom(ctx)}` : o.label, title, figureLabel: 'Total', figure: only ? only.words(currency) : money(t.total_cents, currency), state: o.state });
+  const f = head(pdf, brand, { label: o.label, who: forWhom(ctx), title, figureLabel: 'Total', figure: only ? only.words(currency) : money(t.total_cents, currency), state: o.state });
   boxes(f, [{ title: 'From', lines: fromLines(ctx, brand) }, { title: 'Prepared for', lines: partyLines(ctx?.billTo) }, ...(o.details?.length ? [{ title: 'Details', lines: o.details }] : [])]);   // sales item 296: an estimate's number, date and term
   const rows = items.map((i) => ({ label: i.label, qty: i.qty !== 1 ? String(i.qty) : '', amount: money(subtotalOf([i]), currency) }));
   if (!rows.length) rows.push(only ? { label: only.label, qty: '', amount: only.words(currency) } : { label: 'No line items.', qty: '', amount: '', soft: true } as any);
@@ -303,7 +323,7 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   table(f, rows, totals, tn.tint, 'WHAT’S INCLUDED');
   // sales item 106: how they'll pay, part by part
   const parts = scheduleView(meta.schedule ?? null, t.total_cents);
-  if (parts) { f.para('How you’ll pay', { font: 'B', size: 10 }); table(f, parts.map((r) => ({ label: `Part ${r.n} of ${r.of} · ${r.words}`, amount: money(r.amount_cents, currency) })), [], tn.tint, 'PART'); }
+  if (parts) { f.para('How you’ll pay', { font: 'B', size: 10 }); table(f, parts.map((r) => ({ label: `${partName(r.n, r.of)} · ${r.words}`, amount: money(r.amount_cents, currency) })), [], tn.tint, 'PART'); }
   if (p?.terms) { f.para('Good to know', { font: 'B', size: 10 }); f.para(p.terms, { size: 9.5, color: SOFT }); f.gap(6); }
   f.para(o.note, { size: 9, color: SOFT });
   fullNames(f, 'on the page online', ctx?.pageUrl, tn.deep);
@@ -359,8 +379,9 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
     const colW = (W - 24) / 2, top = f.y;
     cols.forEach((col, i) => {
       const x = L + i * (colW + 24);
-      pdf.text(x, top - 10, (canPrint(col.k) ? col.k : i ? 'For the studio' : 'For the client').toUpperCase(), { font: 'B', size: 8, color: SOFT });
-      pdf.text(x, top - 32, wrapText(col.name, 'B', 15, colW)[0] || '', { font: 'B', size: 15, color: accent });
+      const k = (canPrint(col.k) ? col.k : i ? 'For the studio' : 'For the client').toUpperCase(), kSize = sizeFor(k, 'B', 8, 6, colW), said = signedName(col.name, colW);
+      pdf.text(x, top - 10, cutTo(k, 'B', kSize, colW), { font: 'B', size: kSize, color: SOFT });
+      said.lines.forEach((l, j) => pdf.text(x, top - 32 - (j - said.lines.length + 1) * (said.size + 1), l, { font: 'B', size: said.size, color: accent }));
       pdf.line(x, top - 38, x + colW, top - 38, INK, 0.75);
       whos[i].forEach((w, n) => pdf.text(x, top - 50 - n * 11, w, { size: 8.5, color: SOFT }));
     });
